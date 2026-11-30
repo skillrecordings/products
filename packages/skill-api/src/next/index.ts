@@ -33,22 +33,43 @@ async function SkillRecordingsNextHandler(
   options: SkillRecordingsOptions,
 ) {
   const {skillRecordings, ...query} = req.query
+  const action = skillRecordings?.[0] as SkillRecordingsAction
+  const feedback = req.method === 'POST' && action === 'send-feedback'
+
+  // Some session cookies are SameSite=None. Only accept the JSON transport
+  // used by the widget; a cross-origin HTML form cannot send it.
+  const contentType = req.headers['content-type']
+    ?.split(';')[0]
+    .trim()
+    .toLowerCase()
+  if (feedback && contentType !== 'application/json') {
+    res.status(415)
+    res.json({error: true, message: 'Feedback must be sent as JSON.'})
+    return
+  }
 
   // if it has a `stripe-signature` that we need to validate
   // then we don't want to parse the request body or else
   // the validation won't work. if we add additional webhook
   // providers that have similar validation mechanism (it's
   // common) they will need to be added to the array.
-  const isWebhook = ['stripe-signature'].every(
-    (prop: string) => prop in req.headers,
-  )
+  const isWebhook = !feedback && 'stripe-signature' in req.headers
   const body =
     isWebhook || req.method === 'GET' ? req.body : await parseBody(req, '1mb')
 
-  const action = skillRecordings?.[0] as SkillRecordingsAction
-  const feedback = req.method === 'POST' && action === 'send-feedback'
   const token = feedback
-    ? await getToken({req})
+    ? await getToken({
+        // NextAuth v4 getToken reads only cookies and headers. Strip Authorization
+        // rather than letting it fall back to a bearer token.
+        req: {
+          cookies: req.cookies,
+          headers: {cookie: req.headers.cookie},
+        } as NextApiRequest,
+        cookieName: options.nextAuthOptions?.cookies?.sessionToken?.name,
+        secureCookie: options.nextAuthOptions?.useSecureCookies,
+        secret: options.nextAuthOptions?.secret,
+        decode: options.nextAuthOptions?.jwt?.decode,
+      })
     : await getDecodedToken({req}, getDeviceToken(req))
 
   // Only trust the platform's authenticated ingress header on Vercel.
