@@ -78,11 +78,10 @@ export async function actionRouter({
     switch (action) {
       case 'send-feedback':
         return await sendFeedbackFromUser({
-          emailAddress: req?.body?.email || token?.email,
-          feedbackText: req?.body?.text,
-          context: req?.body?.context,
+          body: req.body,
+          session: token,
           config: userOptions,
-          numberOfSeats: req?.body?.numberOfSeats,
+          clientIp: req.clientIp,
         })
       case 'redeem':
         return await redeemGoldenTicket({params, token})

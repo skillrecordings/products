@@ -2,6 +2,8 @@ import type {
   SkillRecordingsRequest,
   SkillRecordingsResponse,
 } from '../core/types'
+import {isIP} from 'node:net'
+import {getToken} from 'next-auth/jwt'
 import {getDecodedToken} from '../client/get-decoded-token'
 import {IncomingRequest, SkillRecordingsHandler} from '../core'
 import type {NextApiRequest, NextApiResponse} from 'next'
@@ -43,17 +45,32 @@ async function SkillRecordingsNextHandler(
   const body =
     isWebhook || req.method === 'GET' ? req.body : await parseBody(req, '1mb')
 
-  const token = await getDecodedToken({req}, getDeviceToken(req))
+  const action = skillRecordings?.[0] as SkillRecordingsAction
+  const feedback = req.method === 'POST' && action === 'send-feedback'
+  const token = feedback
+    ? await getToken({req})
+    : await getDecodedToken({req}, getDeviceToken(req))
+
+  // Only trust the platform's authenticated ingress header on Vercel.
+  const forwarded =
+    feedback && process.env.VERCEL === '1'
+      ? req.headers['x-vercel-forwarded-for']
+      : undefined
+  const clientIp =
+    typeof forwarded === 'string' && isIP(forwarded)
+      ? forwarded
+      : req.socket.remoteAddress
 
   const handler = await SkillRecordingsHandler({
     req: {
       host: detectHost(req.headers['x-forwarded-host']),
+      ...(feedback && {clientIp}),
       body,
       query,
       cookies: req.cookies,
       headers: req.headers,
       method: req.method,
-      action: skillRecordings?.[0] as SkillRecordingsAction,
+      action,
       providerId: skillRecordings?.[1] as SkillRecordingsProvider,
       error: (req.query.error as string | undefined) ?? skillRecordings?.[1],
     },
@@ -127,6 +144,7 @@ export interface SkillRecordingsOptions {
     title: string
   }
   slack?: SlackConfig
+  allowAnonymousFeedback?: boolean
   nextAuthOptions?: NextAuthOptions
   paymentOptions?: PaymentOptions
   getAbility?: (req: IncomingRequest) => any
