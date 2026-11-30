@@ -76,7 +76,7 @@
     "@tiptap/extension-link": "^2.7.1",
     "@tiptap/extension-typography": "^2.7.1",
     "@tiptap/react": "^2.7.1",
-    "@tiptap/starter-kit": "^2.7.1",
+    "@tiptap/starter-kit": "2.27.2",
     "@trpc/client": "10.45.0",
     "@trpc/next": "10.45.0",
     "@trpc/react-query": "10.45.0",

@@ -1,12 +1,9 @@
 import React from 'react'
-import {useEditor, EditorContent, AnyExtension} from '@tiptap/react'
+import {useEditor, EditorContent} from '@tiptap/react'
 import {CheckIcon} from '@heroicons/react/solid'
 import {RadioGroup} from '@headlessui/react'
 import {useField} from 'formik'
-import Typography from '@tiptap/extension-typography'
-import Highlight from '@tiptap/extension-highlight'
-import StarterKit from '@tiptap/starter-kit'
-import Link from '@tiptap/extension-link'
+import {feedbackEditorExtensions} from './feedback-editor-extensions'
 import cx from 'classnames'
 import {getEmoji} from '@skillrecordings/skill-api/dist/client/get-feedback-emoji'
 
@@ -19,7 +16,7 @@ export const FeedbackField: React.FC<React.PropsWithChildren<any>> = ({
 }) => {
   const [field] = useField({name: 'text'})
   const editor = useEditor({
-    extensions: [StarterKit, Highlight, Typography, Link] as AnyExtension[],
+    extensions: feedbackEditorExtensions,
     content: field.value,
     onUpdate: ({editor}) => {
       field.onChange({target: {value: editor.getHTML(), name: 'text'}})
@@ -218,7 +215,7 @@ export const OptionalTextField: React.FC<React.PropsWithChildren<any>> = ({
 }) => {
   const [field] = useField({name: 'text'})
   const editor = useEditor({
-    extensions: [StarterKit, Highlight, Typography, Link] as AnyExtension[],
+    extensions: feedbackEditorExtensions,
     content: field.value,
     onUpdate: ({editor}) => {
       field.onChange({target: {value: editor.getHTML(), name: 'text'}})
