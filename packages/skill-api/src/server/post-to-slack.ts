@@ -4,7 +4,7 @@ import {
   WebClient,
   Block,
 } from '@slack/web-api'
-import {getSdk, Purchase, User} from '@skillrecordings/database'
+import {getSdk, Purchase} from '@skillrecordings/database'
 import {SlackConfig} from '../next'
 import {FeedbackContext} from '../core/types'
 import {PurchaseInfo} from '@skillrecordings/commerce-server'
@@ -51,28 +51,41 @@ export async function postToSlack(
 export async function postFeedbackToSlack(
   feedbackText: string,
   feedbackContext: FeedbackContext = {},
-  user: User,
+  sender: string,
   config: SlackConfig,
 ) {
   if (!config.feedback) return false
+  const category =
+    feedbackContext.category === 'quote requested'
+      ? 'Quote request'
+      : feedbackContext.category === 'help'
+      ? 'Help request'
+      : 'Feedback'
+  const heading = `${category} from ${sender}`
+  const content = [heading, feedbackContext.url, feedbackText]
+    .filter(Boolean)
+    .join('\n\n')
+
   try {
-    return await postToSlack({
-      webClient: new WebClient(config.token),
+    return await new WebClient(config.token).chat.postMessage({
       channel: config.feedback.channelId,
       username: config.feedback.botUsername,
-      text: `${user.name ? user.name : user.email} said:`,
-      attachments: [
+      text: category,
+      mrkdwn: false,
+      unfurl_links: false,
+      unfurl_media: false,
+      blocks: [
         {
-          text: `${feedbackContext.url}\n\n${feedbackText}`,
-          color: '#4893c9',
-          title: `${feedbackContext.emotion} ${
-            feedbackContext.category === 'general' ? 'Feedback' : 'Help request'
-          } from ${user.name} (${user.email})`,
+          type: 'section',
+          text: {
+            type: 'plain_text',
+            text: Array.from(content).slice(0, 3000).join(''),
+          },
         },
       ],
     })
-  } catch (e) {
-    console.log(e)
+  } catch {
+    // Slack is a mirror, not the support inbox. Never log the feedback payload.
     return false
   }
 }

@@ -46,11 +46,10 @@ export interface SkillRecordingsRequest extends NextApiRequest {
 export type SkillRecordingsResponse<T = any> = NextApiResponse<T>
 
 export type SendFeedbackFromUserOptions = {
-  emailAddress?: string | null
-  feedbackText: string
-  context?: FeedbackContext
+  body: unknown
+  session: {id?: unknown; sub?: unknown; email?: unknown; name?: unknown} | null
   config: SkillRecordingsOptions
-  numberOfSeats?: number
+  clientIp?: string
 }
 
 export type FeedbackContext = {

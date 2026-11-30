@@ -19,6 +19,8 @@ export interface OutgoingResponse<
 export interface IncomingRequest {
   /** @default "http://localhost:3000" */
   host?: string
+  /** Client address resolved by the server adapter, never taken from the body. */
+  clientIp?: string
   method?: string
   cookies?: Partial<{
     [key: string]: string
