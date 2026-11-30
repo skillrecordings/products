@@ -14,6 +14,7 @@ export const useFeedbackForm = ({location}: {location: string}) => {
       values: FeedbackFormValues,
       {setSubmitting, resetForm}: FormikHelpers<FeedbackFormValues>,
     ) => {
+      setError(undefined)
       setSubmitting(true)
       await sendFeedback(values).then((error) => {
         if (error.error) {

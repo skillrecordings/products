@@ -106,16 +106,27 @@ it('does not use the submitted reply-to if a signed-in token has no email', asyn
   expect(prisma.comment.create).not.toHaveBeenCalled()
 })
 
-it('does not consult device credentials on the browser feedback route', async () => {
+async function submitThroughNext({
+  headers = {},
+  remoteAddress = '192.0.2.50',
+  allowAnonymousFeedback = false,
+}: {
+  headers?: NextApiRequest['headers']
+  remoteAddress?: string
+  allowAnonymousFeedback?: boolean
+}) {
   const req = {
     method: 'POST',
     query: {skillRecordings: ['send-feedback']},
-    headers: {authorization: 'Bearer fixture-device-token'},
-    socket: {remoteAddress: '192.0.2.50'},
+    cookies: {},
+    headers: {'content-type': 'application/json', ...headers},
+    socket: {remoteAddress},
   } as unknown as NextApiRequest
   const status = jest.fn()
+  const setHeader = jest.fn()
   const res = {
     status,
+    setHeader,
     json: jest.fn(),
     end: jest.fn(),
   } as unknown as NextApiResponse
@@ -123,15 +134,69 @@ it('does not consult device credentials on the browser feedback route', async ()
   jest
     .mocked(parseBody)
     .mockResolvedValue({email: 'guest@example.com', text: '<p>Hi</p>'})
-
   await SkillRecordings(req, res, {
+    allowAnonymousFeedback,
     site: {title: 'Course', supportEmail: 'support@example.com'},
   })
+  return {status, setHeader}
+}
 
+it('passes only session-cookie inputs to NextAuth, not bearer/device credentials', async () => {
+  const cookie = '__Secure-next-auth.session-token=fixture-cookie'
+  const {status} = await submitThroughNext({
+    headers: {cookie, authorization: 'Bearer fixture-device-token'},
+  })
   expect(status).toHaveBeenCalledWith(403)
+  expect(getToken).toHaveBeenCalledWith(
+    expect.objectContaining({req: {headers: {cookie}, cookies: {}}}),
+  )
   expect(prisma.deviceAccessToken.findFirst).not.toHaveBeenCalled()
   expect(sendPostmarkEmail).not.toHaveBeenCalled()
 })
+
+it('rejects form-encoded requests before decoding a feedback session', async () => {
+  const {status} = await submitThroughNext({
+    headers: {'content-type': 'application/x-www-form-urlencoded'},
+    allowAnonymousFeedback: true,
+  })
+  expect(status).toHaveBeenCalledWith(415)
+  expect(getToken).not.toHaveBeenCalled()
+  expect(sendPostmarkEmail).not.toHaveBeenCalled()
+})
+
+it.each([true, false])(
+  'rate limits through the Next adapter (Vercel: %s)',
+  async (vercel) => {
+    const previousVercel = process.env.VERCEL
+    if (vercel) process.env.VERCEL = '1'
+    else delete process.env.VERCEL
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(vercel ? 1_800_000_000_000 : 1_800_000_600_000)
+    try {
+      for (let attempt = 0; attempt < 9; attempt++) {
+        const {status, setHeader} = await submitThroughNext({
+          allowAnonymousFeedback: true,
+          headers: {
+            'x-forwarded-for': `198.51.100.${attempt + 1}, 198.51.100.99`,
+            'x-vercel-forwarded-for': vercel
+              ? '203.0.113.99'
+              : `203.0.113.${attempt + 1}`,
+          },
+          remoteAddress: vercel ? `192.0.2.${attempt + 1}` : '192.0.2.99',
+        })
+        expect(status).toHaveBeenCalledWith(attempt < 8 ? 200 : 429)
+        if (attempt === 8)
+          expect(setHeader).toHaveBeenCalledWith('Retry-After', '600')
+      }
+      expect(sendPostmarkEmail).toHaveBeenCalledTimes(8)
+    } finally {
+      if (previousVercel === undefined) delete process.env.VERCEL
+      else process.env.VERCEL = previousVercel
+      clock.mockRestore()
+    }
+  },
+)
 
 it('keeps a guest address only as an unverified reply-to, even if it matches a user', async () => {
   const result = await submit()
@@ -229,6 +294,7 @@ it('limits a burst by client IP before sending more mail and resets on the next 
     expect(await submit({clientIp})).toMatchObject({
       status: 429,
       body: {error: true},
+      headers: [{key: 'Retry-After', value: '600'}],
     })
     expect(sendPostmarkEmail).toHaveBeenCalledTimes(8)
     expect((await submit({clientIp: '192.0.2.201'})).status).toBe(200)
