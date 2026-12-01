@@ -45,6 +45,7 @@ test('uses the invoice event ID in the action subject, header and first body lin
           'Product ID: product_1',
           'Buyer email: buyer@example.test',
           'Livemode: false',
+          'Payment status: paid',
           '',
           "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
         ].join('\n'),

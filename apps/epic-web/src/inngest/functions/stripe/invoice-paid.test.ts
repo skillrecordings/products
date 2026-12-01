@@ -198,8 +198,11 @@ test('variable set, paid before the cutoff: fulfilled as before', async () => {
   expect(alertUnfulfilledPurchase).not.toHaveBeenCalled()
 })
 
-function rejectInvoiceIdentity() {
-  mockRetrieve.mockResolvedValue(stripeInvoice(cutoverSeconds - 30))
+function rejectInvoiceIdentity(amountPaid = 68000) {
+  mockRetrieve.mockResolvedValue({
+    ...stripeInvoice(cutoverSeconds - 30),
+    amount_paid: amountPaid,
+  })
   mockSdk.findOrCreateUser.mockRejectedValueOnce(
     Object.assign(new FoldedEmailCollisionError(), {
       memberId: 'never-include-member-id',
@@ -208,33 +211,49 @@ function rejectInvoiceIdentity() {
   )
 }
 
-test('notifies support in its own step and ends a refused paid invoice', async () => {
-  rejectInvoiceIdentity()
-  const {steps, step, result} = run()
-  await expect(result).resolves.toEqual({
-    invoiceId: 'in_team_order',
-    refused: true,
-    alerted: true,
+test.each([68000, 0])(
+  'notifies support for a refused paid invoice with a charge and amount %i',
+  async (amountPaid) => {
+    rejectInvoiceIdentity(amountPaid)
+    const {steps, step, result} = run()
+    await expect(result).resolves.toEqual({
+      invoiceId: 'in_team_order',
+      refused: true,
+      alerted: true,
+    })
+    expect(steps.slice(-2)).toEqual([
+      'record purchase',
+      'alert unfulfilled purchase',
+    ])
+    expect(jest.mocked(alertUnfulfilledPurchase).mock.calls).toEqual([
+      [
+        {
+          site: 'epic-web',
+          stripeEventId: 'evt_invoice',
+          invoiceId: 'in_team_order',
+          buyerEmail: 'buyer@example.com',
+          productId: 'product_epic_web',
+          livemode: true,
+        },
+      ],
+    ])
+    expect(mockSdk.findOrCreateMerchantCustomer).not.toHaveBeenCalled()
+    expect(mockSdk.createMerchantChargeAndPurchase).not.toHaveBeenCalled()
+    expect(step.sendEvent).not.toHaveBeenCalled()
+  },
+)
+
+test('a zero-amount invoice without a charge does not reach fulfilment', async () => {
+  mockRetrieve.mockResolvedValue({
+    ...stripeInvoice(cutoverSeconds - 30),
+    charge: null,
+    amount_paid: 0,
   })
-  expect(steps.slice(-2)).toEqual([
-    'record purchase',
-    'alert unfulfilled purchase',
-  ])
-  expect(jest.mocked(alertUnfulfilledPurchase).mock.calls).toEqual([
-    [
-      {
-        site: 'epic-web',
-        stripeEventId: 'evt_invoice',
-        invoiceId: 'in_team_order',
-        buyerEmail: 'buyer@example.com',
-        productId: 'product_epic_web',
-        livemode: true,
-      },
-    ],
-  ])
-  expect(mockSdk.findOrCreateMerchantCustomer).not.toHaveBeenCalled()
-  expect(mockSdk.createMerchantChargeAndPurchase).not.toHaveBeenCalled()
-  expect(step.sendEvent).not.toHaveBeenCalled()
+  const {steps, result} = run()
+  await expect(result).rejects.toThrow('paid invoice has no charge')
+  expect(steps).not.toContain('record purchase')
+  expect(mockSdk.findOrCreateUser).not.toHaveBeenCalled()
+  expect(alertUnfulfilledPurchase).not.toHaveBeenCalled()
 })
 
 test('lets the alert delivery step fail so Inngest retries it', async () => {

@@ -368,9 +368,10 @@ export const processStripeWebhook = async (
         paymentProvider: {...stripeProvider, getPurchaseInfo},
       })
     } catch (error) {
+      const paymentStatus = eventObject.payment_status
       if (
         !(error instanceof FoldedEmailCollisionError) ||
-        eventObject.payment_status !== 'paid'
+        paymentStatus === 'unpaid'
       )
         throw error
 
@@ -386,6 +387,7 @@ export const processStripeWebhook = async (
         buyerEmail: email,
         productId: productIdentifier,
         livemode: event.livemode,
+        paymentStatus,
       })
       console.error('Paid purchase refused; support alerted', {
         errorName: error.name,

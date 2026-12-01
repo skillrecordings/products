@@ -245,7 +245,7 @@ describe('both entry points reach the skip', () => {
   })
 })
 
-describe('paid checkout refusal alerts', () => {
+describe('checkout refusal alerts', () => {
   const receiveRefusal = (paymentStatus = 'paid') => {
     const event = checkoutCompleted(LEGACY_METADATA)
     event.data.object.payment_status = paymentStatus
@@ -269,54 +269,59 @@ describe('paid checkout refusal alerts', () => {
   }
 
   it.each([
-    [undefined, 'support@example.test'],
-    ['urgent@example.test', 'urgent@example.test'],
-  ])('acknowledges only after alerting %s', async (override, recipient) => {
-    if (override) process.env.PURCHASE_ALERT_EMAIL = override
-    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      const result = await receiveRefusal()
-      expect(result).toEqual({
-        status: 200,
-        body: {refused: true, alerted: true},
-      })
-      const subject =
-        'ACTION: paid, unfulfilled (ambiguous email): epic-web evt_1'
-      expect(jest.mocked(sendPostmarkEmail).mock.calls).toEqual([
-        [
-          {
-            from: 'support@example.test',
-            to: recipient,
-            subject,
-            headers: {'X-Stripe-Event-Id': 'evt_1'},
-            text: [
+    ['no_payment_required', undefined, 'support@example.test'],
+    ['paid', undefined, 'support@example.test'],
+    ['paid', 'urgent@example.test', 'urgent@example.test'],
+  ])(
+    'alerts before acknowledging a %s checkout refusal',
+    async (status, override, recipient) => {
+      if (override) process.env.PURCHASE_ALERT_EMAIL = override
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const result = await receiveRefusal(status)
+        expect(result).toEqual({
+          status: 200,
+          body: {refused: true, alerted: true},
+        })
+        const subject =
+          'ACTION: paid, unfulfilled (ambiguous email): epic-web evt_1'
+        expect(jest.mocked(sendPostmarkEmail).mock.calls).toEqual([
+          [
+            {
+              from: 'support@example.test',
+              to: recipient,
               subject,
-              '',
-              'Site: epic-web',
-              'Stripe event ID: evt_1',
-              'Checkout session ID: cs_test_1',
-              'Product ID: prod_1',
-              'Buyer email: buyer@example.test',
-              'Livemode: true',
-              '',
-              "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
-            ].join('\n'),
-          },
-        ],
-      ])
-      expect(
-        paymentOptions.providers.stripe.getPurchaseInfo,
-      ).toHaveBeenCalledTimes(1)
-      expect(log.mock.calls).toEqual([
-        [
-          'Paid purchase refused; support alerted',
-          {errorName: 'FoldedEmailCollisionError', eventId: 'evt_1'},
-        ],
-      ])
-    } finally {
-      log.mockRestore()
-    }
-  })
+              headers: {'X-Stripe-Event-Id': 'evt_1'},
+              text: [
+                subject,
+                '',
+                'Site: epic-web',
+                'Stripe event ID: evt_1',
+                'Checkout session ID: cs_test_1',
+                'Product ID: prod_1',
+                'Buyer email: buyer@example.test',
+                'Livemode: true',
+                `Payment status: ${status}`,
+                '',
+                "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
+              ].join('\n'),
+            },
+          ],
+        ])
+        expect(
+          paymentOptions.providers.stripe.getPurchaseInfo,
+        ).toHaveBeenCalledTimes(1)
+        expect(log.mock.calls).toEqual([
+          [
+            'Paid purchase refused; support alerted',
+            {errorName: 'FoldedEmailCollisionError', eventId: 'evt_1'},
+          ],
+        ])
+      } finally {
+        log.mockRestore()
+      }
+    },
+  )
 
   it('retries when Postmark throws, then acknowledges once accepted', async () => {
     jest
@@ -348,7 +353,10 @@ describe('paid checkout refusal alerts', () => {
   )
 
   it('does not alert on an unpaid checkout', async () => {
-    await expect(receiveRefusal('unpaid')).resolves.toMatchObject({status: 500})
+    await expect(receiveRefusal('unpaid')).resolves.toEqual({
+      status: 500,
+      body: {error: true, message: 'Email identity is ambiguous'},
+    })
     expect(sendPostmarkEmail).not.toHaveBeenCalled()
   })
 })

@@ -6,7 +6,13 @@ type UnfulfilledPurchaseAlert = {
   buyerEmail: string
   productId: string
   livemode: boolean
-} & ({checkoutSessionId: string} | {invoiceId: string})
+} & (
+  | {
+      checkoutSessionId: string
+      paymentStatus: 'paid' | 'no_payment_required'
+    }
+  | {invoiceId: string}
+)
 
 export async function alertUnfulfilledPurchase(
   alert: UnfulfilledPurchaseAlert,
@@ -18,6 +24,9 @@ export async function alertUnfulfilledPurchase(
     'checkoutSessionId' in alert
       ? ['Checkout session ID', alert.checkoutSessionId]
       : ['Invoice ID', alert.invoiceId]
+  // Only invoices already in Stripe's `paid` state reach fulfilment.
+  const paymentStatus =
+    'checkoutSessionId' in alert ? alert.paymentStatus : 'paid'
 
   if (!from || !to)
     throw new Error('Unfulfilled purchase alert inbox is not configured')
@@ -27,7 +36,8 @@ export async function alertUnfulfilledPurchase(
     !buyerEmail ||
     !productId ||
     !referenceId ||
-    typeof livemode !== 'boolean'
+    typeof livemode !== 'boolean' ||
+    (paymentStatus !== 'paid' && paymentStatus !== 'no_payment_required')
   ) {
     throw new Error('Unfulfilled purchase alert is missing required details')
   }
@@ -42,6 +52,7 @@ export async function alertUnfulfilledPurchase(
     `Product ID: ${productId}`,
     `Buyer email: ${buyerEmail}`,
     `Livemode: ${livemode}`,
+    `Payment status: ${paymentStatus}`,
     '',
     "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
   ].join('\n')
