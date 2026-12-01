@@ -322,21 +322,29 @@ describe('charge.refunded', () => {
 
 describe('router: forwarded webhooks', () => {
   it.each([
-    ['epic-react', 'EPIC_REACT_INTERNAL_STRIPE_URL', 'ER_SKILL_SECRET'],
+    ['epic-react', 200, 'EPIC_REACT_INTERNAL_STRIPE_URL', 'ER_SKILL_SECRET'],
+    ['epic-react', 401, 'EPIC_REACT_INTERNAL_STRIPE_URL', 'ER_SKILL_SECRET'],
     [
       'testing-javascript',
+      200,
+      'TESTING_JAVASCRIPT_INTERNAL_STRIPE_URL',
+      'TJS_SKILL_SECRET',
+    ],
+    [
+      'testing-javascript',
+      422,
       'TESTING_JAVASCRIPT_INTERNAL_STRIPE_URL',
       'TJS_SKILL_SECRET',
     ],
   ])(
-    'forwards a %s checkout session instead of processing it',
-    async (siteName, urlVar, secretVar) => {
+    'forwards a %s checkout and acknowledges downstream HTTP %i',
+    async (siteName, status, urlVar, secretVar) => {
       process.env.SKIP_COURSE_BUILDER_CHECKOUT_SESSIONS = 'true'
       process.env[urlVar] = `https://${siteName}.example/internal`
       process.env[secretVar] = 'secret'
       jest
         .mocked(nodeFetch)
-        .mockResolvedValueOnce(new Response(undefined, {status: 200}))
+        .mockResolvedValueOnce(new Response(undefined, {status}))
       const event = checkoutCompleted({siteName, productId: 'product-1'})
       paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
         event,
