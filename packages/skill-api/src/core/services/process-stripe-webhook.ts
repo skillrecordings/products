@@ -1,6 +1,10 @@
 import {SkillRecordingsHandlerParams} from '../types'
 import {IncomingRequest, OutgoingResponse} from '../index'
-import {getSdk, prisma} from '@skillrecordings/database'
+import {
+  FoldedEmailCollisionError,
+  getSdk,
+  prisma,
+} from '@skillrecordings/database'
 import {
   recordNewPurchase,
   NO_ASSOCIATED_PRODUCT,
@@ -9,6 +13,7 @@ import {
 } from '@skillrecordings/commerce-server'
 import {buffer} from 'micro'
 import {postSaleToSlack, sendServerEmail} from '../../server' // TODO: add import path helper to tsconfig
+import {alertUnfulfilledPurchase} from '../../server/alert-unfulfilled-purchase'
 import type {PaymentOptions} from '@skillrecordings/commerce-server'
 import {convertkitTagPurchase} from './convertkit'
 import {Inngest} from 'inngest'
@@ -352,10 +357,44 @@ export const processStripeWebhook = async (
       body: 'not handled: course-builder session',
     }
   } else if (eventType === 'checkout.session.completed') {
-    const {user, purchase, purchaseInfo} = await recordNewPurchase(
-      stripeIdentifier,
-      {paymentProvider: stripeProvider},
-    )
+    // Keep the same Stripe buyer and product snapshot that fulfilment used.
+    let info: ReturnType<typeof stripeProvider.getPurchaseInfo> | undefined
+    const getPurchaseInfo: typeof stripeProvider.getPurchaseInfo = (id) =>
+      (info ??= stripeProvider.getPurchaseInfo(id))
+
+    let recorded: Awaited<ReturnType<typeof recordNewPurchase>>
+    try {
+      recorded = await recordNewPurchase(stripeIdentifier, {
+        paymentProvider: {...stripeProvider, getPurchaseInfo},
+      })
+    } catch (error) {
+      if (
+        !(error instanceof FoldedEmailCollisionError) ||
+        eventObject.payment_status !== 'paid'
+      )
+        throw error
+
+      const {email, productIdentifier} = await getPurchaseInfo(stripeIdentifier)
+      if (!email) throw error
+
+      // Send before acknowledging. Stripe redelivery is at-least-once, and
+      // Postmark has no idempotency key. The event ID identifies duplicates.
+      await alertUnfulfilledPurchase({
+        site: process.env.NEXT_PUBLIC_APP_NAME,
+        stripeEventId: event.id,
+        checkoutSessionId: stripeIdentifier,
+        buyerEmail: email,
+        productId: productIdentifier,
+        livemode: event.livemode,
+      })
+      console.error('Paid purchase refused; support alerted', {
+        errorName: error.name,
+        eventId: event.id,
+      })
+      return {status: 200, body: {refused: true, alerted: true}}
+    }
+
+    const {user, purchase, purchaseInfo} = recorded
 
     if (!user) throw new Error('no-user-created')
 

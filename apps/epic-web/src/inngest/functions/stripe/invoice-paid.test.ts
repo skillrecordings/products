@@ -44,6 +44,8 @@ jest.mock('pages/api/skill/[...skillRecordings]', () => ({
   },
 }))
 jest.mock('@skillrecordings/database', () => ({
+  FoldedEmailCollisionError: jest.requireActual('@skillrecordings/database')
+    .FoldedEmailCollisionError,
   prisma: {
     merchantProduct: {
       findFirst: (...args: unknown[]) => mockFindFirstMerchantProduct(...args),
@@ -62,6 +64,12 @@ jest.mock('@skillrecordings/skill-lesson/utils/sanity-client', () => ({
   sanityClient: {fetch: (...args: unknown[]) => mockSanityFetch(...args)},
 }))
 
+jest.mock('@skillrecordings/skill-api', () => ({
+  alertUnfulfilledPurchase: jest.fn(),
+}))
+
+import {FoldedEmailCollisionError} from '@skillrecordings/database'
+import {alertUnfulfilledPurchase} from '@skillrecordings/skill-api'
 import {NonRetriableError} from 'inngest'
 import {stripeInvoicePaid} from './invoice-paid'
 
@@ -73,6 +81,7 @@ const cutoverSeconds = Date.parse(CUTOVER) / 1000
 function stripeInvoice(paidAt: number | null) {
   return {
     id: 'in_team_order',
+    livemode: true,
     status: 'paid',
     subscription: null,
     billing_reason: 'manual',
@@ -106,7 +115,11 @@ function run() {
     sendEvent: jest.fn(async () => undefined),
   }
   const event = {
-    data: {type: 'invoice.paid', data: {object: {id: 'in_team_order'}}},
+    data: {
+      id: 'evt_invoice',
+      type: 'invoice.paid',
+      data: {object: {id: 'in_team_order'}},
+    },
   }
   return {steps, step, result: handler({event, step})}
 }
@@ -182,6 +195,58 @@ test('variable set, paid before the cutoff: fulfilled as before', async () => {
   ])
   expect(mockSdk.createMerchantChargeAndPurchase).toHaveBeenCalledTimes(1)
   expect(step.sendEvent).toHaveBeenCalledTimes(1)
+  expect(alertUnfulfilledPurchase).not.toHaveBeenCalled()
+})
+
+function rejectInvoiceIdentity() {
+  mockRetrieve.mockResolvedValue(stripeInvoice(cutoverSeconds - 30))
+  mockSdk.findOrCreateUser.mockRejectedValueOnce(
+    Object.assign(new FoldedEmailCollisionError(), {
+      memberId: 'never-include-member-id',
+      memberEmail: 'member-not-for-alert@example.test',
+    }),
+  )
+}
+
+test('notifies support in its own step and ends a refused paid invoice', async () => {
+  rejectInvoiceIdentity()
+  const {steps, step, result} = run()
+  await expect(result).resolves.toEqual({
+    invoiceId: 'in_team_order',
+    refused: true,
+    alerted: true,
+  })
+  expect(steps.slice(-2)).toEqual([
+    'record purchase',
+    'alert unfulfilled purchase',
+  ])
+  expect(jest.mocked(alertUnfulfilledPurchase).mock.calls).toEqual([
+    [
+      {
+        site: 'epic-web',
+        stripeEventId: 'evt_invoice',
+        invoiceId: 'in_team_order',
+        buyerEmail: 'buyer@example.com',
+        productId: 'product_epic_web',
+        livemode: true,
+      },
+    ],
+  ])
+  expect(mockSdk.findOrCreateMerchantCustomer).not.toHaveBeenCalled()
+  expect(mockSdk.createMerchantChargeAndPurchase).not.toHaveBeenCalled()
+  expect(step.sendEvent).not.toHaveBeenCalled()
+})
+
+test('lets the alert delivery step fail so Inngest retries it', async () => {
+  rejectInvoiceIdentity()
+  const failure = new Error('alert delivery unavailable')
+  jest.mocked(alertUnfulfilledPurchase).mockRejectedValueOnce(failure)
+  const {steps, step, result} = run()
+  await expect(result).rejects.toBe(failure)
+  expect(steps.at(-1)).toBe('alert unfulfilled purchase')
+  expect(alertUnfulfilledPurchase).toHaveBeenCalledTimes(1)
+  expect(mockSdk.createMerchantChargeAndPurchase).not.toHaveBeenCalled()
+  expect(step.sendEvent).not.toHaveBeenCalled()
 })
 
 test('variable unset: fulfilled, whenever it was paid (inert by default)', async () => {

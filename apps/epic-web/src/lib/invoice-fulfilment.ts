@@ -14,6 +14,7 @@ import {z} from 'zod'
 
 export const PaidInvoiceSchema = z.object({
   id: z.string(),
+  livemode: z.boolean().optional(),
   status: z.string().nullable(),
   subscription: z.unknown().nullable().optional(),
   billing_reason: z.string().nullable().optional(),
