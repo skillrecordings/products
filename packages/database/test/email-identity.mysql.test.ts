@@ -5,10 +5,13 @@ import {PrismaClient} from '@prisma/client'
 import {PrismaAdapter} from '../../skill-api/src/server/skill-next-auth-prisma-adapter'
 import {getSdk} from '../src/prisma-api'
 
-// Apply prisma db push to a fresh MySQL 8 instance before running this test:
+// Run once per collation on a fresh MySQL 8 instance. In each scratch schema,
+// apply DDL from `prisma migrate diff --from-empty --to-schema-datamodel
+// prisma/schema.prisma --script` without the generated table-level collation
+// clauses, so the tables inherit the database default. Verify with `prisma db push`.
 // EMAIL_IDENTITY_MYSQL_URL=mysql://root@127.0.0.1:47327/products_email_identity \
 //   pnpm --filter @skillrecordings/database exec tsx --test test/email-identity.mysql.test.ts
-// This test alters the User table. Never point it at a shared instance.
+// Never point this test at a shared instance.
 const url = process.env.EMAIL_IDENTITY_MYSQL_URL
 
 test(
@@ -20,7 +23,12 @@ test(
     assert.equal(target.protocol, 'mysql:')
     assert.equal(target.hostname, '127.0.0.1')
     assert.ok(Number(target.port) >= 1024 && target.port !== '3306')
-    assert.equal(target.pathname, '/products_email_identity')
+    assert.ok(
+      ['/products_email_identity', '/products_email_identity_unicode'].includes(
+        target.pathname,
+      ),
+      'Use a dedicated fixture schema',
+    )
     assert.equal(target.search, '')
 
     const prisma = new PrismaClient({datasourceUrl: url})
@@ -29,26 +37,33 @@ test(
         {version: string; collation: string}[]
       >`SELECT VERSION() AS version, @@collation_database AS collation`
       assert.match(database.version, /^8\.0\./)
-      assert.equal(database.collation, 'utf8mb4_0900_ai_ci')
+      assert.ok(
+        ['utf8mb4_unicode_ci', 'utf8mb4_0900_ai_ci'].includes(
+          database.collation,
+        ),
+        `Unexpected database default: ${database.collation}`,
+      )
       assert.equal(await prisma.user.count(), 0, 'User table must be empty')
+      assert.equal(
+        await prisma.verificationToken.count(),
+        0,
+        'VerificationToken table must be empty',
+      )
       t.diagnostic(
         `MySQL ${database.version}; database default ${database.collation}`,
       )
 
-      await prisma.$executeRaw`ALTER TABLE \`User\` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-      await t.test('production utf8mb4_unicode_ci', (caseTest) =>
+      await t.test('exact user email', (caseTest) =>
         proveLookup(
           prisma,
-          'utf8mb4_unicode_ci',
+          database.collation,
           caseTest.diagnostic.bind(caseTest),
         ),
       )
-
-      await prisma.$executeRaw`ALTER TABLE \`User\` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`
-      await t.test('MySQL 8 default utf8mb4_0900_ai_ci', (caseTest) =>
-        proveLookup(
+      await t.test('exact verification token identifier', (caseTest) =>
+        proveVerificationToken(
           prisma,
-          'utf8mb4_0900_ai_ci',
+          database.collation,
           caseTest.diagnostic.bind(caseTest),
         ),
       )
@@ -97,5 +112,47 @@ async function proveLookup(
     assert.deepEqual((await sdk.getUserByEmail(user.email))?.purchases, [])
   } finally {
     await prisma.user.delete({where: {id: user.id}})
+  }
+}
+
+async function proveVerificationToken(
+  prisma: PrismaClient,
+  collation: string,
+  diagnostic: (text: string) => void,
+) {
+  const [column] = await prisma.$queryRaw<{collation: string}[]>`
+    SELECT COLLATION_NAME AS collation FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'VerificationToken' AND COLUMN_NAME = 'identifier'
+  `
+  assert.equal(column.collation, collation)
+  diagnostic(`VerificationToken.identifier inherits ${column.collation}`)
+
+  const {identifier, token} = await prisma.verificationToken.create({
+    data: {
+      identifier: 'staff@eggheäd.test',
+      token: 'synthetic-verification-token',
+      expires: new Date(Date.now() + 60_000),
+    },
+  })
+
+  try {
+    const {useVerificationToken} = PrismaAdapter(prisma)
+    assert.ok(useVerificationToken)
+    const mismatched = await useVerificationToken({
+      identifier: 'staff@egghead.test',
+      token,
+    })
+    diagnostic(
+      `different identifier → ${
+        mismatched === null ? 'null' : mismatched?.identifier
+      }`,
+    )
+    assert.equal(mismatched, null)
+    const exact = await useVerificationToken({identifier, token})
+    assert.equal(exact?.identifier, identifier)
+    assert.equal(exact.token, token)
+    diagnostic('exact identifier → original token')
+  } finally {
+    await prisma.verificationToken.deleteMany({where: {token}})
   }
 }
