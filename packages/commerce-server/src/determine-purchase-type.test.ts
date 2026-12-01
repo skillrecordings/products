@@ -62,7 +62,9 @@ function mockStripePurchaseInfo() {
 }
 
 function mockUser() {
-  mockCtx.prisma.user.findUnique.mockResolvedValue({id: 'user_123'} as User)
+  mockCtx.prisma.user.findMany.mockResolvedValue([
+    {id: 'user_123', email: 'customer@example.com'} as User,
+  ])
 }
 
 function mockIndividualPurchase() {

@@ -1,4 +1,9 @@
-import {PrismaClient, Prisma} from '@skillrecordings/database'
+import {
+  findExactEmailUser,
+  normalizeEmailIdentity,
+  Prisma,
+  PrismaClient,
+} from '@skillrecordings/database'
 import type {Adapter} from 'next-auth/adapters'
 import {addSeconds, isAfter} from 'date-fns'
 
@@ -7,7 +12,11 @@ export function PrismaAdapter(p: PrismaClient): Adapter {
     // @ts-ignore
     createUser: (data) => p.user.create({data}),
     getUser: (id) => p.user.findUnique({where: {id}}),
-    getUserByEmail: (email) => p.user.findUnique({where: {email}}),
+    async getUserByEmail(email) {
+      const key = normalizeEmailIdentity(email)
+      const candidates = await p.user.findMany({where: {email: key}})
+      return findExactEmailUser(candidates, key)
+    },
     async getUserByAccount(provider_providerAccountId) {
       const account = await p.account.findUnique({
         where: {provider_providerAccountId},

@@ -1,4 +1,5 @@
 import {Context, defaultContext} from './context'
+import {findExactEmailUser, normalizeEmailIdentity} from './email-identity'
 import {v4 as uuidv4} from 'uuid'
 import {Prisma, Purchase, PurchaseUserTransferState, User} from '@prisma/client'
 import {Inngest} from 'inngest'
@@ -798,10 +799,9 @@ export function getSdk(
     },
     async getUserByEmail(email?: string | null) {
       if (!email) return null
-      const user = await ctx.prisma.user.findUnique({
-        where: {
-          email,
-        },
+      const key = normalizeEmailIdentity(email)
+      const candidates = await ctx.prisma.user.findMany({
+        where: {email: key},
         select: {
           roles: true,
           id: true,
@@ -836,7 +836,7 @@ export function getSdk(
         },
       })
 
-      return user
+      return findExactEmailUser(candidates, key)
     },
     async getUserById(options: Prisma.UserFindUniqueArgs) {
       const user = await ctx.prisma.user.findUnique(options)
