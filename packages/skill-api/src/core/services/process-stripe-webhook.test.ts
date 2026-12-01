@@ -4,7 +4,10 @@ import {
   receiveInternalStripeWebhooks,
   receiveStripeWebhooks,
 } from './process-stripe-webhook'
-import {recordNewPurchase} from '@skillrecordings/commerce-server'
+import {
+  NO_ASSOCIATED_PRODUCT,
+  recordNewPurchase,
+} from '@skillrecordings/commerce-server'
 import nodeFetch from 'node-fetch'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
@@ -217,6 +220,34 @@ describe('both entry points reach the skip', () => {
 })
 
 describe('checkout fulfilment failures', () => {
+  it('still acknowledges an unassociated product at the direct endpoint', async () => {
+    jest.mocked(recordNewPurchase).mockRejectedValueOnce(
+      Object.assign(new Error(NO_ASSOCIATED_PRODUCT), {
+        name: 'PurchaseError',
+      }),
+    )
+    paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
+      checkoutCompleted(LEGACY_METADATA),
+    )
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await receiveStripeWebhooks({
+        params: {
+          req: {headers: {'stripe-signature': 'sig'}},
+          rawReq: {},
+          options: {nextAuthOptions: undefined},
+        } as any,
+        paymentOptions,
+      })
+      expect(result).toEqual({status: 200, body: 'not handled'})
+      expect(log.mock.calls).toEqual([
+        [NO_ASSOCIATED_PRODUCT, {errorName: 'PurchaseError'}],
+      ])
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it.each(['direct', 'internal'])(
     'logs and rejects an identity refusal at the %s endpoint',
     async (endpoint) => {
@@ -366,20 +397,57 @@ describe('router: forwarded webhooks', () => {
     },
   )
 
-  it('does not acknowledge a checkout when the receiving site fails', async () => {
+  it.each([
+    {
+      reason: NO_ASSOCIATED_PRODUCT,
+      errorName: 'PurchaseError',
+      receiver: {status: 200, body: 'not handled'},
+      relay: {status: 200, body: 'handled by epic-react'},
+    },
+    {
+      reason: 'Email identity is ambiguous',
+      errorName: 'FoldedEmailCollisionError',
+      receiver: {
+        status: 500,
+        body: {error: true, message: 'Email identity is ambiguous'},
+      },
+      relay: {status: 502, body: 'Forwarded Stripe webhook failed'},
+    },
+  ])('forwards a checkout that rejects with $errorName', async (expected) => {
     process.env.EPIC_REACT_INTERNAL_STRIPE_URL =
       'https://epic-react.example/internal'
-    process.env.ER_SKILL_SECRET = 'secret'
+    process.env.ER_SKILL_SECRET = 'test-secret'
+    process.env.SKILL_SECRET = 'test-secret'
     const event = checkoutCompleted({siteName: 'epic-react'})
     paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
       event,
     )
-    jest
-      .mocked(nodeFetch)
-      .mockResolvedValueOnce(new Response(undefined, {status: 500}))
+    const error = Object.assign(new Error(expected.reason), {
+      name: expected.errorName,
+      email: 'not-for-logs@example.test',
+    })
+    jest.mocked(recordNewPurchase).mockRejectedValueOnce(error)
+
+    let receiver:
+      | Awaited<ReturnType<typeof receiveInternalStripeWebhooks>>
+      | undefined
+    jest.mocked(nodeFetch).mockImplementationOnce(async () => {
+      receiver = await receiveInternalStripeWebhooks({
+        params: {
+          req: {
+            headers: {'x-skill-secret': 'test-secret'},
+            body: {event},
+          },
+          options: {nextAuthOptions: undefined},
+        } as any,
+        paymentOptions,
+      })
+      return new Response(undefined, {status: receiver.status})
+    })
+
     const log = jest.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const result = await receiveStripeWebhooks({
+      const relay = await receiveStripeWebhooks({
         params: {
           req: {headers: {'stripe-signature': 'sig'}},
           rawReq: {},
@@ -387,15 +455,24 @@ describe('router: forwarded webhooks', () => {
         } as any,
         paymentOptions,
       })
-      expect(result).toEqual({
-        status: 502,
-        body: 'Forwarded Stripe webhook failed',
+      expect({receiver, relay}).toEqual({
+        receiver: expected.receiver,
+        relay: expected.relay,
       })
-      expect(log).toHaveBeenCalledWith('Forwarded Stripe webhook failed', {
-        handler: 'epic-react',
-        eventId: event.id,
-        status: 500,
-      })
+      expect(log.mock.calls).toEqual(
+        expected.receiver.status === 500
+          ? [
+              [
+                'Internal Stripe webhook processing failed',
+                {errorName: error.name},
+              ],
+              [
+                'Forwarded Stripe webhook failed',
+                {handler: 'epic-react', eventId: event.id, status: 500},
+              ],
+            ]
+          : [[NO_ASSOCIATED_PRODUCT, {errorName: error.name}]],
+      )
     } finally {
       log.mockRestore()
     }
