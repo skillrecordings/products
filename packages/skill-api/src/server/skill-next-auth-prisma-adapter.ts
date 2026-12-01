@@ -64,6 +64,8 @@ export function PrismaAdapter(p: PrismaClient): Adapter {
         const token = await p.verificationToken.findFirst({
           where: identifier_token,
         })
+        if (!token || token.identifier !== identifier_token.identifier)
+          return null
 
         if (token?.createdAt) {
           const TIMEOUT_IN_SECONDS = 90
