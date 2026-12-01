@@ -231,8 +231,8 @@ export async function receiveStripeWebhooks({
           body: payloadString,
         })
 
-        // Acknowledge the event only after the destination accepts it.
-        if (!response.ok) {
+        // Preserve the legacy acknowledgement for 4xx; retry receiver failures.
+        if (response.status >= 500) {
           console.error('Forwarded Stripe webhook failed', {
             handler,
             eventId: event.id,
