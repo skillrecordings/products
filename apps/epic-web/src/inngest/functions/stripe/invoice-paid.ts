@@ -4,7 +4,12 @@ import {
   STRIPE_CHECKOUT_COMPLETED_EVENT,
   STRIPE_WEBHOOK_RECEIVED_EVENT,
 } from '@skillrecordings/inngest'
-import {getSdk, prisma} from '@skillrecordings/database'
+import {
+  FoldedEmailCollisionError,
+  getSdk,
+  prisma,
+} from '@skillrecordings/database'
+import {alertUnfulfilledPurchase} from '@skillrecordings/skill-api'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import {NonRetriableError} from 'inngest'
 import groq from 'groq'
@@ -111,23 +116,53 @@ export const stripeInvoicePaid = inngest.createFunction(
       )
     }
 
-    const {purchase, created} = await step.run('record purchase', async () => {
+    const recorded = await step.run('record purchase', async () => {
       const sdk = getSdk()
-      return fulfilInvoice(plan, {
-        findPurchaseForInvoice: ({invoiceId, chargeId}) =>
-          prisma.purchase.findFirst({
-            where: {
-              OR: [
-                {merchantCharge: {identifier: chargeId}},
-                {merchantSession: {identifier: invoiceId}},
-              ],
-            },
-          }),
-        findOrCreateUser: sdk.findOrCreateUser,
-        findOrCreateMerchantCustomer: sdk.findOrCreateMerchantCustomer,
-        createMerchantChargeAndPurchase: sdk.createMerchantChargeAndPurchase,
-      })
+      try {
+        const result = await fulfilInvoice(plan, {
+          findPurchaseForInvoice: ({invoiceId, chargeId}) =>
+            prisma.purchase.findFirst({
+              where: {
+                OR: [
+                  {merchantCharge: {identifier: chargeId}},
+                  {merchantSession: {identifier: invoiceId}},
+                ],
+              },
+            }),
+          findOrCreateUser: sdk.findOrCreateUser,
+          findOrCreateMerchantCustomer: sdk.findOrCreateMerchantCustomer,
+          createMerchantChargeAndPurchase: sdk.createMerchantChargeAndPurchase,
+        })
+        return {kind: 'recorded' as const, ...result}
+      } catch (error) {
+        // Persist the refusal before starting a separate, retryable mail step.
+        if (!(error instanceof FoldedEmailCollisionError)) throw error
+        return {kind: 'identity-refused' as const, errorName: error.name}
+      }
     })
+
+    if (recorded.kind === 'identity-refused') {
+      await step.run('alert unfulfilled purchase', async () => {
+        if (typeof invoice.livemode !== 'boolean') {
+          throw new Error('Unfulfilled invoice alert is missing livemode')
+        }
+        await alertUnfulfilledPurchase({
+          site: 'epic-web',
+          stripeEventId: event.data.id,
+          invoiceId: plan.invoiceId,
+          buyerEmail: plan.email,
+          productId: plan.merchantProduct.productId,
+          livemode: invoice.livemode,
+        })
+        console.error('Paid purchase refused; support alerted', {
+          errorName: recorded.errorName,
+          eventId: event.data.id,
+        })
+      })
+      return {invoiceId: plan.invoiceId, refused: true, alerted: true}
+    }
+
+    const {purchase, created} = recorded
 
     if (!created) {
       return {invoiceId: plan.invoiceId, purchaseId: purchase.id, created}

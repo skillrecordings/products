@@ -8,12 +8,17 @@ import {
   NO_ASSOCIATED_PRODUCT,
   recordNewPurchase,
 } from '@skillrecordings/commerce-server'
+import {FoldedEmailCollisionError} from '@skillrecordings/database'
 import nodeFetch from 'node-fetch'
+import {sendPostmarkEmail} from '../../lib/postmark'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
 const {Response} = jest.requireActual<typeof import('node-fetch')>('node-fetch')
 
 jest.mock('@skillrecordings/database', () => ({
+  FoldedEmailCollisionError: jest.requireActual(
+    '../../../../database/src/email-identity',
+  ).FoldedEmailCollisionError,
   getSdk: () => ({
     updatePurchaseStatusForCharge: mockUpdatePurchaseStatusForCharge,
     findOrCreateUser: jest.fn(),
@@ -39,6 +44,7 @@ jest.mock('../../server', () => ({
   sendServerEmail: jest.fn(),
 }))
 jest.mock('./convertkit', () => ({convertkitTagPurchase: jest.fn()}))
+jest.mock('../../lib/postmark', () => ({sendPostmarkEmail: jest.fn()}))
 jest.mock('micro', () => ({buffer: jest.fn(async () => Buffer.from('{}'))}))
 jest.mock('node-fetch', () => ({
   __esModule: true,
@@ -55,13 +61,25 @@ const LEGACY_METADATA = {siteName: 'epic-web', productId: 'product-1'}
 
 const checkoutCompleted = (metadata: Record<string, string> | null) => ({
   id: 'evt_1',
+  livemode: true,
   type: 'checkout.session.completed',
-  data: {object: {id: 'cs_test_1', object: 'checkout.session', metadata}},
+  data: {
+    object: {
+      id: 'cs_test_1',
+      object: 'checkout.session',
+      metadata,
+      payment_status: 'paid',
+    },
+  },
 })
 
 const paymentOptions = {
   providers: {
     stripe: {
+      getPurchaseInfo: jest.fn(async () => ({
+        email: 'buyer@example.test',
+        productIdentifier: 'prod_1',
+      })),
       paymentClient: {
         webhooks: {constructEvent: jest.fn()},
       },
@@ -81,6 +99,11 @@ beforeEach(() => {
   process.env.SLACK_ANNOUNCE_CHANNEL_ID = ''
   process.env.SKIP_CK_TAGGING = 'true'
   process.env.NEXT_PUBLIC_APP_NAME = 'epic-web'
+  process.env.NEXT_PUBLIC_SUPPORT_EMAIL = 'support@example.test'
+  delete process.env.PURCHASE_ALERT_EMAIL
+  jest
+    .mocked(sendPostmarkEmail)
+    .mockResolvedValue({messageId: 'pm_1', rejected: []})
 })
 
 afterAll(() => {
@@ -162,8 +185,11 @@ describe('processStripeWebhook', () => {
     expect(result).toEqual({status: 200, body: 'success!'})
     expect(recordNewPurchase).toHaveBeenCalledTimes(1)
     expect(recordNewPurchase).toHaveBeenCalledWith('cs_test_1', {
-      paymentProvider: paymentOptions.providers.stripe,
+      paymentProvider: expect.objectContaining({
+        paymentClient: paymentOptions.providers.stripe.paymentClient,
+      }),
     })
+    expect(sendPostmarkEmail).not.toHaveBeenCalled()
   })
 
   it('is inert while the variable is unset: a marked session records', async () => {
@@ -216,6 +242,114 @@ describe('both entry points reach the skip', () => {
       body: 'not handled: course-builder session',
     })
     expect(recordNewPurchase).not.toHaveBeenCalled()
+  })
+})
+
+describe('paid checkout refusal alerts', () => {
+  const receiveRefusal = (paymentStatus = 'paid') => {
+    const event = checkoutCompleted(LEGACY_METADATA)
+    event.data.object.payment_status = paymentStatus
+    jest
+      .mocked(recordNewPurchase)
+      .mockImplementationOnce(async (sessionId, {paymentProvider}) => {
+        await paymentProvider.getPurchaseInfo(sessionId)
+        throw Object.assign(new FoldedEmailCollisionError(), {
+          memberId: 'never-include-member-id',
+          memberEmail: 'member-not-for-alert@example.test',
+        })
+      })
+    process.env.SKILL_SECRET = 'test-secret'
+    return receiveInternalStripeWebhooks({
+      params: {
+        req: {headers: {'x-skill-secret': 'test-secret'}, body: {event}},
+        options: {nextAuthOptions: undefined},
+      } as any,
+      paymentOptions,
+    })
+  }
+
+  it.each([
+    [undefined, 'support@example.test'],
+    ['urgent@example.test', 'urgent@example.test'],
+  ])('acknowledges only after alerting %s', async (override, recipient) => {
+    if (override) process.env.PURCHASE_ALERT_EMAIL = override
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await receiveRefusal()
+      expect(result).toEqual({
+        status: 200,
+        body: {refused: true, alerted: true},
+      })
+      const subject =
+        'ACTION: paid, unfulfilled (ambiguous email): epic-web evt_1'
+      expect(jest.mocked(sendPostmarkEmail).mock.calls).toEqual([
+        [
+          {
+            from: 'support@example.test',
+            to: recipient,
+            subject,
+            headers: {'X-Stripe-Event-Id': 'evt_1'},
+            text: [
+              subject,
+              '',
+              'Site: epic-web',
+              'Stripe event ID: evt_1',
+              'Checkout session ID: cs_test_1',
+              'Product ID: prod_1',
+              'Buyer email: buyer@example.test',
+              'Livemode: true',
+              '',
+              "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
+            ].join('\n'),
+          },
+        ],
+      ])
+      expect(
+        paymentOptions.providers.stripe.getPurchaseInfo,
+      ).toHaveBeenCalledTimes(1)
+      expect(log.mock.calls).toEqual([
+        [
+          'Paid purchase refused; support alerted',
+          {errorName: 'FoldedEmailCollisionError', eventId: 'evt_1'},
+        ],
+      ])
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('retries when Postmark throws, then acknowledges once accepted', async () => {
+    jest
+      .mocked(sendPostmarkEmail)
+      .mockRejectedValueOnce(new Error('private provider error'))
+    const failed = await receiveRefusal()
+    expect(failed).toEqual({
+      status: 500,
+      body: {
+        error: true,
+        message: 'Unfulfilled purchase alert was not accepted by Postmark',
+      },
+    })
+    expect(sendPostmarkEmail).toHaveBeenCalledTimes(1)
+    await expect(receiveRefusal()).resolves.toEqual({
+      status: 200,
+      body: {refused: true, alerted: true},
+    })
+    expect(sendPostmarkEmail).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([undefined, {messageId: 'pm_rejected', rejected: [{}]}])(
+    'does not acknowledge a refusal without an acceptance receipt (%j)',
+    async (receipt) => {
+      jest.mocked(sendPostmarkEmail).mockResolvedValueOnce(receipt)
+      await expect(receiveRefusal()).resolves.toMatchObject({status: 500})
+      expect(sendPostmarkEmail).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('does not alert on an unpaid checkout', async () => {
+    await expect(receiveRefusal('unpaid')).resolves.toMatchObject({status: 500})
+    expect(sendPostmarkEmail).not.toHaveBeenCalled()
   })
 })
 
