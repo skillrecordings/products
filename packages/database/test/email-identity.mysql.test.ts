@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import {test} from 'node:test'
+import {test, type TestContext} from 'node:test'
 import {PrismaClient} from '@prisma/client'
 
+import {recordNewPurchase} from '../../commerce-server/src/record-new-purchase'
+import {defaultContext as checkoutContext} from '../dist'
+import {defaultContext as stripeContext} from '../../stripe-sdk/dist'
 import {PrismaAdapter} from '../../skill-api/src/server/skill-next-auth-prisma-adapter'
 import {getSdk} from '../src/prisma-api'
 
@@ -45,6 +48,11 @@ test(
       )
       assert.equal(await prisma.user.count(), 0, 'User table must be empty')
       assert.equal(
+        await prisma.purchase.count(),
+        0,
+        'Purchase table must be empty',
+      )
+      assert.equal(
         await prisma.verificationToken.count(),
         0,
         'VerificationToken table must be empty',
@@ -66,6 +74,18 @@ test(
           database.collation,
           caseTest.diagnostic.bind(caseTest),
         ),
+      )
+      await t.test(
+        'findOrCreateUser refuses a folded match without inserting',
+        (caseTest) => proveFindOrCreateUser(prisma, caseTest),
+      )
+      await t.test(
+        'checkout refuses a folded buyer without writing a purchase',
+        (caseTest) => proveCheckout(prisma, caseTest),
+      )
+      await t.test(
+        'email callback never returns the folded member',
+        (caseTest) => proveEmailCallback(prisma, caseTest),
       )
     } finally {
       await prisma.$disconnect()
@@ -155,4 +175,168 @@ async function proveVerificationToken(
   } finally {
     await prisma.verificationToken.deleteMany({where: {token}})
   }
+}
+
+const memberEmail = 'member@example.test'
+const foldedEmail = 'mémber@example.test'
+
+async function seedMember(prisma: PrismaClient, t: TestContext) {
+  const member = await prisma.user.create({
+    data: {email: memberEmail},
+    select: {id: true, email: true},
+  })
+  t.after(async () => {
+    await prisma.user.deleteMany({
+      where: {email: {in: [memberEmail, foldedEmail]}},
+    })
+  })
+  return member
+}
+
+function assertEmailCollision(error: unknown) {
+  assert.ok(error instanceof Error)
+  assert.equal(error.name, 'FoldedEmailCollisionError')
+}
+
+async function proveFindOrCreateUser(prisma: PrismaClient, t: TestContext) {
+  const member = await seedMember(prisma, t)
+  const {findOrCreateUser} = getSdk({ctx: {prisma}})
+  for (const input of [memberEmail, memberEmail.toUpperCase()]) {
+    const {user, isNewUser} = await findOrCreateUser(input)
+    assert.equal(user.id, member.id)
+    assert.equal(isNewUser, false)
+  }
+
+  const [outcome] = await Promise.allSettled([findOrCreateUser(foldedEmail)])
+  const users = await prisma.user.findMany({select: {id: true, email: true}})
+  t.diagnostic(
+    `findOrCreateUser: exact and uppercase reused member; folded input ${outcome.status}; users=${users.length}`,
+  )
+  assert.deepEqual(users, [member])
+  assert.equal(outcome.status, 'rejected', 'Folded lookup returned a user')
+  assertEmailCollision(outcome.reason)
+}
+
+async function proveCheckout(prisma: PrismaClient, t: TestContext) {
+  const member = await seedMember(prisma, t)
+  const merchantAccount = await prisma.merchantAccount.create({data: {}})
+  t.after(async () => {
+    await prisma.merchantAccount.delete({where: {id: merchantAccount.id}})
+  })
+  const productIdentifier = 'prod_email_identity_fixture'
+  const product = await prisma.product.create({
+    data: {
+      name: 'Synthetic product',
+      merchantProducts: {
+        create: {
+          identifier: productIdentifier,
+          merchantAccount: {connect: {id: merchantAccount.id}},
+        },
+      },
+    },
+  })
+  t.after(async () => {
+    await prisma.product.delete({where: {id: product.id}})
+  })
+  const chargeIdentifier = 'ch_email_identity_fixture'
+  const charge = t.mock.method(
+    stripeContext.stripe.charges,
+    'retrieve',
+    async (id: string) => {
+      assert.equal(id, chargeIdentifier)
+      return {
+        amount: 1000,
+        balance_transaction: {net: 970, fee: 30},
+        amount_refunded: 0,
+      }
+    },
+  )
+
+  // Checkout gets its database from the package's default context, not the
+  // source SDK imported by this test. Override it with the validated fixture URL.
+  const previousPrisma = checkoutContext.prisma
+  checkoutContext.prisma = prisma
+  try {
+    const [outcome] = await Promise.allSettled([
+      recordNewPurchase('cs_email_identity_fixture', {
+        paymentProvider: {
+          name: 'stripe',
+          paymentClient: stripeContext.stripe,
+          getPurchaseInfo: async () => ({
+            customerIdentifier: 'cus_email_identity_fixture',
+            email: foldedEmail,
+            name: null,
+            productIdentifier,
+            product: {name: product.name},
+            chargeIdentifier,
+            quantity: 1,
+            chargeAmount: 1000,
+            purchaseType: 'NEW_INDIVIDUAL_PURCHASE',
+          }),
+        },
+      }),
+    ])
+    const users = await prisma.user.findMany({select: {id: true, email: true}})
+    const purchases = await prisma.purchase.count({where: {userId: member.id}})
+    t.diagnostic(
+      `checkout: ${outcome.status}; users=${
+        users.length
+      }; member purchases=${purchases}; Stripe charge calls=${charge.mock.callCount()}`,
+    )
+    assert.deepEqual(users, [member])
+    assert.equal(purchases, 0)
+    assert.equal(outcome.status, 'rejected', 'Folded checkout completed')
+    assertEmailCollision(outcome.reason)
+    assert.equal(charge.mock.callCount(), 0)
+  } finally {
+    checkoutContext.prisma = previousPrisma
+  }
+}
+
+async function proveEmailCallback(prisma: PrismaClient, t: TestContext) {
+  const member = await seedMember(prisma, t)
+  const token = 'synthetic-email-callback-token'
+  await prisma.verificationToken.create({
+    data: {
+      identifier: foldedEmail,
+      token,
+      expires: new Date(Date.now() + 60_000),
+    },
+  })
+  t.after(async () => {
+    await prisma.verificationToken.deleteMany({where: {token}})
+  })
+  const {useVerificationToken, getUserByEmail, createUser} =
+    PrismaAdapter(prisma)
+  assert.ok(useVerificationToken && getUserByEmail && createUser)
+
+  const verification = await useVerificationToken({
+    identifier: foldedEmail,
+    token,
+  })
+  assert.equal(verification?.identifier, foldedEmail)
+  assert.equal(verification.token, token)
+  assert.ok(!('id' in verification))
+  const foundUser = await getUserByEmail(foldedEmail)
+  t.diagnostic(
+    `callback exact token accepted; lookup ${
+      foundUser?.id === member.id
+        ? 'returned member'
+        : foundUser
+        ? 'returned another user'
+        : 'null'
+    }`,
+  )
+  assert.equal(foundUser, null)
+  await assert.rejects(
+    async () => createUser({email: foldedEmail, emailVerified: new Date()}),
+    {code: 'P2002'},
+  )
+  assert.deepEqual(
+    await prisma.user.findMany({select: {id: true, email: true}}),
+    [member],
+  )
+  t.diagnostic(
+    'callback createUser rejected on unique email index (P2002); only the seeded member remains',
+  )
 }
