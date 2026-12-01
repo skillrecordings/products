@@ -46,6 +46,17 @@ const constructFallbackStripePaymentOptions = (
   })
 }
 
+function acknowledgeUnassociatedProduct(
+  error: unknown,
+): OutgoingResponse | undefined {
+  if (!(error instanceof Error) || error.message !== NO_ASSOCIATED_PRODUCT) {
+    return
+  }
+
+  console.error(NO_ASSOCIATED_PRODUCT, {errorName: error.name})
+  return {status: 200, body: 'not handled'}
+}
+
 export async function receiveInternalStripeWebhooks({
   params,
   paymentOptions,
@@ -82,6 +93,9 @@ export async function receiveInternalStripeWebhooks({
       paymentOptions: _paymentOptions,
     })
   } catch (error: any) {
+    const acknowledgement = acknowledgeUnassociatedProduct(error)
+    if (acknowledgement) return acknowledgement
+
     console.error('Internal Stripe webhook processing failed', {
       errorName: error instanceof Error ? error.name : 'UnknownError',
     })
@@ -250,18 +264,13 @@ export async function receiveStripeWebhooks({
         })
       }
     } catch (err: any) {
-      if (err.message === NO_ASSOCIATED_PRODUCT) {
-        console.error(err.message)
-        return {
-          status: 200,
-          body: 'not handled',
-        }
-      } else {
-        console.error(err)
-        return {
-          status: 400,
-          body: `Webhook Error: ${err.message}`,
-        }
+      const acknowledgement = acknowledgeUnassociatedProduct(err)
+      if (acknowledgement) return acknowledgement
+
+      console.error(err)
+      return {
+        status: 400,
+        body: `Webhook Error: ${err.message}`,
       }
     }
   } catch (error: any) {
