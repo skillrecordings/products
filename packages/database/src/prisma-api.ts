@@ -1,5 +1,9 @@
 import {Context, defaultContext} from './context'
-import {findExactEmailUser, normalizeEmailIdentity} from './email-identity'
+import {
+  findExactEmailUser,
+  FoldedEmailCollisionError,
+  normalizeEmailIdentity,
+} from './email-identity'
 import {v4 as uuidv4} from 'uuid'
 import {Prisma, Purchase, PurchaseUserTransferState, User} from '@prisma/client'
 import {Inngest} from 'inngest'
@@ -776,26 +780,24 @@ export function getSdk(
       return merchantCustomer
     },
     async findOrCreateUser(email: string, name?: string | null) {
-      let isNewUser = false
-      let user = await ctx.prisma.user.findFirst({
-        where: {
-          email,
-        },
-      })
+      const key = normalizeEmailIdentity(email)
+      const candidates = await ctx.prisma.user.findMany({where: {email: key}})
+      let user = findExactEmailUser(candidates, key)
 
       if (!user) {
-        isNewUser = true
-        user = await ctx.prisma.user.create({
-          data: {email, name},
-        })
-      } else if (name && user.name !== name) {
+        if (candidates.length > 0) throw new FoldedEmailCollisionError()
+        user = await ctx.prisma.user.create({data: {email, name}})
+        return {user, isNewUser: true}
+      }
+
+      if (name && user.name !== name) {
         user = await ctx.prisma.user.update({
           where: {id: user.id},
           data: {name},
         })
       }
 
-      return {user, isNewUser}
+      return {user, isNewUser: false}
     },
     async getUserByEmail(email?: string | null) {
       if (!email) return null

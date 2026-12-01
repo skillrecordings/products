@@ -8,6 +8,7 @@ import {recordNewPurchase} from '@skillrecordings/commerce-server'
 import nodeFetch from 'node-fetch'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
+const {Response} = jest.requireActual<typeof import('node-fetch')>('node-fetch')
 
 jest.mock('@skillrecordings/database', () => ({
   getSdk: () => ({
@@ -215,6 +216,55 @@ describe('both entry points reach the skip', () => {
   })
 })
 
+describe('checkout fulfilment failures', () => {
+  it.each(['direct', 'internal'])(
+    'logs and rejects an identity refusal at the %s endpoint',
+    async (endpoint) => {
+      const event = checkoutCompleted(LEGACY_METADATA)
+      const refusal = new Error('Email identity is ambiguous')
+      refusal.name = 'FoldedEmailCollisionError'
+      jest.mocked(recordNewPurchase).mockRejectedValueOnce(refusal)
+      paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
+        event,
+      )
+      process.env.SKILL_SECRET = 'internal-secret'
+      const params = {
+        req: {
+          headers: {
+            'stripe-signature': 'sig',
+            'x-skill-secret': 'internal-secret',
+          },
+          body: {event},
+        },
+        rawReq: {},
+        options: {nextAuthOptions: undefined},
+      } as any
+      const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        if (endpoint === 'internal') {
+          const result = await receiveInternalStripeWebhooks({
+            params,
+            paymentOptions,
+          })
+          expect(result.status).toBe(500)
+          expect(log).toHaveBeenCalledWith(
+            'Internal Stripe webhook processing failed',
+            {
+              errorName: refusal.name,
+            },
+          )
+        } else {
+          const result = await receiveStripeWebhooks({params, paymentOptions})
+          expect(result.status).toBe(400)
+          expect(log).toHaveBeenCalledWith(refusal)
+        }
+      } finally {
+        log.mockRestore()
+      }
+    },
+  )
+})
+
 const chargeRefunded = (metadata: Record<string, string> | null) => ({
   id: 'evt_2',
   type: 'charge.refunded',
@@ -270,7 +320,7 @@ describe('charge.refunded', () => {
   })
 })
 
-describe('router: other sites are unaffected while enabled', () => {
+describe('router: forwarded webhooks', () => {
   it.each([
     ['epic-react', 'EPIC_REACT_INTERNAL_STRIPE_URL', 'ER_SKILL_SECRET'],
     [
@@ -284,6 +334,9 @@ describe('router: other sites are unaffected while enabled', () => {
       process.env.SKIP_COURSE_BUILDER_CHECKOUT_SESSIONS = 'true'
       process.env[urlVar] = `https://${siteName}.example/internal`
       process.env[secretVar] = 'secret'
+      jest
+        .mocked(nodeFetch)
+        .mockResolvedValueOnce(new Response(undefined, {status: 200}))
       const event = checkoutCompleted({siteName, productId: 'product-1'})
       paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
         event,
@@ -304,4 +357,39 @@ describe('router: other sites are unaffected while enabled', () => {
       expect(recordNewPurchase).not.toHaveBeenCalled()
     },
   )
+
+  it('does not acknowledge a checkout when the receiving site fails', async () => {
+    process.env.EPIC_REACT_INTERNAL_STRIPE_URL =
+      'https://epic-react.example/internal'
+    process.env.ER_SKILL_SECRET = 'secret'
+    const event = checkoutCompleted({siteName: 'epic-react'})
+    paymentOptions.providers.stripe.paymentClient.webhooks.constructEvent.mockReturnValue(
+      event,
+    )
+    jest
+      .mocked(nodeFetch)
+      .mockResolvedValueOnce(new Response(undefined, {status: 500}))
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await receiveStripeWebhooks({
+        params: {
+          req: {headers: {'stripe-signature': 'sig'}},
+          rawReq: {},
+          options: {nextAuthOptions: undefined},
+        } as any,
+        paymentOptions,
+      })
+      expect(result).toEqual({
+        status: 502,
+        body: 'Forwarded Stripe webhook failed',
+      })
+      expect(log).toHaveBeenCalledWith('Forwarded Stripe webhook failed', {
+        handler: 'epic-react',
+        eventId: event.id,
+        status: 500,
+      })
+    } finally {
+      log.mockRestore()
+    }
+  })
 })

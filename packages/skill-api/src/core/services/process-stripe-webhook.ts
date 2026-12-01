@@ -82,6 +82,9 @@ export async function receiveInternalStripeWebhooks({
       paymentOptions: _paymentOptions,
     })
   } catch (error: any) {
+    console.error('Internal Stripe webhook processing failed', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    })
     return {
       status: 500,
       body: {error: true, message: error.message},
@@ -222,12 +225,21 @@ export async function receiveStripeWebhooks({
           'Content-Length': contentLength.toString(),
         })
 
-        // not awaiting the fetch so that endpoint can return 200 right away
-        await nodeFetch(webhookEndpoint, {
+        const response = await nodeFetch(webhookEndpoint, {
           method: 'POST',
           headers,
           body: payloadString,
         })
+
+        // Acknowledge the event only after the destination accepts it.
+        if (!response.ok) {
+          console.error('Forwarded Stripe webhook failed', {
+            handler,
+            eventId: event.id,
+            status: response.status,
+          })
+          return {status: 502, body: 'Forwarded Stripe webhook failed'}
+        }
 
         return {status: 200, body: `handled by ${handler}`}
       } else {
