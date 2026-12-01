@@ -1,3 +1,10 @@
+export class FoldedEmailCollisionError extends Error {
+  constructor() {
+    super('Email identity is ambiguous')
+    this.name = 'FoldedEmailCollisionError'
+  }
+}
+
 export function normalizeEmailIdentity(email: string): string {
   return email.trim().normalize('NFC').toLowerCase()
 }
