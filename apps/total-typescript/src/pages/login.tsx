@@ -2,8 +2,8 @@ import React from 'react'
 import Layout from '@/components/app/layout'
 import type {GetServerSideProps} from 'next'
 import {signIn} from 'next-auth/react'
-import {useLoginCsrfToken} from '@skillrecordings/skill-lesson/hooks/use-login-csrf-token'
-import {getLoginProviders} from '@skillrecordings/skill-lesson/lib/login-providers'
+import {useLoginEmailSubmit} from '@skillrecordings/skill-lesson/hooks/use-login-email-submit'
+import {getLoginPageProps} from '@skillrecordings/skill-lesson/lib/login-page-props'
 import {nextAuthOptions} from './api/auth/[...nextauth]'
 import {type LoginTemplateProps} from '@skillrecordings/skill-lesson/templates/login'
 import {Button, Input, Label} from '@skillrecordings/ui'
@@ -18,14 +18,14 @@ import {track} from '@skillrecordings/skill-lesson/utils/analytics'
 
 export const getServerSideProps: GetServerSideProps<
   LoginTemplateProps
-> = async () => ({
-  props: {
-    providers: getLoginProviders({providers: nextAuthOptions.providers}),
-  },
+> = async (context) => ({
+  props: await getLoginPageProps(context, nextAuthOptions),
 })
 
-const LoginPage: React.FC<LoginTemplateProps> = ({providers}) => {
-  const csrfToken = useLoginCsrfToken()
+const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
+  const {onSubmit, submitting} = useLoginEmailSubmit(() => {
+    track('clicked email me a login link', {location: 'login'})
+  })
   const {subscriber, loadingSubscriber} = useConvertkit()
   const router = useRouter()
   const {prefill} = router.query
@@ -106,22 +106,14 @@ const LoginPage: React.FC<LoginTemplateProps> = ({providers}) => {
         <form
           data-form=""
           method="post"
-          onSubmit={(event) => {
-            if (!csrfToken) {
-              event.preventDefault()
-              return
-            }
-            track('clicked email me a login link', {
-              location: 'login',
-            })
-          }}
+          onSubmit={onSubmit}
           action="/api/auth/signin/email"
         >
           <Label data-label="" htmlFor="email">
             Email address
           </Label>
           <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-          <input name="csrfToken" type="hidden" value={csrfToken ?? ''} />
+          <input name="csrfToken" type="hidden" defaultValue={csrfToken ?? ''} />
           <div data-input-container="">
             <div data-icon="">
               <svg
@@ -150,7 +142,7 @@ const LoginPage: React.FC<LoginTemplateProps> = ({providers}) => {
           </div>
           <Button
             className="h-14 w-full bg-gradient-to-tr from-[#4BCCE5] to-[#8AF7F1] text-base font-semibold"
-            disabled={!csrfToken}
+            disabled={!csrfToken || submitting}
           >
             Email me a login link
           </Button>
