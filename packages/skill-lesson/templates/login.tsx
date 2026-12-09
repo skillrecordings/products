@@ -6,18 +6,19 @@ import toast from 'react-hot-toast'
 import {Icon} from '../icons'
 import Balancer from 'react-wrap-balancer'
 import {Button, Input, Label} from '@skillrecordings/ui'
+import {useLoginCsrfToken} from '../hooks/use-login-csrf-token'
 
 export type LoginTemplateProps = {
-  csrfToken: string
-  providers: Record<string, ClientSafeProvider>
+  csrfToken?: string
+  providers?: Record<string, ClientSafeProvider> | null
   image?: React.ReactElement
   title?: string
   subtitle?: string
 }
 
 const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
-  csrfToken,
-  providers = {},
+  csrfToken: initialCsrfToken,
+  providers,
   image,
   title,
   subtitle,
@@ -54,8 +55,9 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
     }
   }, [router])
 
-  const githubProvider = providers.github
-  const discordProvider = providers.discord
+  const githubProvider = providers?.github
+  const discordProvider = providers?.discord
+  const csrfToken = useLoginCsrfToken(initialCsrfToken)
 
   return (
     <main data-login-template="">
@@ -81,12 +83,19 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
           </Balancer>
         </p>
       ) : null}
-      <form data-form="" method="post" action="/api/auth/signin/email">
+      <form
+        data-form=""
+        method="post"
+        action="/api/auth/signin/email"
+        onSubmit={(event) => {
+          if (!csrfToken) event.preventDefault()
+        }}
+      >
         <Label data-label="" htmlFor="email">
           Email address
         </Label>
         <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-        <input name="csrfToken" type="hidden" defaultValue={csrfToken} />
+        <input name="csrfToken" type="hidden" value={csrfToken ?? ''} />
         <div data-input-container="">
           <div data-icon="">
             <svg
@@ -108,7 +117,9 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
             {...register('email', {required: true})}
           />
         </div>
-        <Button data-button="">Email me a login link</Button>
+        <Button data-button="" disabled={!csrfToken}>
+          Email me a login link
+        </Button>
       </form>
       {(githubProvider || discordProvider) && <div data-separator="">or</div>}
       <div data-providers-container="">

@@ -1,7 +1,10 @@
 import React from 'react'
 import Layout from '@/components/app/layout'
-import {GetServerSideProps} from 'next'
-import {getCsrfToken, getProviders, signIn} from 'next-auth/react'
+import type {GetServerSideProps} from 'next'
+import {signIn} from 'next-auth/react'
+import {useLoginCsrfToken} from '@skillrecordings/skill-lesson/hooks/use-login-csrf-token'
+import {getLoginProviders} from '@skillrecordings/skill-lesson/lib/login-providers'
+import {nextAuthOptions} from './api/auth/[...nextauth]'
 import {type LoginTemplateProps} from '@skillrecordings/skill-lesson/templates/login'
 import {Button, Input, Label} from '@skillrecordings/ui'
 import {useConvertkit} from '@skillrecordings/skill-lesson/hooks/use-convertkit'
@@ -13,19 +16,16 @@ import Heading from '@/components/heading'
 import Spinner from '@/components/spinner'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
 
-export const getServerSideProps: GetServerSideProps = async (context) => {
-  const providers = await getProviders()
-  const csrfToken = await getCsrfToken(context)
+export const getServerSideProps: GetServerSideProps<
+  LoginTemplateProps
+> = async () => ({
+  props: {
+    providers: getLoginProviders({providers: nextAuthOptions.providers}),
+  },
+})
 
-  return {
-    props: {
-      providers,
-      csrfToken,
-    },
-  }
-}
-
-const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
+const LoginPage: React.FC<LoginTemplateProps> = ({providers}) => {
+  const csrfToken = useLoginCsrfToken()
   const {subscriber, loadingSubscriber} = useConvertkit()
   const router = useRouter()
   const {prefill} = router.query
@@ -65,8 +65,8 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
     }
   }, [router])
 
-  const githubProvider = providers.github
-  const discordProvider = providers.discord
+  const githubProvider = providers?.github
+  const discordProvider = providers?.discord
 
   return (
     <Layout
@@ -106,7 +106,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
         <form
           data-form=""
           method="post"
-          onSubmit={() => {
+          onSubmit={(event) => {
+            if (!csrfToken) {
+              event.preventDefault()
+              return
+            }
             track('clicked email me a login link', {
               location: 'login',
             })
@@ -117,7 +121,7 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
             Email address
           </Label>
           <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-          <input name="csrfToken" type="hidden" defaultValue={csrfToken} />
+          <input name="csrfToken" type="hidden" value={csrfToken ?? ''} />
           <div data-input-container="">
             <div data-icon="">
               <svg
@@ -144,7 +148,10 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
               {...register('email', {required: true})}
             />
           </div>
-          <Button className="h-14 w-full bg-gradient-to-tr from-[#4BCCE5] to-[#8AF7F1] text-base font-semibold">
+          <Button
+            className="h-14 w-full bg-gradient-to-tr from-[#4BCCE5] to-[#8AF7F1] text-base font-semibold"
+            disabled={!csrfToken}
+          >
             Email me a login link
           </Button>
         </form>
