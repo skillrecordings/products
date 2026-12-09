@@ -4,7 +4,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@skillrecordings/database'
-import type {Adapter} from 'next-auth/adapters'
+import type {Adapter, AdapterAccount} from 'next-auth/adapters'
 import {addSeconds, isAfter} from 'date-fns'
 
 export function PrismaAdapter(p: PrismaClient): Adapter {
@@ -27,9 +27,17 @@ export function PrismaAdapter(p: PrismaClient): Adapter {
     // @ts-ignore
     updateUser: ({id, ...data}) => p.user.update({where: {id}, data}),
     deleteUser: (id) => p.user.delete({where: {id}}),
-    linkAccount: (data) => p.account.create({data}) as any,
-    unlinkAccount: (provider_providerAccountId) =>
-      p.account.delete({where: {provider_providerAccountId}}) as any,
+    async linkAccount(data: AdapterAccount) {
+      await p.account.create({data})
+    },
+    async unlinkAccount(
+      provider_providerAccountId: Pick<
+        AdapterAccount,
+        'provider' | 'providerAccountId'
+      >,
+    ) {
+      await p.account.delete({where: {provider_providerAccountId}})
+    },
     // @ts-ignore
     async getSessionAndUser(sessionToken) {
       const userAndSession = await p.session.findUnique({
