@@ -1,5 +1,6 @@
 import {IncomingMessage, ServerResponse} from 'node:http'
 import {Socket} from 'node:net'
+import {runInThisContext} from 'node:vm'
 import GitHubProvider from 'next-auth/providers/github'
 import {getLoginPageProps} from './login-page-props'
 
@@ -18,6 +19,14 @@ function context(cookies: Record<string, string> = {}) {
 
 test('SSR runs NextAuth in-process and returns a cookie-bound token for native forms', async () => {
   const originalAuthUrl = process.env.NEXTAUTH_URL
+  const originalRequest = Object.getOwnPropertyDescriptor(globalThis, 'Request')
+  // The workspace Jest VM does not copy Node's native fetch globals.
+  if (!globalThis.Request) {
+    Object.defineProperty(globalThis, 'Request', {
+      value: runInThisContext('globalThis.Request'),
+      configurable: true,
+    })
+  }
   process.env.NEXTAUTH_URL = origin
   try {
     const first = context()
@@ -51,6 +60,11 @@ test('SSR runs NextAuth in-process and returns a cookie-bound token for native f
       ]),
     )
   } finally {
+    if (originalRequest) {
+      Object.defineProperty(globalThis, 'Request', originalRequest)
+    } else {
+      Reflect.deleteProperty(globalThis, 'Request')
+    }
     if (originalAuthUrl === undefined) delete process.env.NEXTAUTH_URL
     else process.env.NEXTAUTH_URL = originalAuthUrl
   }
