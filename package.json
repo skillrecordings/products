@@ -61,6 +61,20 @@
     "typescript": "5.5.4"
   },
   "packageManager": "pnpm@8.9.0",
+  "pnpm": {
+    "overrides": {
+      "@babel/core@7": "7.29.7",
+      "axios@1": "1.18.0",
+      "dompurify@3": "3.4.8",
+      "fast-uri@3": "3.1.5",
+      "js-yaml@3": "3.15.1",
+      "js-yaml@4": "4.3.1",
+      "postcss@8": "8.5.23",
+      "socket.io-parser@4": "4.2.7",
+      "ws@7": "7.5.11",
+      "ws@8": "8.21.2"
+    }
+  },
   "engines": {
     "node": ">=24.22.1 <25"
   },
