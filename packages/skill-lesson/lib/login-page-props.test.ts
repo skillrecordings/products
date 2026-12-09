@@ -17,10 +17,8 @@ function context(cookies: Record<string, string> = {}) {
 }
 
 test('SSR runs NextAuth in-process and returns a cookie-bound token for native forms', async () => {
-  const environment = jest.replaceProperty(process, 'env', {
-    ...process.env,
-    NEXTAUTH_URL: origin,
-  })
+  const originalAuthUrl = process.env.NEXTAUTH_URL
+  process.env.NEXTAUTH_URL = origin
   try {
     const first = context()
     first.res.setHeader('Set-Cookie', 'existing=1; Path=/')
@@ -53,6 +51,7 @@ test('SSR runs NextAuth in-process and returns a cookie-bound token for native f
       ]),
     )
   } finally {
-    environment.restore()
+    if (originalAuthUrl === undefined) delete process.env.NEXTAUTH_URL
+    else process.env.NEXTAUTH_URL = originalAuthUrl
   }
 })
