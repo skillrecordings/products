@@ -6,10 +6,10 @@ import toast from 'react-hot-toast'
 import {Icon} from '../icons'
 import Balancer from 'react-wrap-balancer'
 import {Button, Input, Label} from '@skillrecordings/ui'
-import {useLoginCsrfToken} from '../hooks/use-login-csrf-token'
+import {useLoginEmailSubmit} from '../hooks/use-login-email-submit'
 
 export type LoginTemplateProps = {
-  csrfToken?: string
+  csrfToken?: string | null
   providers?: Record<string, ClientSafeProvider> | null
   image?: React.ReactElement
   title?: string
@@ -17,7 +17,7 @@ export type LoginTemplateProps = {
 }
 
 const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
-  csrfToken: initialCsrfToken,
+  csrfToken,
   providers,
   image,
   title,
@@ -57,7 +57,7 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
 
   const githubProvider = providers?.github
   const discordProvider = providers?.discord
-  const csrfToken = useLoginCsrfToken(initialCsrfToken)
+  const {onSubmit, submitting} = useLoginEmailSubmit()
 
   return (
     <main data-login-template="">
@@ -87,15 +87,13 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
         data-form=""
         method="post"
         action="/api/auth/signin/email"
-        onSubmit={(event) => {
-          if (!csrfToken) event.preventDefault()
-        }}
+        onSubmit={onSubmit}
       >
         <Label data-label="" htmlFor="email">
           Email address
         </Label>
         <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-        <input name="csrfToken" type="hidden" value={csrfToken ?? ''} />
+        <input name="csrfToken" type="hidden" defaultValue={csrfToken ?? ''} />
         <div data-input-container="">
           <div data-icon="">
             <svg
@@ -117,7 +115,7 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
             {...register('email', {required: true})}
           />
         </div>
-        <Button data-button="" disabled={!csrfToken}>
+        <Button data-button="" disabled={!csrfToken || submitting}>
           Email me a login link
         </Button>
       </form>

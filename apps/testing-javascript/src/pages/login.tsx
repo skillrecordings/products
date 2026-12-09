@@ -1,6 +1,6 @@
 import React from 'react'
 import type {GetServerSideProps} from 'next'
-import {getLoginProviders} from '@skillrecordings/skill-lesson/lib/login-providers'
+import {getLoginPageProps} from '@skillrecordings/skill-lesson/lib/login-page-props'
 import {nextAuthOptions} from './api/auth/[...nextauth]'
 import LoginTemplate, {
   type LoginTemplateProps,
@@ -10,16 +10,15 @@ import Image from 'next/legacy/image'
 
 export const getServerSideProps: GetServerSideProps<
   LoginTemplateProps
-> = async () => ({
-  props: {
-    providers: getLoginProviders({providers: nextAuthOptions.providers}),
-  },
+> = async (context) => ({
+  props: await getLoginPageProps(context, nextAuthOptions),
 })
 
-const LoginPage: React.FC<LoginTemplateProps> = ({providers}) => {
+const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
   return (
     <Layout meta={{title: `Log in to ${process.env.NEXT_PUBLIC_SITE_TITLE}`}}>
       <LoginTemplate
+        csrfToken={csrfToken}
         providers={providers}
         title="Log in to Testing JavaScript"
         image={
