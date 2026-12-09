@@ -6,7 +6,7 @@ settings:
 
 overrides:
   '@babel/core@7': 7.29.7
-  axios@1: 1.18.0
+  axios@1: 1.20.0
   dompurify@3: 3.4.8
   fast-uri@3: 3.1.5
   js-yaml@3: 3.15.1
@@ -165,8 +165,8 @@ importers:
         specifier: ^10.4.2
         version: 10.4.17(postcss@8.5.23)
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       classnames:
         specifier: ^2.3.1
         version: 2.5.1
@@ -646,8 +646,8 @@ importers:
         specifier: ^0.5.4
         version: 0.5.20
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -1223,8 +1223,8 @@ importers:
         specifier: ^2.1197.0
         version: 2.1545.0
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -2167,8 +2167,8 @@ importers:
         specifier: ^2.1486.0
         version: 2.1545.0
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -2231,7 +2231,7 @@ importers:
         version: 8.5.1
       langchain:
         specifier: ^0.0.75
-        version: 0.0.75(@aws-sdk/client-s3@3.501.0)(axios@1.18.0)
+        version: 0.0.75(@aws-sdk/client-s3@3.501.0)(axios@1.20.0)
       lodash:
         specifier: ^4.17.21
         version: 4.17.21
@@ -2751,7 +2751,7 @@ importers:
         version: 0.16.2(@types/react@18.2.48)(react-dom@18.3.0-canary-a870b2d54-20240314)(react@18.3.0-canary-a870b2d54-20240314)
       '@skillrecordings/axios':
         specifier: '=0.0.2'
-        version: 0.0.2(axios@1.18.0)
+        version: 0.0.2(axios@1.20.0)
       '@skillrecordings/config':
         specifier: workspace:*
         version: link:../config
@@ -2759,8 +2759,8 @@ importers:
         specifier: workspace:*
         version: link:../react
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       cookie:
         specifier: ^0.5.0
         version: 0.5.0
@@ -3425,7 +3425,7 @@ importers:
         version: 0.0.6(next@15.5.29)
       '@skillrecordings/axios':
         specifier: 0.0.2
-        version: 0.0.2(axios@1.18.0)
+        version: 0.0.2(axios@1.20.0)
       '@skillrecordings/config':
         specifier: workspace:*
         version: link:../config
@@ -3436,8 +3436,8 @@ importers:
         specifier: workspace:*
         version: link:../react
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       eslint-config-skill-recordings:
         specifier: workspace:*
         version: link:../eslint-config-skill-recordings
@@ -3555,7 +3555,7 @@ importers:
         version: 0.0.6(next@15.5.29)
       '@skillrecordings/axios':
         specifier: 0.0.2
-        version: 0.0.2(axios@1.18.0)
+        version: 0.0.2(axios@1.20.0)
       '@skillrecordings/commerce-server':
         specifier: workspace:*
         version: link:../commerce-server
@@ -3569,8 +3569,8 @@ importers:
         specifier: workspace:*
         version: link:../next-seo
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       formik:
         specifier: 2.2.9
         version: 2.2.9(react@18.3.0-canary-a870b2d54-20240314)
@@ -4133,8 +4133,8 @@ importers:
         specifier: ^0.5.4
         version: 0.5.20
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       class-variance-authority:
         specifier: ^0.6.0
         version: 0.6.1
@@ -4638,8 +4638,8 @@ importers:
         specifier: ^0.5.4
         version: 0.5.20
       axios:
-        specifier: 1.18.0
-        version: 1.18.0
+        specifier: 1.20.0
+        version: 1.20.0
       class-variance-authority:
         specifier: ^0.6.0
         version: 0.6.1
@@ -10740,7 +10740,7 @@ packages:
     resolution: {integrity: sha512-lM0DIKiNAQoT0jBCuOfbzwfky4UYrF9h2xbidEYT/I2ftO2q4891+5dFXDUmi1IJtsdIxRARsggZKqrwdsd4Eg==}
     engines: {node: '>=14'}
     dependencies:
-      axios: 1.18.0
+      axios: 1.20.0
       esdoc-ecmascript-proposal-plugin: 1.0.0
       jsonwebtoken: 9.0.2
     transitivePeerDependencies:
@@ -16218,13 +16218,13 @@ packages:
       - debug
     dev: false
 
-  /@skillrecordings/axios@0.0.2(axios@1.18.0):
+  /@skillrecordings/axios@0.0.2(axios@1.20.0):
     resolution: {integrity: sha512-7BsZf5HQNa+uJ25sJmCd9lP6QAwzdXjVo213DHwiOuoLUM1i0EuqUTaD0T1IU7a/ab0qu/EJ0V852YyLABG9TA==}
     peerDependencies:
       axios: ^0.26.0
     dependencies:
       '@skillrecordings/config': 0.0.1
-      axios: 1.18.0
+      axios: 1.20.0
     dev: false
 
   /@skillrecordings/config@0.0.1:
@@ -16263,7 +16263,7 @@ packages:
       '@slack/types': 2.11.0
       '@types/is-stream': 1.1.0
       '@types/node': 22.18.1
-      axios: 1.18.0
+      axios: 1.20.0
       eventemitter3: 3.1.2
       form-data: 2.5.1
       is-electron: 2.2.2
@@ -20056,7 +20056,7 @@ packages:
   /axios@0.21.4:
     resolution: {integrity: sha512-ut5vewkiu8jjGBdqpM44XxjuCjq9LAKeHVmoVfHVzy8eHgxxq8SbAVQNovDA8mVi05kP0Ea/n/UzcSHcTJQfNg==}
     dependencies:
-      follow-redirects: 1.15.6(debug@4.3.4)
+      follow-redirects: 1.16.3
     transitivePeerDependencies:
       - debug
     dev: false
@@ -20064,14 +20064,14 @@ packages:
   /axios@0.25.0:
     resolution: {integrity: sha512-cD8FOb0tRH3uuEe6+evtAbgJtfxr7ly3fQjYcMcuPlgkwVS9xboaVIpcDV+cYQe+yGykgwZCs1pzjntcGa6l5g==}
     dependencies:
-      follow-redirects: 1.15.6(debug@4.3.4)
+      follow-redirects: 1.16.3
     transitivePeerDependencies:
       - debug
 
   /axios@0.26.1:
     resolution: {integrity: sha512-fPwcX4EvnSHuInCMItEhAGnaSEXRBjtzh9fOtsE6E1G6p7vl7edEeZe11QHf18+6+9gR5PbKV/sGKNaD8YaMeA==}
     dependencies:
-      follow-redirects: 1.15.6(debug@4.3.4)
+      follow-redirects: 1.16.3
     transitivePeerDependencies:
       - debug
     dev: false
@@ -20079,14 +20079,14 @@ packages:
   /axios@0.27.2:
     resolution: {integrity: sha512-t+yRIyySRTp/wua5xEr+z1q60QmLq8ABsS5O9Me1AsE5dfKqgnCFzwiCZZ/cGNd1lq4/7akDWMxdhVlucjmnOQ==}
     dependencies:
-      follow-redirects: 1.15.6(debug@4.3.4)
-      form-data: 4.0.0
+      follow-redirects: 1.16.3
+      form-data: 4.0.7
     transitivePeerDependencies:
       - debug
     dev: false
 
-  /axios@1.18.0:
-    resolution: {integrity: sha512-E32NzpYKp++W7XRe52rHiXV2ehxmh3wbdgO7MHeFM+vqxLBYHzt0ElkiImtOBxtOmyp0yoC8C6uESVV84Y2/hw==}
+  /axios@1.20.0:
+    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
     dependencies:
       follow-redirects: 1.16.3
       form-data: 4.0.7
@@ -25381,6 +25381,7 @@ packages:
         optional: true
     dependencies:
       debug: 4.3.4(supports-color@8.1.1)
+    dev: false
 
   /follow-redirects@1.15.6(debug@4.4.3):
     resolution: {integrity: sha512-wWN62YITEaOpSK584EZXJafH1AGpO8RVgElfkuXbTOrPX4fIfOyEpW/CsiNd8JdYrAoOvafRTOEnvsO++qCqFA==}
@@ -25401,7 +25402,6 @@ packages:
     peerDependenciesMeta:
       debug:
         optional: true
-    dev: false
 
   /for-each@0.3.3:
     resolution: {integrity: sha512-jqYfLp7mo9vIyQf8ykW2v7A+2N4QjeCeI5+Dz9XraiO1ign81wjiH7Fb9vSOWvQfNtmSa4H2RoQTrrXivdUZmw==}
@@ -26395,7 +26395,7 @@ packages:
     resolution: {integrity: sha512-NqADB8VjPFLM2V0VvHUewwwsw0ZWBaIdgo+ieHtK3hasLz4qeCRjYcqfB6AQrBggRKppKF8L52/VqdVsO47Dlw==}
     engines: {node: '>= 0.4'}
     dependencies:
-      has-symbols: 1.0.3
+      has-symbols: 1.1.0
     dev: false
 
   /has-value@0.3.1:
@@ -29850,7 +29850,7 @@ packages:
     resolution: {integrity: sha512-IdC4Hpp+mx53zTt6VAGsAtbGM0g4BV9fP8tTcviCosSwocHcRDw9uG5Rnv6wLWckF4r72qeXFoK9NkvV1gUJCQ==}
     dev: false
 
-  /langchain@0.0.75(@aws-sdk/client-s3@3.501.0)(axios@1.18.0):
+  /langchain@0.0.75(@aws-sdk/client-s3@3.501.0)(axios@1.20.0):
     resolution: {integrity: sha512-5bulBe3pEDnCuO3W84E+pmns6+7oKdNomsApPD1PqjplEwT3szSYaY8bvqJVxYz2Hq1wcS3sL1OyL9rbC/s0NA==}
     engines: {node: '>=18'}
     peerDependencies:
@@ -29867,7 +29867,7 @@ packages:
       '@tensorflow/tfjs-converter': '*'
       '@tensorflow/tfjs-core': '*'
       '@zilliz/milvus2-sdk-node': ^2.2.0
-      axios: 1.18.0
+      axios: 1.20.0
       cheerio: ^1.0.0-rc.12
       chromadb: ^1.4.0
       cohere-ai: ^5.0.2
@@ -29953,7 +29953,7 @@ packages:
       '@aws-sdk/client-s3': 3.501.0
       '@dqbd/tiktoken': 1.0.7
       ansi-styles: 5.2.0
-      axios: 1.18.0
+      axios: 1.20.0
       binary-extensions: 2.2.0
       browser-or-node: 2.1.1
       expr-eval: 2.0.2
