@@ -2,6 +2,25 @@ import {hasSignedSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 import axios from 'axios'
 import handler from '@/pages/api/subscribe-email-course'
 
+jest.mock(
+  'botid/server',
+  () => ({
+    checkBotId: async () => ({
+      isHuman: true,
+      isBot: false,
+      isVerifiedBot: false,
+      bypassed: false,
+    }),
+  }),
+  {virtual: true},
+)
+
+jest.mock('@skillrecordings/skill-api', () =>
+  jest.requireActual(
+    '../../../../packages/skill-api/src/core/services/convertkit/verify-public-subscribe',
+  ),
+)
+
 jest.mock('axios', () => {
   const client = {post: jest.fn()}
   return {...client, create: () => client}
@@ -17,7 +36,11 @@ function response() {
   }
 }
 
-const req = {method: 'POST', body: {email_address: 'reader@example.test'}}
+const req = {
+  method: 'POST',
+  headers: {},
+  body: {email_address: 'reader@example.test'},
+}
 
 it('issues signed state after the email-course signup succeeds', async () => {
   const originalSecret = process.env.NEXTAUTH_SECRET

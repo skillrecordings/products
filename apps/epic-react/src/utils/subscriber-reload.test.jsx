@@ -17,6 +17,19 @@ import {subscribeToConvertkit} from '../../../../packages/skill-api/src/core/ser
 import {subscribeToEndpoint} from '@skillrecordings/convertkit-sdk'
 import {identify} from '@skillrecordings/skill-lesson/utils/analytics'
 
+jest.mock(
+  'botid/server',
+  () => ({
+    checkBotId: async () => ({
+      isHuman: true,
+      isBot: false,
+      isVerifiedBot: false,
+      bypassed: false,
+    }),
+  }),
+  {virtual: true},
+)
+
 jest.mock('axios', () => ({
   get: jest.fn(),
   create: jest.fn(),
