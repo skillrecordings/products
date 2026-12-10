@@ -37,11 +37,10 @@ test('Discord server helpers do not expose account reads or unlink operations', 
 test.each([undefined, 'invalid-device-credential'])(
   'userinfo refuses missing or unrecognized device authorization (%s)',
   async (credential) => {
-    jest.mocked(headers).mockImplementation(async () => {
-      return {
-        get: () => (credential ? `Bearer ${credential}` : null),
-      } as Awaited<ReturnType<typeof headers>>
-    })
+    // This route only reads Headers.get; no browser/network object is needed.
+    jest.mocked(headers).mockResolvedValue({
+      get: () => (credential ? `Bearer ${credential}` : null),
+    } as unknown as Awaited<ReturnType<typeof headers>>)
     readToken.mockResolvedValue(null)
 
     await expect(GET(request)).resolves.toMatchObject({
@@ -53,11 +52,9 @@ test.each([undefined, 'invalid-device-credential'])(
 )
 
 test('userinfo looks up Discord only for the user bound to the device token', async () => {
-  jest.mocked(headers).mockImplementation(async () => {
-    return {
-      get: () => 'Bearer fixture-device',
-    } as Awaited<ReturnType<typeof headers>>
-  })
+  jest.mocked(headers).mockResolvedValue({
+    get: () => 'Bearer fixture-device',
+  } as unknown as Awaited<ReturnType<typeof headers>>)
   readToken.mockResolvedValue({userId: 'authenticated-user'} as Awaited<
     ReturnType<typeof readToken>
   >)
