@@ -19,9 +19,6 @@ export async function getLoginPageProps(
 ) {
   // Run NextAuth's Pages GET handler in-process. Buffer its response so it
   // cannot end the page response; copy cookies only after a valid CSRF reply.
-  const handle: (req: CsrfRequest, res: CsrfResponse) => Promise<void> = NextAuth({
-    ...options,
-  })
   const headers = new Map<string, HeaderValue>()
   const response: {status: number; body?: unknown} = {status: 0}
   const capture: CsrfResponse = {
@@ -42,15 +39,23 @@ export async function getLoginPageProps(
     },
     end() {},
   }
-  await handle(
-    {
-      method: 'GET',
-      query: {nextauth: ['csrf']},
-      headers: req.headers,
-      cookies: req.cookies,
-    },
-    capture,
-  )
+  try {
+    const handle: (req: CsrfRequest, res: CsrfResponse) => Promise<void> =
+      NextAuth({...options})
+    await handle(
+      {
+        method: 'GET',
+        query: {nextauth: ['csrf']},
+        headers: req.headers,
+        cookies: req.cookies,
+      },
+      capture,
+    )
+  } catch {
+    // Discard even a partial response. The browser can get a fresh token
+    // on submit; a no-JS visitor gets the reload fallback instead.
+    response.status = 0
+  }
 
   const {body} = response
   let csrfToken: string | null = null

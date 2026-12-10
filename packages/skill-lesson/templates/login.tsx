@@ -7,6 +7,7 @@ import {Icon} from '../icons'
 import Balancer from 'react-wrap-balancer'
 import {Button, Input, Label} from '@skillrecordings/ui'
 import {useLoginEmailSubmit} from '../hooks/use-login-email-submit'
+import {LoginEmailForm} from './login-email-form'
 
 export type LoginTemplateProps = {
   csrfToken?: string | null
@@ -83,7 +84,8 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
           </Balancer>
         </p>
       ) : null}
-      <form
+      <LoginEmailForm
+        csrfToken={csrfToken}
         data-form=""
         method="post"
         action="/api/auth/signin/email"
@@ -115,10 +117,10 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
             {...register('email', {required: true})}
           />
         </div>
-        <Button data-button="" disabled={!csrfToken || submitting}>
+        <Button data-button="" disabled={submitting}>
           Email me a login link
         </Button>
-      </form>
+      </LoginEmailForm>
       {(githubProvider || discordProvider) && <div data-separator="">or</div>}
       <div data-providers-container="">
         {githubProvider ? (
