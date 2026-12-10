@@ -1,0 +1,287 @@
+import type {IncomingHttpHeaders} from 'node:http'
+import {getToken} from 'next-auth/jwt'
+import {getSdk} from '@skillrecordings/database'
+import {sendServerEmail} from '@skillrecordings/skill-api'
+import type {TrpcContext} from '../trpc-context'
+import {purchaseUserTransferRouter} from './purchaseUserTransfer'
+
+jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({getSdk: jest.fn()}))
+jest.mock('@skillrecordings/skill-api', () => ({sendServerEmail: jest.fn()}))
+jest.mock('@skillrecordings/stripe-sdk', () => ({defaultContext: {stripe: {}}}))
+jest.mock('inngest', () => ({Inngest: jest.fn(() => ({send: jest.fn()}))}))
+
+const recipient = {
+  id: 'recipient',
+  email: 'recipient@example.test',
+  name: 'Recipient',
+  emailVerified: new Date(0),
+}
+const input = {purchaseUserTransferId: 'fixture-transfer'}
+const owner = 'source'
+const guest = 'unrelated'
+
+type State = 'AVAILABLE' | 'INITIATED' | 'CANCELED' | 'COMPLETED'
+
+function fixture(transferState: State = 'INITIATED') {
+  const row = {
+    id: input.purchaseUserTransferId,
+    sourceUserId: owner,
+    targetUserId: transferState === 'AVAILABLE' ? null : recipient.id,
+    transferState,
+    expiresAt: new Date(Date.now() + 60_000),
+    purchaseId: 'fixture-purchase',
+  }
+  const identity: Omit<typeof recipient, 'emailVerified'> & {
+    emailVerified: Date | null
+  } = {...recipient}
+  let purchaseOwner = owner
+  const findUnique = jest.fn(async () => ({...row}))
+  const updateMany = jest.fn(
+    async ({
+      where,
+      data,
+    }: {
+      where: {
+        id: string
+        sourceUserId?: string
+        targetUserId?: string
+        transferState: State
+        targetUser?: {is: {email: string; emailVerified: {not: null}}}
+      }
+      data: {transferState: State; targetUserId?: string}
+    }) => {
+      if (
+        where.id !== row.id ||
+        where.transferState !== row.transferState ||
+        (where.sourceUserId && where.sourceUserId !== row.sourceUserId) ||
+        (where.targetUserId && where.targetUserId !== row.targetUserId) ||
+        (where.targetUser &&
+          (!identity.emailVerified ||
+            where.targetUser.is.email !== identity.email))
+      ) {
+        return {count: 0}
+      }
+      Object.assign(row, data)
+      return {count: 1}
+    },
+  )
+  const create = jest.fn(async ({data}) => ({
+    ...data,
+    id: 'fixture-replacement',
+  }))
+  const findMany = jest.fn(async ({where}) =>
+    where.sourceUserId === owner && where.purchaseId === row.purchaseId
+      ? [{...row}]
+      : [],
+  )
+  const purchaseUpdate = jest.fn(async ({where, data}) => {
+    if (where.id !== row.purchaseId || where.userId !== purchaseOwner)
+      throw Error('Purchase owner changed')
+    purchaseOwner = data.userId
+    return {id: row.purchaseId}
+  })
+  const models = {
+    user: {
+      findUnique: jest.fn(async ({where}) =>
+        where.id === identity.id
+          ? {...identity}
+          : {id: where.id, emailVerified: new Date(0)},
+      ),
+    },
+    purchaseUserTransfer: {
+      findUnique,
+      findUniqueOrThrow: findUnique,
+      updateMany,
+      create,
+      findMany,
+    },
+    purchase: {
+      findUniqueOrThrow: jest.fn(async () => ({merchantCharge: null})),
+      update: purchaseUpdate,
+    },
+  }
+  const prisma = {
+    ...models,
+    $transaction: jest.fn(async (work: (tx: typeof models) => unknown) =>
+      work(models),
+    ),
+  }
+  const findOrCreateUser = jest.fn(async () => ({user: recipient}))
+  jest
+    .mocked(getSdk)
+    .mockReturnValue({findOrCreateUser} as unknown as ReturnType<typeof getSdk>)
+  const caller = (sub?: string) =>
+    purchaseUserTransferRouter.createCaller({
+      req: {headers: {'x-fixture-sub': sub}},
+      prisma,
+      nextAuthOptions: {},
+    } as unknown as TrpcContext)
+  return {
+    caller,
+    row,
+    identity,
+    models,
+    prisma,
+    findOrCreateUser,
+    purchaseOwner: () => purchaseOwner,
+  }
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  jest.mocked(getToken).mockImplementation(async ({req}) => {
+    const sub = (req.headers as IncomingHttpHeaders)['x-fixture-sub']
+    return typeof sub === 'string' ? {sub} : null
+  })
+})
+
+test('source owner can initiate and the assigned recipient gets the invite', async () => {
+  const f = fixture('AVAILABLE')
+  await f.caller(owner).initiate({...input, email: recipient.email})
+  expect(f.row).toMatchObject({
+    transferState: 'INITIATED',
+    targetUserId: recipient.id,
+  })
+  expect(f.models.purchaseUserTransfer.updateMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        id: f.row.id,
+        sourceUserId: owner,
+        transferState: 'AVAILABLE',
+      }),
+    }),
+  )
+  expect(sendServerEmail).toHaveBeenCalledWith(
+    expect.objectContaining({email: recipient.email, type: 'transfer'}),
+  )
+})
+
+test('source owner can cancel and replace the invitation inside one transaction', async () => {
+  const f = fixture()
+  await expect(f.caller(owner).cancel(input)).resolves.toMatchObject({
+    transferState: 'AVAILABLE',
+    sourceUserId: owner,
+  })
+  expect(f.prisma.$transaction).toHaveBeenCalledTimes(1)
+  expect(f.row.transferState).toBe('CANCELED')
+  expect(f.models.purchaseUserTransfer.create).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  [guest, 'FORBIDDEN'],
+  [undefined, 'UNAUTHORIZED'],
+])('rejects initiate and cancel for %s', async (subject, code) => {
+  const initiate = fixture('AVAILABLE')
+  await expect(
+    initiate.caller(subject).initiate({...input, email: recipient.email}),
+  ).rejects.toMatchObject({code})
+  expect(initiate.findOrCreateUser).not.toHaveBeenCalled()
+  expect(initiate.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
+  expect(sendServerEmail).not.toHaveBeenCalled()
+  const cancel = fixture()
+  await expect(cancel.caller(subject).cancel(input)).rejects.toMatchObject({
+    code,
+  })
+  expect(cancel.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
+  expect(cancel.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
+})
+
+test('verified intended recipient accepts once; repeating cannot transfer it again', async () => {
+  const f = fixture()
+  await expect(f.caller(recipient.id).accept(input)).resolves.toMatchObject({
+    newPurchase: {id: f.row.purchaseId},
+  })
+  expect(f.row.transferState).toBe('COMPLETED')
+  expect(f.purchaseOwner()).toBe(recipient.id)
+  await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
+    code: 'CONFLICT',
+  })
+  expect(f.models.purchase.update).toHaveBeenCalledTimes(1)
+})
+
+test('wrong recipient cannot accept even with a verified account', async () => {
+  const f = fixture()
+  await expect(f.caller(guest).accept(input)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  })
+  expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
+  expect(f.models.purchase.update).not.toHaveBeenCalled()
+})
+
+test('assigned recipient without a verified email cannot accept', async () => {
+  const f = fixture()
+  f.identity.emailVerified = null
+  await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  })
+  expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
+  expect(f.models.purchase.update).not.toHaveBeenCalled()
+})
+
+test.each(['cancel', 'accept'] as const)(
+  'only one competing transition commits (%s wins)',
+  async (winner) => {
+    const f = fixture()
+    const update = f.models.purchaseUserTransfer.updateMany
+    const apply = update.getMockImplementation()!
+    let release: (() => void) | undefined
+    const winnerWrote = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    update.mockImplementation(async (args) => {
+      const isWinner =
+        args.data.transferState ===
+        (winner === 'cancel' ? 'CANCELED' : 'COMPLETED')
+      if (!isWinner) await winnerWrote
+      const result = await apply(args)
+      if (isWinner) release?.()
+      return result
+    })
+    const race = await Promise.allSettled([
+      f.caller(owner).cancel(input),
+      f.caller(recipient.id).accept(input),
+    ])
+    expect(f.row.transferState).toBe(
+      winner === 'cancel' ? 'CANCELED' : 'COMPLETED',
+    )
+    expect(race.filter(({status}) => status === 'fulfilled')).toHaveLength(1)
+    expect(race.find(({status}) => status === 'rejected')).toMatchObject({
+      reason: {code: 'CONFLICT'},
+    })
+    if (f.row.transferState === 'COMPLETED') {
+      expect(f.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
+      expect(f.purchaseOwner()).toBe(recipient.id)
+    } else {
+      expect(f.row.transferState).toBe('CANCELED')
+      expect(f.models.purchaseUserTransfer.create).toHaveBeenCalledTimes(1)
+      expect(f.purchaseOwner()).toBe(owner)
+      expect(f.models.purchase.update).not.toHaveBeenCalled()
+    }
+  },
+)
+
+test('transfer list requires a purchase ID and scopes to the verified subject only', async () => {
+  const f = fixture()
+  const forgedOwner = {sourceUserId: owner}
+  await expect(
+    f.caller(guest).forPurchaseId({...forgedOwner, id: f.row.purchaseId}),
+  ).resolves.toEqual([])
+  expect(f.models.purchaseUserTransfer.findMany).toHaveBeenCalledWith({
+    where: {
+      purchaseId: f.row.purchaseId,
+      sourceUserId: guest,
+      expiresAt: {gte: expect.any(Date)},
+    },
+  })
+  await expect(
+    f.caller(guest).forPurchaseId(forgedOwner as unknown as {id: string}),
+  ).rejects.toMatchObject({code: 'BAD_REQUEST'})
+  await expect(
+    f.caller().forPurchaseId({id: f.row.purchaseId}),
+  ).rejects.toMatchObject({code: 'UNAUTHORIZED'})
+  expect(f.models.purchaseUserTransfer.findMany).toHaveBeenCalledTimes(1)
+  await expect(
+    f.caller(owner).forPurchaseId({id: f.row.purchaseId}),
+  ).resolves.toHaveLength(1)
+})

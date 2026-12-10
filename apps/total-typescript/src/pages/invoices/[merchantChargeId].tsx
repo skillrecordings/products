@@ -52,9 +52,10 @@ const Invoice: React.FC<
   }, [status, chargeDetails?.state])
 
   const {data: purchaseUserTransfers, refetch} =
-    trpc.purchaseUserTransfer.forPurchaseId.useQuery({
-      id: chargeDetails?.result?.purchaseId,
-    })
+    trpc.purchaseUserTransfer.forPurchaseId.useQuery(
+      {id: chargeDetails?.result?.purchaseId ?? ''},
+      {enabled: Boolean(chargeDetails?.result?.purchaseId)},
+    )
 
   if (chargeDetails?.state !== 'SUCCESS') {
     return null

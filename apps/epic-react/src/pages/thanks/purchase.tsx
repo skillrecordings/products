@@ -309,7 +309,6 @@ const PurchaseTransfer: React.FC<{
   const {data: purchaseUserTransfers, refetch} =
     trpc.purchaseUserTransfer.forPurchaseId.useQuery({
       id: purchase.id,
-      sourceUserId: purchase.userId || undefined,
     })
 
   if (bulkCouponId) return null
