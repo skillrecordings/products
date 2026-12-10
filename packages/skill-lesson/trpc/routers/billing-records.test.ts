@@ -82,8 +82,7 @@ test.each([undefined, 'other-user', 'owner'])(
     expect(options.upgradeFromPurchaseId).toBe(
       sub === 'owner' ? 'upgrade' : undefined,
     )
-    if (!sub) expect(getPurchasesForUser).not.toHaveBeenCalled()
-    else expect(getPurchasesForUser).toHaveBeenCalledWith(sub)
+    expect(getPurchasesForUser).toHaveBeenCalledWith(sub)
   },
 )
 
