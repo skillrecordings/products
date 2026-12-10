@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import {NEW_PURCHASE_CREATED_EVENT} from '@skillrecordings/inngest'
+import {
+  NEW_PURCHASE_CREATED_EVENT,
+  PURCHASE_STATUS_UPDATED_EVENT,
+} from '@skillrecordings/inngest'
 import {prisma} from '@skillrecordings/database'
 import {discordAccountLinked} from './discord-account-linked'
 import {syncDiscordRoles} from './sync-discord-roles'
@@ -22,7 +25,8 @@ jest.mock(
 )
 jest.mock('@skillrecordings/database', () => ({
   prisma: {
-    user: {findFirst: jest.fn(), findUnique: jest.fn()},
+    user: {findFirst: jest.fn(), findMany: jest.fn()},
+    purchase: {findMany: jest.fn()},
     account: {findFirst: jest.fn()},
   },
 }))
@@ -61,7 +65,17 @@ test('purchase and account-link workers sync paid roles through the real Discord
   global.fetch = fetch
 
   try {
-    prisma.user.findUnique.mockResolvedValue(user)
+    prisma.user.findMany.mockResolvedValue([user])
+    prisma.purchase.findMany.mockResolvedValue([
+      {userId: user.id},
+      {userId: user.id},
+      {userId: null},
+    ])
+    const userQuery = {
+      where: {id: {in: [user.id]}},
+      select: {id: true, purchases: {select: {productId: true, status: true}}},
+    }
+    const accountQuery = {where: {userId: user.id, provider: 'discord'}}
     prisma.user.findFirst.mockResolvedValue(user)
     prisma.account.findFirst.mockResolvedValue(discordAccount)
     const step = {
@@ -86,6 +100,27 @@ test('purchase and account-link workers sync paid roles through the real Discord
       step,
     })
     assertRolePatch()
+    expect(prisma.purchase.findMany).not.toHaveBeenCalled()
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(1, userQuery)
+    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(1, accountQuery)
+    fetch.mockClear()
+
+    await syncDiscordRoles({
+      event: {
+        name: PURCHASE_STATUS_UPDATED_EVENT,
+        user: {id: 'not-the-charge-owner'},
+        data: {stripeChargeId: 'fixture-charge'},
+      },
+      step,
+    })
+    expect(prisma.purchase.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.purchase.findMany).toHaveBeenCalledWith({
+      where: {merchantCharge: {identifier: 'fixture-charge'}},
+      select: {userId: true},
+    })
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(2, userQuery)
+    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(2, accountQuery)
+    assertRolePatch()
     fetch.mockClear()
 
     await discordAccountLinked({
@@ -105,6 +140,13 @@ test('purchase and account-link workers sync paid roles through the real Discord
         body: JSON.stringify({access_token: 'fixture-oauth'}),
       }),
     )
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: {id: user.id},
+      include: {accounts: true, purchases: true},
+    })
+    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(3, accountQuery)
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(3, userQuery)
+    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(4, accountQuery)
     expect(step.invoke).toHaveBeenCalledWith(
       'sync-discord-roles',
       expect.objectContaining({function: syncDiscordRoles}),
