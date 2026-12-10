@@ -33,7 +33,10 @@
     "useTabs": false
   },
   "jest": {
-    "preset": "@skillrecordings/scripts/jest/next"
+    "preset": "@skillrecordings/scripts/jest/next",
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    }
   },
   "dependencies": {
     "@amplitude/analytics-browser": "^1.3.0",
