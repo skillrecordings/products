@@ -34,8 +34,8 @@ const EditProfileForm: React.FC<{providers: Providers}> = ({providers}) => {
     trpcSkillLessons.user.updateName.useMutation()
 
   const githubProvider = providers?.github
-  const githubConnected = user?.accounts.find(
-    (account: any) => account.provider === 'github',
+  const githubConnected = user?.accounts.some(
+    (account) => account.provider === 'github',
   )
 
   const form = useForm<z.infer<typeof formSchema>>({
