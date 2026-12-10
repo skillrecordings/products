@@ -12,8 +12,12 @@ export const userRouter = router({
       where: {
         id: token.id as string,
       },
-      include: {
-        accounts: true,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        image: true,
+        accounts: {select: {provider: true}},
       },
     })
     return user
@@ -81,6 +85,7 @@ export const userRouter = router({
         data: {
           name: input.name,
         },
+        select: {name: true},
       })
 
       return updatedUser
