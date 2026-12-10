@@ -1,11 +1,9 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import Layout from 'components/app/layout'
-import {
-  convertToSerializeForNextResponse,
-  PurchaseType,
-} from '@skillrecordings/commerce-server'
-import {getSdk, Purchase} from '@skillrecordings/database'
+import {PurchaseType} from '@skillrecordings/commerce-server'
+import {getSdk} from '@skillrecordings/database'
+import {getToken} from 'next-auth/jwt'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/legacy/image'
 import Balancer from 'react-wrap-balancer'
@@ -18,7 +16,7 @@ import {getPostPurchaseThanksText} from 'utils/get-post-purchase-thanks-text'
 import {paymentOptions} from 'pages/api/skill/[...skillRecordings]'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query} = context
+  const {query, req} = context
 
   const session_id =
     query.session_id instanceof Array ? query.session_id[0] : query.session_id
@@ -52,13 +50,11 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   }
 
   const product = await getProduct(purchase.productId)
+  const token = await getToken({req})
 
   return {
     props: {
-      purchase: convertToSerializeForNextResponse({
-        ...purchase,
-        totalAmount: purchase.totalAmount.toString(),
-      }),
+      purchase: token?.sub === purchase.userId ? {id: purchase.id} : null,
       email,
       seatsPurchased,
       purchaseType,
@@ -158,7 +154,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: Product
     stripeProductName: string
-    purchase: Purchase
+    purchase: {id: string} | null
   }>
 > = ({
   email,
@@ -205,7 +201,7 @@ const ThanksVerify: React.FC<
                 purchase={{product: {name: stripeProductName}, ...purchase}}
               />
             </div>
-            <PurchaseTransfer purchase={purchase} />
+            {purchase && <PurchaseTransfer purchase={purchase} />}
           </div>
           <div className="col-span-5 flex flex-col items-center justify-center bg-gradient-to-tr from-primary to-indigo-500 pb-10 pt-16 text-primary-foreground selection:bg-gray-900 sm:pb-24 sm:pt-24 lg:rounded-md">
             <div className="flex max-w-screen-sm flex-col gap-10 sm:px-10 lg:px-16">
@@ -221,12 +217,11 @@ const ThanksVerify: React.FC<
 
 const PurchaseTransfer: React.FC<{
   bulkCouponId?: string
-  purchase: {id: string; userId: string | null}
+  purchase: {id: string}
 }> = ({bulkCouponId, purchase}) => {
   const {data: purchaseUserTransfers, refetch} =
     trpc.purchaseUserTransfer.forPurchaseId.useQuery({
       id: purchase.id,
-      sourceUserId: purchase.userId || undefined,
     })
 
   if (bulkCouponId) return null

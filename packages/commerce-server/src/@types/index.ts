@@ -3,7 +3,6 @@ import {
   MerchantCoupon,
   Product,
   Price,
-  Coupon,
 } from '@skillrecordings/database'
 import type {PortableTextBlock} from '@portabletext/types'
 
@@ -34,10 +33,9 @@ export type FormattedPrice = {
   usedCouponId?: string
 }
 
-export type CouponForCode = Coupon & {
-  isValid: boolean
-  isRedeemable: boolean
-}
+export type CouponForCode = NonNullable<
+  Awaited<ReturnType<typeof import('../get-coupon-for-code').getCouponForCode>>
+>
 
 export type DefaultCoupon = {percentageDiscount: number; expires: string}
 

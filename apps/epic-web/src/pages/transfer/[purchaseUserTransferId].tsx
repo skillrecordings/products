@@ -1,13 +1,7 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import {getToken} from 'next-auth/jwt'
-import {
-  getSdk,
-  Purchase,
-  PurchaseUserTransfer,
-  User,
-} from '@skillrecordings/database'
-import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
+import {getSdk} from '@skillrecordings/database'
 import {useRouter} from 'next/router'
 import Link from 'next/link'
 import {trpc} from 'trpc/trpc.client'
@@ -29,8 +23,7 @@ export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
 
   return {
     props: {
-      purchaseUserTransfer:
-        convertToSerializeForNextResponse(purchaseUserTransfer),
+      purchaseUserTransfer: {id: purchaseUserTransfer.id},
     },
   }
 }
@@ -38,11 +31,7 @@ export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
 const Welcome = ({
   purchaseUserTransfer,
 }: {
-  purchaseUserTransfer: PurchaseUserTransfer & {
-    purchase: Purchase
-    sourceUser: User
-    targetUser: User | null
-  }
+  purchaseUserTransfer: {id: string}
 }) => {
   const utils = trpc.useContext()
   const router = useRouter()

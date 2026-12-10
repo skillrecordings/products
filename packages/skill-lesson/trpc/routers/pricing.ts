@@ -11,7 +11,6 @@ import {publicProcedure, router} from '../trpc.server'
 import {getActiveProducts, getAllProducts} from '../../lib/products'
 import {getToken} from 'next-auth/jwt'
 import {SanityProduct} from '@skillrecordings/commerce-server/dist/@types'
-import {User, UserSchema} from '../../utils/ability'
 import {Subscriber, SubscriberSchema} from '../../schemas/subscriber'
 import {fetchSubscriber} from '@skillrecordings/convertkit-sdk'
 import {serialize} from 'cookie'
@@ -41,7 +40,10 @@ const checkForAnyAvailableUpgrades = async ({
   purchases: Array<{id: string; productId: string; status: string}>
   country: string
 }) => {
-  if (upgradeFromPurchaseId) return upgradeFromPurchaseId
+  if (upgradeFromPurchaseId) {
+    return purchases.find((purchase) => purchase.id === upgradeFromPurchaseId)
+      ?.id
+  }
 
   const {availableUpgradesForProduct} = getSdk()
   const validPurchases = getValidPurchases(purchases)
@@ -175,17 +177,9 @@ export const pricing = router({
         upgradeFromPurchaseId: _upgradeFromPurchaseId,
         autoApplyPPP,
       } = input
-      const {getPurchasesForUser, getUserByEmail} = getSdk()
+      const {getPurchasesForUser} = getSdk()
       const token = await getToken({req: ctx.req})
-
-      const parsedToken = token && UserSchema.safeParse(token)
-
-      let user: User | null = null
       let subscriber: Subscriber | null = null
-
-      if (parsedToken?.success) {
-        user = await getUserByEmail(parsedToken.data.email)
-      }
 
       let rawSubscriber = null
 
@@ -209,7 +203,6 @@ export const pricing = router({
 
       if (parsedSubscriber.success) {
         subscriber = parsedSubscriber.data
-        user = user ? user : await getUserByEmail(subscriber.email_address)
         ctx.res.setHeader(
           'Set-Cookie',
           serialize('ck_subscriber', JSON.stringify(deepOmitNull(subscriber)), {
@@ -223,7 +216,9 @@ export const pricing = router({
 
       const verifiedUserId = token?.sub
 
-      const purchases = getValidPurchases(await getPurchasesForUser(user?.id))
+      const purchases = verifiedUserId
+        ? getValidPurchases(await getPurchasesForUser(verifiedUserId))
+        : []
 
       if (!productId) throw new Error('productId is required')
 
@@ -268,7 +263,7 @@ export const pricing = router({
         quantity,
         merchantCouponId: activeMerchantCoupon?.id,
         ...(upgradeFromPurchaseId && {upgradeFromPurchaseId}),
-        userId: user?.id,
+        userId: verifiedUserId,
         autoApplyPPP,
         usedCouponId,
       })

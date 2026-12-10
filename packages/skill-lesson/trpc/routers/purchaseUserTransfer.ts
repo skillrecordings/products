@@ -312,9 +312,19 @@ export const purchaseUserTransferRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      const {getPurchaseUserTransferById} = getSdk()
-      return await getPurchaseUserTransferById({
-        id: input.id,
+      const token = await getToken({req: ctx.req})
+      if (!token?.sub) return null
+
+      return ctx.prisma.purchaseUserTransfer.findFirst({
+        where: {
+          id: input.id,
+          OR: [{sourceUserId: token.sub}, {targetUserId: token.sub}],
+        },
+        select: {
+          transferState: true,
+          sourceUser: {select: {name: true, email: true}},
+          targetUser: {select: {email: true}},
+        },
       })
     }),
   forPurchaseId: publicProcedure
@@ -326,12 +336,11 @@ export const purchaseUserTransferRouter = router({
     )
     .query(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
-      if (!token && !input.sourceUserId) {
-        return []
-      }
-      return await prisma.purchaseUserTransfer.findMany({
+      if (!token?.sub || !input.id) return []
+
+      return await ctx.prisma.purchaseUserTransfer.findMany({
         where: {
-          sourceUserId: token?.sub || input.sourceUserId,
+          sourceUserId: token.sub,
           purchaseId: input.id,
           expiresAt: {
             gte: new Date(),

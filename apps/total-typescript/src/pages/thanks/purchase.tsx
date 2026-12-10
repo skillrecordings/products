@@ -1,17 +1,15 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import Layout from '@/components/app/layout'
-import {
-  convertToSerializeForNextResponse,
-  PurchaseType,
-} from '@skillrecordings/commerce-server'
+import {PurchaseType} from '@skillrecordings/commerce-server'
 import {
   EXISTING_BULK_COUPON,
   INDIVIDUAL_TO_BULK_UPGRADE,
   NEW_BULK_COUPON,
   NEW_INDIVIDUAL_PURCHASE,
 } from '@skillrecordings/types'
-import {getSdk, Purchase} from '@skillrecordings/database'
+import {getSdk} from '@skillrecordings/database'
+import {getToken} from 'next-auth/jwt'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/image'
 import Balancer from 'react-wrap-balancer'
@@ -25,7 +23,7 @@ import {Transfer} from '@/purchase-transfer/purchase-transfer'
 import {paymentOptions} from '../api/skill/[...skillRecordings]'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query} = context
+  const {query, req} = context
 
   const session_id =
     query.session_id instanceof Array ? query.session_id[0] : query.session_id
@@ -59,10 +57,11 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   }
 
   const product = await getProduct(purchase.productId)
+  const token = await getToken({req})
 
   return {
     props: {
-      purchase: convertToSerializeForNextResponse(purchase),
+      purchase: token?.sub === purchase.userId ? {id: purchase.id} : null,
       email,
       seatsPurchased,
       purchaseType,
@@ -119,12 +118,11 @@ const InlineTeamInvite = ({
 
 const PurchaseTransfer: React.FC<{
   bulkCouponId?: string
-  purchase: {id: string; userId: string | null}
+  purchase: {id: string}
 }> = ({bulkCouponId, purchase}) => {
   const {data: purchaseUserTransfers, refetch} =
     trpc.purchaseUserTransfer.forPurchaseId.useQuery({
       id: purchase.id,
-      sourceUserId: purchase.userId || undefined,
     })
 
   if (bulkCouponId) return null
@@ -220,7 +218,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: SanityDocument
     stripeProductName: string
-    purchase: Purchase
+    purchase: {id: string} | null
   }>
 > = ({
   email,
@@ -307,7 +305,7 @@ const ThanksVerify: React.FC<
               purchase={{product: {name: stripeProductName}, ...purchase}}
             />
           </div>
-          <PurchaseTransfer purchase={purchase} />
+          {purchase && <PurchaseTransfer purchase={purchase} />}
         </main>
       </Layout>
     </>

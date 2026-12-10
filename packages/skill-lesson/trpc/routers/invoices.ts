@@ -1,6 +1,7 @@
 import {z} from 'zod'
 import {publicProcedure, router} from '../trpc.server'
 import {getSdk} from '@skillrecordings/database'
+import {getToken} from 'next-auth/jwt'
 import {
   defaultContext as defaultStripeContext,
   eggheadReadOnlyContext,
@@ -13,7 +14,7 @@ export const invoicesRouter = router({
         merchantChargeId: z.string(),
       }),
     )
-    .query(async ({input: {merchantChargeId}}) => {
+    .query(async ({ctx, input: {merchantChargeId}}) => {
       const {getProduct, getPurchaseForStripeCharge, getMerchantCharge} =
         getSdk()
 
@@ -56,15 +57,37 @@ export const invoicesRouter = router({
           })
 
           if (product && charge && purchase) {
+            const token = await getToken({req: ctx.req})
+            const customer = charge.customer
             return {
               state: 'SUCCESS' as const,
               result: {
-                product,
-                charge,
+                product: {name: product.name},
+                charge: {
+                  customer: {
+                    name:
+                      customer &&
+                      typeof customer !== 'string' &&
+                      'name' in customer
+                        ? customer.name
+                        : null,
+                    email:
+                      customer &&
+                      typeof customer !== 'string' &&
+                      'email' in customer
+                        ? customer.email
+                        : null,
+                  },
+                  created: charge.created,
+                  amount: charge.amount,
+                  currency: charge.currency,
+                  status: charge.status,
+                  refunded: charge.refunded,
+                },
                 quantity,
-                bulkCoupon,
-                purchaseId: purchase?.id,
-                purchase,
+                bulkCoupon: Boolean(bulkCoupon),
+                purchaseId:
+                  token?.sub === purchase.userId ? purchase.id : undefined,
               },
             }
           }

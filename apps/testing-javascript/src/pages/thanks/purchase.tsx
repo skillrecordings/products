@@ -1,10 +1,7 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import Layout from '@/components/layout'
-import {
-  convertToSerializeForNextResponse,
-  type PurchaseType,
-} from '@skillrecordings/commerce-server'
+import {type PurchaseType} from '@skillrecordings/commerce-server'
 import type {SanityProduct} from '@skillrecordings/commerce-server/dist/@types'
 import {
   EXISTING_BULK_COUPON,
@@ -12,7 +9,7 @@ import {
   NEW_BULK_COUPON,
   NEW_INDIVIDUAL_PURCHASE,
 } from '@skillrecordings/types'
-import {getSdk, Purchase} from '@skillrecordings/database'
+import {getSdk} from '@skillrecordings/database'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/legacy/image'
 import Balancer from 'react-wrap-balancer'
@@ -69,7 +66,11 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   return {
     props: {
-      purchase: convertToSerializeForNextResponse(purchase),
+      purchase: {
+        merchantChargeId: purchase.merchantChargeId,
+        totalAmount: purchase.totalAmount.toNumber(),
+        createdAt: purchase.createdAt.toISOString(),
+      },
       email,
       seatsPurchased,
       purchaseType,
@@ -188,7 +189,11 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: SanityDocument
     stripeProductName: string
-    purchase: Purchase
+    purchase: {
+      merchantChargeId: string | null
+      totalAmount: number
+      createdAt: string
+    }
   }>
 > = ({
   email,
