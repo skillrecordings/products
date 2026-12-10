@@ -17,7 +17,7 @@ import Script from 'next/script'
 import {Session} from 'next-auth'
 import {ThemeProvider} from '@/components/app/theme-provider'
 import mdxComponents from '@/components/mdx-components'
-import {Inter} from 'next/font/google'
+import {inter} from '@/styles/fonts/inter'
 import {GoldenTicketProvider} from '@skillrecordings/skill-lesson/hooks/use-golden-ticket'
 
 if (process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY) {
@@ -27,13 +27,6 @@ if (process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY) {
 const isGoogleAnalyticsAvailable =
   process.env.NODE_ENV !== 'development' &&
   process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS
-
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-sans',
-  weight: ['400', '500', '600', '700', '800'],
-})
 
 function MyApp({Component, pageProps}: AppProps<{session: Session}>) {
   usePageview()
