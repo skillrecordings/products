@@ -1,4 +1,6 @@
 import {publicProcedure, router} from '@skillrecordings/skill-lesson'
+import {isSameOriginJsonPost} from '@skillrecordings/skill-lesson/utils/is-same-origin-json-post'
+import {TRPCError} from '@trpc/server'
 import {z} from 'zod'
 import {getToken} from 'next-auth/jwt'
 import {prisma} from '@skillrecordings/database'
@@ -12,6 +14,13 @@ export const deviceVerificationRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
+      if (!isSameOriginJsonPost(ctx.req)) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Confirm the device on this site.',
+        })
+      }
+
       const token = await getToken({req: ctx.req})
 
       if (token) {
