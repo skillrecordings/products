@@ -1,6 +1,9 @@
 import NextAuth, {type NextAuthOptions, Theme} from 'next-auth'
 
-import {createOptions} from '@skillrecordings/skill-api'
+import {
+  createOptions,
+  runWithOAuthEmailLinkScope,
+} from '@skillrecordings/skill-api'
 import {NextApiRequest, NextApiResponse} from 'next'
 import GitHubProvider from 'next-auth/providers/github'
 
@@ -30,13 +33,6 @@ export default async function NextAuthEndpoint(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  NextAuth(
-    req,
-    res,
-    createOptions({
-      req,
-      theme: productTheme,
-      providers,
-    }),
-  )
+  const options = createOptions({req, theme: productTheme, providers})
+  return runWithOAuthEmailLinkScope(() => NextAuth(req, res, options))
 }

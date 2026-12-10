@@ -6,9 +6,14 @@ import {getToken} from 'next-auth/jwt'
 import {createOAuthEmailLinkGuard} from './oauth-email-link'
 import EmailProvider from 'next-auth/providers/email'
 import {NextApiRequest, NextApiResponse} from 'next'
+import {NextRequest} from 'next/server'
 import {Inngest} from 'inngest'
 import {sanityClient} from '../lib/sanity-client'
 import {z} from 'zod'
+
+export {runWithOAuthEmailLinkScope} from './oauth-email-link'
+
+let warnedAboutMissingOAuthRequest = false
 
 async function getUser(userId: string) {
   return prisma.user.findUnique({
@@ -90,11 +95,14 @@ export function defaultNextAuthOptions(options: {
     emailLinkProviders,
     normalizeEmail: normalizeEmailIdentity,
     hasSession: async () => {
-      // Do not let getToken fall back to a bearer token: the OAuth callback
-      // decides explicit linking from its session cookie.
-      if (!req || req.headers.authorization) return false
+      if (!req) return false
+      // Match the OAuth callback: only the session cookie, never the bearer token.
+      const cookieRequest = new NextRequest('http://localhost')
+      for (const [name, value] of Object.entries(req.cookies)) {
+        if (value !== undefined) cookieRequest.cookies.set(name, value)
+      }
       const token = await getToken({
-        req,
+        req: cookieRequest,
         cookieName: cookies?.sessionToken?.name,
         secureCookie: process.env.NEXTAUTH_URL
           ? !process.env.NEXTAUTH_URL.startsWith('http:')
@@ -203,14 +211,17 @@ export function defaultNextAuthOptions(options: {
       ...providers,
     ],
     callbacks: {
-      // Only the per-request options may enable an OAuth email link.
       signIn: req
         ? emailLinkGuard.signIn
-        : async ({account}) =>
-            account?.type === 'oauth' &&
-            emailLinkProviders.has(account.provider)
-              ? '/login?error=Callback'
-              : true,
+        : async ({account}) => {
+            if (account?.type === 'oauth' && !warnedAboutMissingOAuthRequest) {
+              warnedAboutMissingOAuthRequest = true
+              console.warn(
+                'OAuth sign-in used NextAuth options without a request',
+              )
+            }
+            return true
+          },
       async session({session, token}) {
         if (token?.id) {
           const user = await getUser(token.id as string)
