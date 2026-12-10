@@ -177,11 +177,11 @@ const Header: React.FC<HeaderProps> = ({
 const NewsletterCTA: React.FC<{article: Article}> = ({article}) => {
   const {slug} = article
 
-  const {subscriber, loadingSubscriber} = useConvertkit()
+  const {subscribed, loadingSubscriber} = useConvertkit()
 
   return (
     <section className="pt-16">
-      {subscriber ? null : (
+      {subscribed ? null : (
         <PrimaryNewsletterCta
           onSubmit={() => {
             track('subscribed from article', {

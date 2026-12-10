@@ -1,58 +1,30 @@
-import {SkillRecordingsHandlerParams} from '../../types'
-import {OutgoingResponse} from '../../index'
+import type {SkillRecordingsHandlerParams} from '../../types'
+import type {OutgoingResponse} from '../../index'
+import {getSessionSubscriber} from './session-subscriber'
 import {
-  fetchSubscriber,
-  getConvertkitSubscriberCookie,
-  getSubscriberByEmail,
+  hasSignedSubscriberCookie,
+  subscriberCookieName,
 } from '@skillrecordings/convertkit-sdk'
-import {prisma} from '@skillrecordings/database'
-import {getToken} from 'next-auth/jwt'
-import {NextApiRequest} from 'next'
-import {inngest} from '@skillrecordings/inngest'
 
 export async function convertkitLoadSubscriber({
   params,
 }: {
   params: SkillRecordingsHandlerParams
 }): Promise<OutgoingResponse> {
-  try {
-    let subscriber
-    const token = await getToken({req: params.req as unknown as NextApiRequest})
-
-    const convertkitId =
-      params.req.query[
-        process.env.NEXT_PUBLIC_CONVERTKIT_SUBSCRIBER_KEY || 'ck_subscriber_id'
-      ] ||
-      params.req.cookies?.[
-        process.env.NEXT_PUBLIC_CONVERTKIT_SUBSCRIBER_KEY || 'ck_subscriber_id'
-      ]
-
-    if (convertkitId) {
-      subscriber = await fetchSubscriber(convertkitId as string)
-    } else if (params.req.query.learner || token) {
-      const user = await prisma.user.findUnique({
-        where: {id: (params.req.query.learner as string) || token?.sub},
-      })
-      subscriber = user?.email && (await getSubscriberByEmail(user?.email))
-    } else if (params.req.cookies?.['ck_subscriber']) {
-      subscriber = JSON.parse(params.req.cookies['ck_subscriber'])
-    }
-
-    if (subscriber) {
-      return {
-        status: 200,
-        body: subscriber,
-        cookies: getConvertkitSubscriberCookie(subscriber),
-        headers: [{key: 'Cache-Control', value: 'max-age=10'}],
-      }
-    } else {
-      return {
-        status: 200,
-      }
-    }
-  } catch (error) {
-    return {
-      status: 200,
-    }
+  const signed = hasSignedSubscriberCookie(
+    params.req.cookies?.[subscriberCookieName],
+  )
+  const response: OutgoingResponse = {
+    status: 200,
+    body: {subscribed: signed},
+    headers: [{key: 'Cache-Control', value: 'private, no-store'}],
   }
+  // Only the verified session can select a private subscriber record.
+  try {
+    const subscriber = await getSessionSubscriber(params.token)
+    if (subscriber) response.body = {subscribed: true, subscriber}
+  } catch {
+    // Keep the harmless local state if Kit is unavailable.
+  }
+  return response
 }

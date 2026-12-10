@@ -3,7 +3,7 @@ import {OutgoingResponse} from '../../index'
 import {
   fetchSubscriber,
   subscribeToEndpoint,
-  getConvertkitSubscriberCookie,
+  createSubscriberCookie,
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
 
@@ -36,17 +36,19 @@ export async function subscribeToConvertkit({
       fields,
     })
 
-    const fullSubscriber = await fetchSubscriber(subscriber.id.toString())
-    const fullSubscriberWithoutEmptyFields = filterNullFields(fullSubscriber)
-
+    if (!Number.isSafeInteger(subscriber.id) || subscriber.id <= 0) {
+      return {status: 200}
+    }
     if (fields) {
+      const fullSubscriber = await fetchSubscriber(subscriber.id)
       await setConvertkitSubscriberFields(fullSubscriber, fields)
     }
 
+    const cookie = createSubscriberCookie()
     return {
       status: 200,
-      body: subscriber,
-      cookies: getConvertkitSubscriberCookie(fullSubscriberWithoutEmptyFields),
+      body: {id: subscriber.id, email_address: email, first_name},
+      cookies: cookie ? [cookie] : [],
     }
   } catch (error) {
     console.log('CK Error', error)
@@ -54,22 +56,4 @@ export async function subscribeToConvertkit({
       status: 200,
     }
   }
-}
-
-type Subscriber = Record<string, any>
-
-function filterNullFields(obj: Subscriber): Subscriber {
-  const filteredObj: Subscriber = {}
-
-  for (const key in obj) {
-    if (obj[key] !== null) {
-      if (typeof obj[key] === 'object' && !Array.isArray(obj[key])) {
-        filteredObj[key] = filterNullFields(obj[key] as Subscriber) // Recursively filter nested objects
-      } else {
-        filteredObj[key] = obj[key]
-      }
-    }
-  }
-
-  return filteredObj
 }

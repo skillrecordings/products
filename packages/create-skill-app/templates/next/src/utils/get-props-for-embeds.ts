@@ -1,10 +1,5 @@
 import React from 'react'
-import {
-  GetServerSideProps,
-  GetServerSidePropsContext,
-  NextApiRequest,
-  PreviewData,
-} from 'next'
+import {GetServerSideProps, GetServerSidePropsContext, PreviewData} from 'next'
 import {getSection} from '@/lib/sections'
 import {getExercise} from '@/lib/exercises'
 import {getCsrfToken, getProviders, signIn, useSession} from 'next-auth/react'
@@ -15,7 +10,10 @@ import {
   defineRulesForPurchases,
 } from '@skillrecordings/skill-lesson/utils/ability'
 import {getToken} from 'next-auth/jwt'
-import {getSubscriberFromCookie} from '@skillrecordings/skill-lesson/utils/ck-subscriber-from-cookie'
+import {
+  hasSignedSubscriberCookie,
+  subscriberCookieName,
+} from '@skillrecordings/convertkit-sdk'
 import {getProducts} from '@skillrecordings/skill-lesson/lib/products'
 import {getVideoResource} from '@skillrecordings/skill-lesson/lib/video-resources'
 import {getWorkshop} from '@/lib/workshops'
@@ -55,9 +53,7 @@ export const getPropsForEmbed = async (
     'US'
 
   const token = await getToken({req: context.req})
-  const convertkitSubscriber = await getSubscriberFromCookie(
-    context.req as NextApiRequest,
-  )
+  const convertkitSubscriber = null
 
   let purchasedModules = []
 
@@ -70,9 +66,9 @@ export const getPropsForEmbed = async (
 
   const abilityRules = defineRulesForPurchases({
     ...(token && {user: UserSchema.parse(token)}),
-    ...(convertkitSubscriber && {
-      subscriber: convertkitSubscriber,
-    }),
+    subscribed: hasSignedSubscriberCookie(
+      context.req.cookies[subscriberCookieName],
+    ),
     country,
     module,
     lesson: isSolution ? solution : lesson,

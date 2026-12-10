@@ -26,7 +26,7 @@ export const PrimaryNewsletterCta: React.FC<
   React.useEffect(() => {
     setMounted(true)
   }, [])
-  const {subscriber, loadingSubscriber} = useConvertkit()
+  const {subscribed, loadingSubscriber} = useConvertkit()
   return (
     <section
       id="subscribe"
@@ -63,7 +63,7 @@ export const PrimaryNewsletterCta: React.FC<
           your inbox.
         </Balancer>
       </h3>
-      {!subscriber ? (
+      {!subscribed ? (
         <div id="primary-newsletter-cta">
           <SubscribeToConvertkitForm
             onSuccess={(subscriber: any) => {

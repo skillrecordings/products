@@ -2,7 +2,6 @@ import * as React from 'react'
 import {isEmpty} from 'lodash'
 import axios from '@skillrecordings/axios'
 import {CK_SUBSCRIBER_KEY} from '@skillrecordings/config'
-import Cookies from 'js-cookie'
 
 type ConvertkitContextType = {
   subscriber?: {
@@ -59,27 +58,10 @@ export const ConvertkitProvider: React.FC<
         )
       }
 
-      try {
-        const subscriber = Cookies.get('ck_subscriber')
-
-        if (subscriber) {
-          setSubscriber(JSON.parse(subscriber))
-          setLoadingSubscriber(false)
-        }
-      } catch (e) {
-        console.debug(`couldn't load ck subscriber cookie`)
-      }
-
-      //get the subscriber (which sets the cookie)
       axios
-        .get(getSubscriberApiUrl, {
-          params: {
-            [CK_SUBSCRIBER_KEY]: ckSubscriberId,
-          },
-        })
-        .then(({data}) => {
-          setSubscriber(data)
-        })
+        .get(getSubscriberApiUrl)
+        .then(({data}) => setSubscriber(data?.subscriber))
+        .catch(() => setSubscriber(undefined))
         .finally(() => setLoadingSubscriber(false))
     }
   }, [])

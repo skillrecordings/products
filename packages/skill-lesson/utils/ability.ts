@@ -38,6 +38,7 @@ export const createAppAbility = createMongoAbility as CreateAbility<AppAbility>
 type ViewerAbilityInput = {
   user?: User
   subscriber?: any
+  subscribed?: boolean
   lesson?: Lesson | Solution
   module?: SanityDocument
   section?: SanityDocument
@@ -49,9 +50,14 @@ type ViewerAbilityInput = {
   }[]
 }
 
-const canViewTutorial = ({user, subscriber, module}: ViewerAbilityInput) => {
+const canViewTutorial = ({
+  user,
+  subscriber,
+  subscribed,
+  module,
+}: ViewerAbilityInput) => {
   const contentIsTutorial = module?.moduleType === 'tutorial'
-  const viewer = user || subscriber
+  const viewer = user || subscriber || subscribed
   const emailIsNotRequiredToWatch =
     process.env.NEXT_PUBLIC_TUTORIALS_EMAIL_NOT_REQUIRED === 'true'
 
