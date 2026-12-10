@@ -232,14 +232,25 @@ test('source owner can cancel and replace the invitation inside one transaction'
   expect(f.models.purchaseUserTransfer.create).toHaveBeenCalledTimes(1)
 })
 
+function expectRefusal(procedure: string, code: string, reason: string) {
+  const refusals = jest
+    .mocked(console.warn)
+    .mock.calls.filter(([event]) => event === 'purchase_transfer_refused')
+  expect(refusals).toStrictEqual([
+    ['purchase_transfer_refused', {procedure, code, reason}],
+  ])
+  jest.mocked(console.warn).mockClear()
+}
+
 test.each([
-  [guest, 'FORBIDDEN'],
-  [undefined, 'UNAUTHORIZED'],
-])('rejects initiate and cancel for %s', async (subject, code) => {
+  [guest, 'FORBIDDEN', 'not_owner'],
+  [undefined, 'UNAUTHORIZED', 'unauthenticated'],
+])('rejects initiate and cancel for %s', async (subject, code, reason) => {
   const initiate = fixture('AVAILABLE')
   await expect(
     initiate.caller(subject).initiate({...input, email: recipient.email}),
   ).rejects.toMatchObject({code})
+  expectRefusal('initiate', code, reason)
   expect(initiate.findOrCreateUser).not.toHaveBeenCalled()
   expect(initiate.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(sendServerEmail).not.toHaveBeenCalled()
@@ -247,9 +258,25 @@ test.each([
   await expect(cancel.caller(subject).cancel(input)).rejects.toMatchObject({
     code,
   })
+  expectRefusal('cancel', code, reason)
   expect(cancel.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(cancel.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
 })
+
+test.each(['expired', 'not_available', 'conflict'] as const)(
+  'initiate logs %s without recipient data',
+  async (reason) => {
+    const f = fixture(reason === 'not_available' ? 'CANCELED' : 'AVAILABLE')
+    if (reason === 'expired') f.row.expiresAt = new Date(0)
+    if (reason === 'conflict')
+      f.models.purchaseUserTransfer.updateMany.mockResolvedValueOnce({count: 0})
+    await expect(
+      f.caller(owner).initiate({...input, email: recipient.email}),
+    ).rejects.toMatchObject({code: 'CONFLICT'})
+    expectRefusal('initiate', 'CONFLICT', reason)
+    expect(sendServerEmail).not.toHaveBeenCalled()
+  },
+)
 
 test('verified intended recipient accepts once; repeating cannot transfer it again', async () => {
   const f = fixture()
@@ -271,10 +298,12 @@ test('wrong recipient cannot accept even with a verified account', async () => {
     code: 'FORBIDDEN',
     message: transferRefusal.wrongAccount,
   })
+  expectRefusal('accept', 'FORBIDDEN', 'not_recipient')
   await expect(f.caller(guest).cancel(input)).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: transferRefusal.wrongAccount,
   })
+  expectRefusal('cancel', 'FORBIDDEN', 'not_owner')
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(f.models.purchase.update).not.toHaveBeenCalled()
 })
@@ -288,14 +317,17 @@ test.each(['expired', 'canceled'] as const)(
       scenario === 'expired'
         ? transferRefusal.expired
         : transferRefusal.unavailable
+    const reason = scenario === 'expired' ? 'expired' : 'not_available'
     await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
       code: 'CONFLICT',
       message,
     })
+    expectRefusal('accept', 'CONFLICT', reason)
     await expect(f.caller(owner).cancel(input)).rejects.toMatchObject({
       code: 'CONFLICT',
       message,
     })
+    expectRefusal('cancel', 'CONFLICT', reason)
     expect(f.models.purchase.update).not.toHaveBeenCalled()
     expect(f.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
     expect(f.purchaseOwner()).toBe(owner)
@@ -307,6 +339,7 @@ test('anonymous acceptance is refused without reading or writing a transfer', as
   await expect(f.caller().accept(input)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   })
+  expectRefusal('accept', 'UNAUTHORIZED', 'unauthenticated')
   expect(f.models.purchaseUserTransfer.findUnique).not.toHaveBeenCalled()
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
 })
@@ -344,12 +377,7 @@ test('assigned recipient without a verified email cannot accept', async () => {
     code: 'FORBIDDEN',
     message: transferRefusal.unverified,
   })
-  expect(console.warn).toHaveBeenCalledTimes(1)
-  expect(console.warn).toHaveBeenCalledWith('purchase_transfer_refused', {
-    procedure: 'accept',
-    code: 'FORBIDDEN',
-    reason: 'unverified',
-  })
+  expectRefusal('accept', 'FORBIDDEN', 'unverified')
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(f.models.purchase.update).not.toHaveBeenCalled()
 })
@@ -384,6 +412,11 @@ test.each(['cancel', 'accept'] as const)(
     expect(race.find(({status}) => status === 'rejected')).toMatchObject({
       reason: {code: 'CONFLICT'},
     })
+    expectRefusal(
+      winner === 'cancel' ? 'accept' : 'cancel',
+      'CONFLICT',
+      'conflict',
+    )
     if (f.row.transferState === 'COMPLETED') {
       expect(f.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
       expect(f.purchaseOwner()).toBe(recipient.id)
@@ -415,6 +448,7 @@ test('transfer list requires a purchase ID and scopes to the verified subject on
   await expect(
     f.caller().forPurchaseId({id: f.row.purchaseId}),
   ).rejects.toMatchObject({code: 'UNAUTHORIZED'})
+  expectRefusal('forPurchaseId', 'UNAUTHORIZED', 'unauthenticated')
   expect(f.models.purchaseUserTransfer.findMany).toHaveBeenCalledTimes(1)
   await expect(
     f.caller(owner).forPurchaseId({id: f.row.purchaseId}),

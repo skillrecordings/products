@@ -1,6 +1,11 @@
-/** @jest-environment node */
+/** @jest-environment jsdom */
 import * as React from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
+import {renderToStaticMarkup} from 'react-dom/server.node'
+import {createRoot} from 'react-dom/client'
+import {act} from 'react-dom/test-utils'
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
+import {httpBatchLink} from '@trpc/client'
+import {createTRPCReact} from '@trpc/react-query'
 import {transferRefusal} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
 import AcceptPage from '../pages/transfer/[purchaseUserTransferId]'
 import {trpc} from '../trpc/trpc.client'
@@ -32,6 +37,77 @@ jest.mock('../trpc/trpc.client', () => ({
 jest.mock('@skillrecordings/ui', () => ({
   Button: ({children}) => <button>{children}</button>,
 }))
+
+const realTrpc = createTRPCReact()
+
+test('a failed accept mutation reaches onError and shows email-link guidance', async () => {
+  const onError = jest.fn()
+  const fetch = jest.fn().mockResolvedValue({
+    json: async () => [
+      {
+        error: {
+          message: 'UNAUTHORIZED',
+          code: -32001,
+          data: {code: 'UNAUTHORIZED', httpStatus: 401},
+        },
+      },
+    ],
+  })
+  const client = realTrpc.createClient({
+    links: [httpBatchLink({url: '/api/trpc', fetch})],
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: {mutations: {onError}},
+    logger: {log: console.log, warn: console.warn, error: jest.fn()},
+  })
+  trpc.purchaseUserTransfer.accept.useMutation.mockImplementation((options) =>
+    realTrpc.purchaseUserTransfer.accept.useMutation(options),
+  )
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const previousActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(async () => {
+      root.render(
+        <realTrpc.Provider client={client} queryClient={queryClient}>
+          <QueryClientProvider client={queryClient}>
+            <AcceptPage purchaseUserTransfer={transfer} signedInAsTargetUser />
+          </QueryClientProvider>
+        </realTrpc.Provider>,
+      )
+    })
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => {
+      // Wait for the actual tRPC mutation to settle; act flushes its UI update.
+      const settled = new Promise((resolve) => {
+        const unsubscribe = queryClient
+          .getMutationCache()
+          .subscribe((event) => {
+            if (event.type === 'updated' && event.action.type === 'error') {
+              unsubscribe()
+              resolve()
+            }
+          })
+      })
+      container.querySelector('button').click()
+      await settled
+      // React Query defers observer notifications to the next timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][0]).toContain('purchaseUserTransfer.accept')
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError.mock.calls[0][0].data.code).toBe('UNAUTHORIZED')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Open your transfer invitation email and click Accept License to verify your email and accept the transfer.',
+    )
+  } finally {
+    await act(async () => root.unmount())
+    queryClient.clear()
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment
+  }
+})
 
 const transfer = {
   id: 'fixture-transfer',

@@ -13,10 +13,14 @@ export const transferWrongAccountMessage =
 
 type TransferError = {message: string; data?: {code?: string} | null}
 
+const transferEmailLinkMessage =
+  'Open your transfer invitation email and click Accept License to verify your email and accept the transfer.'
+
 export function transferAcceptanceMessage(error: TransferError) {
+  if (error.data?.code === 'UNAUTHORIZED') return transferEmailLinkMessage
   switch (error.message) {
     case transferRefusal.unverified:
-      return 'Open your transfer invitation email and click Accept License to verify your email and accept the transfer.'
+      return transferEmailLinkMessage
     case transferRefusal.wrongAccount:
       return transferWrongAccountMessage
     case transferRefusal.expired:
