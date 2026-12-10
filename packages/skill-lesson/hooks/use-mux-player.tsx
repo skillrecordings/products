@@ -47,7 +47,10 @@ type VideoContextType = {
   inviteTeamPagePath?: string
   video?: {muxPlaybackId?: string}
   canShowVideo: boolean
-  refetchAbility: () => void
+  refetchAbility: () => Promise<{
+    data?: Parameters<typeof createAppAbility>[0]
+    isSuccess: boolean
+  }>
   loadingUserStatus: boolean
   ability: AppAbility
   muxPlayerRef: React.RefObject<MuxPlayerRefAttributes>

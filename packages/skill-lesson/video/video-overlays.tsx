@@ -2,6 +2,7 @@ import * as React from 'react'
 import {type SanityDocument} from '@sanity/client'
 import {motion} from 'framer-motion'
 import {SubscribeToConvertkitForm} from '../convertkit'
+import {TutorialAccessForm} from './tutorial-access-form'
 import {Facebook, LinkedIn, Twitter} from '@skillrecordings/react'
 import {useRouter} from 'next/router'
 import ReactMarkdown from 'react-markdown'
@@ -534,7 +535,7 @@ const BlockedOverlay: React.FC<{
               <h3 data-subtitle="">
                 Access all lessons in this {module.moduleType}.
               </h3>
-              <Subscribe />
+              <TutorialAccessForm />
               <p data-nospam="">No spam, unsubscribe at any time.</p>
             </div>
           </div>
