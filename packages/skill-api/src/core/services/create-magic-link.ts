@@ -1,39 +1,8 @@
 import {z} from 'zod'
-import {IncomingRequest, OutgoingResponse} from '../index'
+import type {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {createVerificationUrl} from '../../server'
-
-class AuthorizationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ValidationError'
-  }
-}
-
-const requireSkillSecret = (req: IncomingRequest): void => {
-  try {
-    const verifySkillSecretHeader = z
-      .object({skillSecretInHeader: z.string(), skillSecret: z.string()})
-      .transform(({skillSecretInHeader, skillSecret}, ctx) => {
-        if (skillSecret !== skillSecretInHeader)
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: 'Unauthorized request to skill-api',
-          })
-      })
-
-    verifySkillSecretHeader.parse({
-      skillSecretInHeader: req.headers['x-skill-secret'],
-      skillSecret: process.env.SKILL_SECRET,
-    })
-  } catch (error: any) {
-    if (error instanceof z.ZodError) {
-      throw new AuthorizationError(error.message)
-    }
-
-    throw error
-  }
-}
+import {hasSkillSecret} from './skill-secret'
 
 export async function createMagicLink({
   params,
@@ -42,7 +11,9 @@ export async function createMagicLink({
 }): Promise<OutgoingResponse> {
   try {
     const {req} = params
-    requireSkillSecret(req)
+    if (!hasSkillSecret(req.headers['x-skill-secret'])) {
+      return {status: 401, body: {error: 'Unauthorized'}}
+    }
 
     const {email, expiresIn} = z
       .object({email: z.string(), expiresIn: z.coerce.number().optional()})
@@ -77,18 +48,9 @@ export async function createMagicLink({
       },
     }
   } catch (error: any) {
-    if (error instanceof AuthorizationError) {
-      return {
-        status: 401,
-        body: {
-          error: 'Unauthorized',
-        },
-      }
-    } else {
-      return {
-        status: 500,
-        body: {error: true, message: error.message},
-      }
+    return {
+      status: 500,
+      body: {error: true, message: error.message},
     }
   }
 }
