@@ -119,6 +119,31 @@ export function getSdk(
         availableUpgrades,
       }
     },
+    async getOwnedCheckoutPurchase(
+      userId: string,
+      reference: {purchaseId: string} | {sessionId: string},
+    ) {
+      return await ctx.prisma.purchase.findFirst({
+        where: {
+          userId,
+          ...('purchaseId' in reference
+            ? {id: reference.purchaseId}
+            : {merchantSession: {identifier: reference.sessionId}}),
+        },
+        select: {
+          id: true,
+          userId: true,
+          productId: true,
+          totalAmount: true,
+          createdAt: true,
+          merchantChargeId: true,
+          bulkCouponId: true,
+          product: {select: {name: true}},
+          merchantSession: {select: {identifier: true}},
+          merchantCharge: {select: {identifier: true}},
+        },
+      })
+    },
     async getPurchaseForStripeCharge(stripeChargeId: string) {
       return await ctx.prisma.purchase.findFirst({
         where: {

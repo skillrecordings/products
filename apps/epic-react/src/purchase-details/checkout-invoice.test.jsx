@@ -46,7 +46,10 @@ jest.mock(
 jest.mock(
   '../pages/api/skill/[...skillRecordings]',
   () => {
-    const stripe = {getPaidCheckoutReturn: jest.fn()}
+    const stripe = {
+      getPaidCheckoutReturn: jest.fn(),
+      getPurchaseInfo: jest.fn(),
+    }
     return {paymentOptions: {providers: {stripe}, getProvider: () => stripe}}
   },
   {virtual: true},
@@ -66,25 +69,38 @@ async function load(
 
 beforeEach(() => {
   jest.clearAllMocks()
+  const purchase = {
+    id: 'fixture-purchase',
+    userId: 'fixture-owner',
+    merchantSession: {identifier: 'fixture-checkout'},
+    merchantCharge: {identifier: 'fixture-charge'},
+    product: {name: 'Fixture invoice product'},
+    productId: 'fixture-product',
+    bulkCouponId: null,
+    merchantChargeId: 'fixture-invoice',
+    totalAmount: {toNumber: () => 132.47},
+    createdAt: new Date(2025, 4, 23, 12),
+    privateFixtureField: 'keep-server-side',
+  }
   getSdk.mockReturnValue({
-    getPurchaseForStripeCharge: jest.fn().mockResolvedValue({
-      id: 'fixture-purchase',
-      userId: 'fixture-owner',
-      merchantSession: {identifier: 'fixture-checkout'},
-      productId: 'fixture-product',
-      merchantChargeId: 'fixture-invoice',
-      totalAmount: {toNumber: () => 132.47},
-      createdAt: new Date(2025, 4, 23, 12),
-      privateFixtureField: 'keep-server-side',
-    }),
+    getPurchaseForStripeCharge: jest.fn().mockResolvedValue(purchase),
+    getOwnedCheckoutPurchase: jest.fn(async (subject, reference) =>
+      subject === purchase.userId &&
+      (reference.purchaseId === purchase.id ||
+        reference.sessionId === purchase.merchantSession.identifier)
+        ? purchase
+        : null,
+    ),
   })
-  paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue({
+  const info = {
     email: 'checkout@example.test',
     chargeIdentifier: 'fixture-charge',
     quantity: 1,
     product: {name: 'Fixture invoice product'},
     purchaseType: 'NEW_INDIVIDUAL_PURCHASE',
-  })
+  }
+  paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue(info)
+  paymentOptions.providers.stripe.getPurchaseInfo.mockResolvedValue(info)
   getProduct.mockResolvedValue({
     name: 'Fixture checkout product',
     slug: 'fixture',
@@ -106,7 +122,7 @@ test('checkout renders the actual owner invoice card from the scoped server prop
   expect(html).toContain('href="/invoices/fixture-invoice"')
   expect(html).toContain('Fixture invoice product')
   expect(html).toContain('May 23, 2025')
-  expect(html.replace(/<[^>]*>/g, '')).toMatch(/132\.?47/)
+  expect(html).toContain('<sup>US</sup>$132<sup>47</sup></span>')
   expect(html).not.toContain('keep-server-side')
 })
 
@@ -143,7 +159,58 @@ test('a paid session linked to a different purchase returns the same 404 as a mi
 })
 
 test('a declined checkout verification returns no purchase data', async () => {
+  getToken.mockResolvedValue(null)
   paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue(null)
   await expect(load()).resolves.toStrictEqual({notFound: true})
-  expect(getSdk).not.toHaveBeenCalled()
+  expect(getSdk().getPurchaseForStripeCharge).not.toHaveBeenCalled()
+})
+
+test.each([
+  [{session_id: 'fixture-checkout'}, {sessionId: 'fixture-checkout'}],
+  [
+    {session_id: 'bogus-checkout', purchaseId: 'fixture-purchase'},
+    {purchaseId: 'fixture-purchase'},
+  ],
+  [{purchaseId: 'fixture-purchase'}, {purchaseId: 'fixture-purchase'}],
+])(
+  'an owner can open the receipt without guest Stripe verification (%j)',
+  async (query, reference) => {
+    getToken.mockResolvedValue({sub: 'fixture-owner'})
+    const stripe = paymentOptions.providers.stripe
+    // A previously paid return can expire; even the legacy Stripe detail lookup can fail.
+    stripe.getPaidCheckoutReturn.mockResolvedValue(null)
+    stripe.getPurchaseInfo.mockRejectedValue(
+      new Error('Stripe temporarily unavailable'),
+    )
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const {props} = await load(query)
+      expect(getSdk().getOwnedCheckoutPurchase).toHaveBeenCalledWith(
+        'fixture-owner',
+        reference,
+      )
+      expect(stripe.getPaidCheckoutReturn).not.toHaveBeenCalled()
+      expect(stripe.getPurchaseInfo).toHaveBeenCalledWith('fixture-checkout')
+      expect(props.ownerReceipt.purchase).toMatchObject({
+        id: 'fixture-purchase',
+        merchantChargeId: 'fixture-invoice',
+      })
+      const html = renderToStaticMarkup(<ThanksPage {...props} />)
+      expect(html).toContain('Thank you for your purchase')
+      expect(html).toContain('href="/invoices/fixture-invoice"')
+    } finally {
+      warn.mockRestore()
+    }
+  },
+)
+
+test('a signed-in visitor cannot use an unowned purchase ID to select a receipt', async () => {
+  getToken.mockResolvedValue({sub: 'other-user'})
+  await expect(load({purchaseId: 'fixture-purchase'})).resolves.toStrictEqual({
+    redirect: {destination: '/invoices', permanent: false},
+  })
+  expect(getSdk().getOwnedCheckoutPurchase).toHaveBeenCalledWith('other-user', {
+    purchaseId: 'fixture-purchase',
+  })
+  expect(paymentOptions.providers.stripe.getPurchaseInfo).not.toHaveBeenCalled()
 })

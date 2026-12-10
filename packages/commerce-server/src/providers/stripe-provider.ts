@@ -70,24 +70,33 @@ export const StripeProvider: StripeProviderFunction = (config) => {
     getPurchaseInfo: async (id) =>
       getStripePurchaseInfo(await getCheckoutSession(id)),
     getPaidCheckoutReturn: async (id) => {
-      const session = await getCheckoutSession(id).catch((error: unknown) => {
+      try {
+        const session = await getCheckoutSession(id)
         if (
-          error instanceof Stripe.errors.StripeInvalidRequestError &&
-          error.code === 'resource_missing'
+          session.id !== id ||
+          session.status !== 'complete' ||
+          session.payment_status !== 'paid' ||
+          !(session.expires_at > Date.now() / 1000)
         ) {
           return null
         }
-        throw error
-      })
-      if (
-        session?.id !== id ||
-        session.status !== 'complete' ||
-        session.payment_status !== 'paid' ||
-        !(session.expires_at > Date.now() / 1000)
-      ) {
+        return await getStripePurchaseInfo(session)
+      } catch (error) {
+        const cause =
+          error instanceof Stripe.errors.StripeAuthenticationError
+            ? 'authentication'
+            : error instanceof Stripe.errors.StripeRateLimitError
+            ? 'rate_limit'
+            : error instanceof Stripe.errors.StripeConnectionError
+            ? 'connection'
+            : error instanceof Stripe.errors.StripeInvalidRequestError
+            ? error.code === 'resource_missing'
+              ? 'resource_missing'
+              : 'invalid_request'
+            : 'lookup_failed'
+        console.warn('checkout_return_stripe_failed', {cause})
         return null
       }
-      return getStripePurchaseInfo(session)
     },
   }
 }

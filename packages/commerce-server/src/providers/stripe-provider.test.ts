@@ -60,12 +60,46 @@ test.each([
   expect(determinePurchaseType).not.toHaveBeenCalled()
 })
 
-test('unknown Stripe checkout session returns no data', async () => {
-  const error = new Stripe.errors.StripeInvalidRequestError({
-    type: 'invalid_request_error',
-    code: 'resource_missing',
-  })
-  getCheckoutSession.mockRejectedValue(error)
-  await expect(provider().getPaidCheckoutReturn(id)).resolves.toBeNull()
-  expect(determinePurchaseType).not.toHaveBeenCalled()
-})
+test.each([
+  [
+    'resource_missing',
+    new Stripe.errors.StripeInvalidRequestError({
+      type: 'invalid_request_error',
+      code: 'resource_missing',
+    }),
+  ],
+  [
+    'invalid_request',
+    new Stripe.errors.StripeInvalidRequestError({
+      type: 'invalid_request_error',
+      message: 'private Stripe context',
+    }),
+  ],
+  [
+    'authentication',
+    new Stripe.errors.StripeAuthenticationError({
+      type: 'invalid_request_error',
+    }),
+  ],
+  [
+    'rate_limit',
+    new Stripe.errors.StripeRateLimitError({type: 'rate_limit_error'}),
+  ],
+  ['connection', new Stripe.errors.StripeConnectionError({type: 'api_error'})],
+  ['lookup_failed', new Error('private Stripe context')],
+])(
+  'lookup failure %s returns no data and logs only its cause',
+  async (cause, error) => {
+    getCheckoutSession.mockRejectedValue(error)
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(provider().getPaidCheckoutReturn(id)).resolves.toBeNull()
+      expect(determinePurchaseType).not.toHaveBeenCalled()
+      expect(warn.mock.calls).toEqual([
+        ['checkout_return_stripe_failed', {cause}],
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  },
+)
