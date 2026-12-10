@@ -131,15 +131,27 @@ describe('charge.dispute.created', () => {
     },
   )
 
-  it('refuses a dispute without a charge before updating any purchase', async () => {
+  it('acknowledges a dispute without a charge and updates no purchase', async () => {
     const event = {
       id: 'evt_fixture',
       type: 'charge.dispute.created',
       data: {object: {id: 'dp_fixture', object: 'dispute'}},
     }
-
-    await expect(processStripeWebhook(event, options)).rejects.toThrow()
-    expect(mockUpdatePurchaseStatusForCharge).not.toHaveBeenCalled()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(processStripeWebhook(event, options)).resolves.toMatchObject(
+        {
+          status: 200,
+        },
+      )
+      expect(warn).toHaveBeenCalledWith('stripe_dispute_missing_charge', {
+        eventId: 'evt_fixture',
+        disputeId: 'dp_fixture',
+      })
+      expect(mockUpdatePurchaseStatusForCharge).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

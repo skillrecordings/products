@@ -19,8 +19,8 @@ jest.mock(
 )
 jest.mock('@skillrecordings/database', () => ({
   prisma: {
-    purchase: {findFirst: jest.fn()},
-    user: {findUnique: jest.fn()},
+    purchase: {findMany: jest.fn()},
+    user: {findMany: jest.fn()},
     account: {findFirst: jest.fn()},
   },
 }))
@@ -53,56 +53,67 @@ afterAll(() => {
   else process.env.DISCORD_ROLE_EPIC_WEB = originalRole
 })
 
+function buyer(id: string, status: string, independent = false) {
+  return {
+    id,
+    name: null,
+    email: `${id}@example.test`,
+    emailVerified: null,
+    image: null,
+    roles: 'User',
+    fields: null,
+    purchases: [
+      {productId: childProductId, status},
+      ...(independent ? [{productId: childProductId, status: 'Valid'}] : []),
+    ],
+  }
+}
+
+function mockDiscordAccounts() {
+  jest.mocked(prisma.account.findFirst).mockImplementation(async (args) => {
+    return {providerAccountId: `discord-${args?.where?.userId}`} as Awaited<
+      ReturnType<typeof prisma.account.findFirst>
+    >
+  })
+  jest.mocked(getDiscordUser).mockResolvedValue({
+    user: {},
+    roles: ['unrelated-role', paidRole],
+  } as Awaited<ReturnType<typeof getDiscordUser>>)
+}
+
+function statusEvent(status: string) {
+  return {
+    name: PURCHASE_STATUS_UPDATED_EVENT,
+    data: {stripeChargeId: 'ch_fixture', status},
+  }
+}
+
 test.each([
   ['Refunded', false],
   ['Disputed', false],
   ['Refunded', true],
+  ['Disputed', true],
 ])(
   'reconciles a %s Mega Bundle charge (separate valid purchase: %s)',
   async (status, independent) => {
     jest
-      .mocked(prisma.purchase.findFirst)
-      .mockResolvedValue({userId: 'buyer'} as Awaited<
-        ReturnType<typeof prisma.purchase.findFirst>
+      .mocked(prisma.purchase.findMany)
+      .mockResolvedValue([{userId: 'buyer'}] as Awaited<
+        ReturnType<typeof prisma.purchase.findMany>
       >)
-    const buyer = {
-      id: 'buyer',
-      name: null,
-      email: 'buyer@example.test',
-      emailVerified: null,
-      image: null,
-      roles: 'User',
-      fields: null,
-      purchases: [
-        {productId: childProductId, status},
-        ...(independent ? [{productId: childProductId, status: 'Valid'}] : []),
-      ],
-    }
-    jest.mocked(prisma.user.findUnique).mockResolvedValue(buyer)
     jest
-      .mocked(prisma.account.findFirst)
-      .mockResolvedValue({providerAccountId: 'discord-buyer'} as Awaited<
-        ReturnType<typeof prisma.account.findFirst>
-      >)
-    jest.mocked(getDiscordUser).mockResolvedValue({
-      user: {},
-      roles: ['unrelated-role', paidRole],
-    } as Awaited<ReturnType<typeof getDiscordUser>>)
+      .mocked(prisma.user.findMany)
+      .mockResolvedValue([buyer('buyer', status, independent)])
+    mockDiscordAccounts()
 
-    await run({
-      event: {
-        name: PURCHASE_STATUS_UPDATED_EVENT,
-        data: {stripeChargeId: 'ch_fixture', status},
-      },
-      step: {run: runStep},
-    })
+    await run({event: statusEvent(status), step: {run: runStep}})
 
-    expect(prisma.purchase.findFirst).toHaveBeenCalledWith({
+    expect(prisma.purchase.findMany).toHaveBeenCalledWith({
       where: {merchantCharge: {identifier: 'ch_fixture'}},
       select: {userId: true},
     })
-    expect(prisma.user.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({where: {id: 'buyer'}}),
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({where: {id: {in: ['buyer']}}}),
     )
     expect(fetchAsDiscordBot).toHaveBeenCalledWith(
       expect.stringContaining('/members/discord-buyer'),
@@ -115,3 +126,45 @@ test.each([
     )
   },
 )
+
+test('reconciles each distinct owner on a shared charge exactly once', async () => {
+  const buyers = ['first-buyer', 'second-buyer']
+  jest
+    .mocked(prisma.purchase.findMany)
+    .mockResolvedValue([
+      {userId: buyers[0]},
+      {userId: buyers[1]},
+      {userId: buyers[0]},
+      {userId: null},
+    ] as Awaited<ReturnType<typeof prisma.purchase.findMany>>)
+  jest
+    .mocked(prisma.user.findMany)
+    .mockResolvedValue(buyers.map((id) => buyer(id, 'Disputed')))
+  mockDiscordAccounts()
+  const names = new Set<string>()
+
+  await run({
+    event: statusEvent('Disputed'),
+    step: {
+      run: async (name, work) => {
+        expect(names.has(name)).toBe(false)
+        names.add(name)
+        return work()
+      },
+    },
+  })
+
+  expect(prisma.user.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({where: {id: {in: buyers}}}),
+  )
+  expect(fetchAsDiscordBot).toHaveBeenCalledTimes(2)
+  for (const id of buyers) {
+    expect(fetchAsDiscordBot).toHaveBeenCalledWith(
+      expect.stringContaining(`/members/discord-${id}`),
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({roles: ['unrelated-role']}),
+      }),
+    )
+  }
+})

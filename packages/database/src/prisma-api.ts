@@ -149,13 +149,11 @@ export function getSdk(
       chargeId: string,
       status: 'Valid' | 'Refunded' | 'Disputed' | 'Banned' | 'Restricted',
     ): Promise<Purchase | undefined> {
-      const purchase = await ctx.prisma.purchase.findFirst({
-        where: {
-          merchantCharge: {
-            identifier: chargeId,
-          },
-        },
+      const purchases = await ctx.prisma.purchase.findMany({
+        where: {merchantCharge: {identifier: chargeId}},
+        orderBy: {id: 'asc'},
       })
+      const [purchase, ...otherPurchases] = purchases
 
       if (purchase) {
         const charge = (await stripeContext.stripe.charges.retrieve(chargeId, {
@@ -164,11 +162,14 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
-        const revokeBundleChildren =
-          purchase.productId === MEGA_BUNDLE_2024_PRODUCT_ID &&
-          (status === 'Refunded' || status === 'Disputed')
-        // Publish the status change only after the parent and qualifying
-        // children are revoked, so Discord reconciliation sees both changes.
+        const bundlePurchases =
+          status === 'Refunded' || status === 'Disputed'
+            ? purchases.filter(
+                (item) => item.productId === MEGA_BUNDLE_2024_PRODUCT_ID,
+              )
+            : []
+        // Publish only after every purchase sharing the charge and its
+        // qualifying bundle children have the new status.
         const [, updatedPurchase] = await ctx.prisma.$transaction([
           ctx.prisma.merchantCharge.update({
             where: {identifier: chargeId},
@@ -183,11 +184,21 @@ export function getSdk(
             where: {id: purchase.id},
             data: {status},
           }),
-          ...(revokeBundleChildren
+          ...(otherPurchases.length
+            ? [
+                ctx.prisma.purchase.updateMany({
+                  where: {id: {in: otherPurchases.map(({id}) => id)}},
+                  data: {status},
+                }),
+              ]
+            : []),
+          ...(bundlePurchases.length
             ? [
                 ctx.prisma.purchase.updateMany({
                   where: {
-                    id: {startsWith: `${purchase.id}~`},
+                    OR: bundlePurchases.map(({id}) => ({
+                      id: {startsWith: `${id}~`},
+                    })),
                     status: {in: ['Valid', 'Restricted']},
                   },
                   data: {status},

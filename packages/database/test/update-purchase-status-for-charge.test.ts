@@ -7,21 +7,33 @@ import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {getSdk, MEGA_BUNDLE_2024_PRODUCT_ID} from '../src/prisma-api'
 
 for (const status of ['Refunded', 'Disputed'] as const) {
-  for (const isBundle of [true, false]) {
-    test(`persist ${status} for ${
-      isBundle ? 'bundle and children' : 'single purchase'
-    } before emitting`, async (t) => {
+  for (const scenario of ['single', 'bundle', 'shared charge'] as const) {
+    test(`persist ${status} for ${scenario} before emitting`, async (t) => {
       const purchase = {
-        id: 'fixture-purchase',
-        productId: isBundle ? MEGA_BUNDLE_2024_PRODUCT_ID : 'single-product',
+        id: 'first-purchase',
+        userId: 'first-user',
+        productId:
+          scenario === 'bundle'
+            ? MEGA_BUNDLE_2024_PRODUCT_ID
+            : 'single-product',
       }
+      const secondPurchase = {
+        id: 'second-purchase',
+        userId: 'second-user',
+        productId: MEGA_BUNDLE_2024_PRODUCT_ID,
+      }
+      const purchases =
+        scenario === 'shared charge' ? [purchase, secondPurchase] : [purchase]
       const chargeId = 'ch_fixture'
       let committed = false
-      const findFirst = t.mock.fn(async () => purchase)
+      const findMany = t.mock.fn(async () => purchases)
       const updatePurchase = t.mock.fn(async () => ({...purchase, status}))
-      const updateChildren = t.mock.fn(async () => ({count: 2}))
+      const updateMany = t.mock.fn(async () => ({count: 2}))
       const transaction = t.mock.fn(async (writes: Promise<unknown>[]) => {
-        assert.equal(writes.length, isBundle ? 3 : 2)
+        assert.equal(
+          writes.length,
+          {single: 2, bundle: 3, 'shared charge': 4}[scenario],
+        )
         const results = await Promise.all(writes)
         committed = true
         return results
@@ -29,9 +41,9 @@ for (const status of ['Refunded', 'Disputed'] as const) {
       // All database calls are fixture functions, including the transaction.
       const prisma = {
         purchase: {
-          findFirst,
+          findMany,
           update: updatePurchase,
-          updateMany: updateChildren,
+          updateMany,
         },
         merchantCharge: {update: t.mock.fn(async () => ({}))},
         $transaction: transaction,
@@ -66,19 +78,25 @@ for (const status of ['Refunded', 'Disputed'] as const) {
         assert.deepEqual(updatePurchase.mock.calls[0].arguments, [
           {where: {id: purchase.id}, data: {status}},
         ])
-        if (isBundle) {
-          assert.deepEqual(updateChildren.mock.calls[0].arguments, [
-            {
-              where: {
-                id: {startsWith: `${purchase.id}~`},
-                status: {in: ['Valid', 'Restricted']},
-              },
-              data: {status},
-            },
-          ])
-        } else {
-          assert.equal(updateChildren.mock.callCount(), 0)
+        const childrenOf = (id: string) => ({
+          where: {
+            OR: [{id: {startsWith: `${id}~`}}],
+            status: {in: ['Valid', 'Restricted']},
+          },
+          data: {status},
+        })
+        const expectedUpdates = {
+          single: [],
+          bundle: [[childrenOf(purchase.id)]],
+          'shared charge': [
+            [{where: {id: {in: [secondPurchase.id]}}, data: {status}}],
+            [childrenOf(secondPurchase.id)],
+          ],
         }
+        assert.deepEqual(
+          updateMany.mock.calls.map(({arguments: args}) => args),
+          expectedUpdates[scenario],
+        )
         assert.deepEqual(send.mock.calls[0].arguments, [
           {
             name: PURCHASE_STATUS_UPDATED_EVENT,

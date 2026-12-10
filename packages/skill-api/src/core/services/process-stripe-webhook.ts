@@ -511,11 +511,23 @@ export const processStripeWebhook = async (
       body: 'success!',
     }
   } else if (eventType === 'charge.dispute.created') {
-    const {charge} = z
+    const parsed = z
       .object({
         charge: z.union([z.string().min(1), z.object({id: z.string().min(1)})]),
       })
-      .parse(eventObject)
+      .safeParse(eventObject)
+    if (!parsed.success) {
+      console.warn('stripe_dispute_missing_charge', {
+        eventId: event.id,
+        disputeId: stripeIdentifier,
+      })
+      return {
+        status: 200,
+        body: 'not handled: dispute missing charge',
+      }
+    }
+
+    const {charge} = parsed.data
     const chargeId = typeof charge === 'string' ? charge : charge.id
     await updatePurchaseStatusForCharge(chargeId, 'Disputed')
     return {
