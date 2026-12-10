@@ -17,10 +17,12 @@ type ConvertkitContextType = {
       created_at?: Date
     }[]
   }
+  subscribed: boolean
   loadingSubscriber: boolean
 }
 
 const defaultConvertKitContext: ConvertkitContextType = {
+  subscribed: false,
   loadingSubscriber: true,
 }
 
@@ -42,7 +44,9 @@ export const ConvertkitProvider: React.FC<
   getSubscriberApiUrl = process.env.NEXT_PUBLIC_CONVERTKIT_GET_SUBSCRIBER_URL ||
     `/api/subscriber`,
 }) => {
-  const [subscriber, setSubscriber] = React.useState()
+  const [state, setState] = React.useState<
+    Pick<ConvertkitContextType, 'subscriber' | 'subscribed'>
+  >({subscribed: false})
   const [loadingSubscriber, setLoadingSubscriber] = React.useState(true)
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -60,14 +64,19 @@ export const ConvertkitProvider: React.FC<
 
       axios
         .get(getSubscriberApiUrl)
-        .then(({data}) => setSubscriber(data?.subscriber))
-        .catch(() => setSubscriber(undefined))
+        .then(({data}) =>
+          setState({
+            subscriber: data?.subscriber,
+            subscribed: data?.subscribed === true,
+          }),
+        )
+        .catch(() => setState({subscribed: false}))
         .finally(() => setLoadingSubscriber(false))
     }
   }, [])
 
   return (
-    <ConvertkitContext.Provider value={{subscriber, loadingSubscriber}}>
+    <ConvertkitContext.Provider value={{...state, loadingSubscriber}}>
       {children}
     </ConvertkitContext.Provider>
   )
