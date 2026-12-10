@@ -89,9 +89,15 @@ export const purchaseUserTransferRouter = router({
         if (transfer?.sourceUserId !== sourceUserId) {
           throw new TRPCError({code: 'FORBIDDEN'})
         }
+        const now = new Date()
         const {count} = await tx.purchaseUserTransfer.updateMany({
-          where: {id, sourceUserId, transferState: 'INITIATED'},
-          data: {transferState: 'CANCELED', canceledAt: new Date()},
+          where: {
+            id,
+            sourceUserId,
+            transferState: 'INITIATED',
+            OR: activeAt(now),
+          },
+          data: {transferState: 'CANCELED', canceledAt: now},
         })
         if (count !== 1) throw conflict()
 
