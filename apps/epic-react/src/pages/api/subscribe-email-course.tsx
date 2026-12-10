@@ -1,5 +1,6 @@
 import type {NextApiRequest, NextApiResponse} from 'next'
-import {NextResponse} from 'next/server'
+import {serialize} from 'cookie'
+import {createSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 import axios from 'axios'
 
 const ckFormId = process.env.NEXT_PUBLIC_CONVERTKIT_REACT_SIGNUP_FORM
@@ -16,8 +17,6 @@ export default async function handler(
 ) {
   if (req.method === 'POST') {
     const {first_name, email_address} = req.body
-    let response = NextResponse.next()
-
     try {
       const subscription = await ckAxios
         .post(`/forms/${ckFormId}/subscribe`, {
@@ -27,13 +26,16 @@ export default async function handler(
         })
         .then(({data}) => data.subscription)
 
-      const hour = 3600000
-      const oneYear = 365 * 24 * hour
-      response.cookies.set('ck_subscriber_id', subscription.subscriber.id, {
-        secure: process.env.NODE_ENV === 'production',
-        httpOnly: true,
-        maxAge: oneYear,
-      })
+      const id = subscription?.subscriber?.id
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return res.status(502).json({message: 'Could not subscribe'})
+      }
+      const cookie = createSubscriberCookie()
+      if (cookie)
+        res.setHeader(
+          'Set-Cookie',
+          serialize(cookie.name, cookie.value, cookie.options),
+        )
       res.status(200).json({message: `subscribed to newsletter`})
     } catch (e: any) {
       res.status(500).json({message: e.message})

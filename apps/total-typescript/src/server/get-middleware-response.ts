@@ -1,9 +1,5 @@
 import {rewriteToPath} from './rewrite-next-response-to-path'
 import {NextRequest, NextResponse} from 'next/server'
-import {
-  getCookiesForRequest,
-  setCookiesForResponse,
-} from './process-customer-cookies'
 import {getToken} from 'next-auth/jwt'
 import {
   getCurrentAbility,
