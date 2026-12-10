@@ -58,7 +58,7 @@ test.each([
   ],
   [
     'raw fixture error',
-    "Something went wrong accepting this transfer. Please reply to your invitation email and we'll sort it out.",
+    "Something went wrong accepting this transfer. Please contact support and we'll sort it out.",
   ],
 ])('accept page gives actionable feedback for %s', (message, copy) => {
   trpc.purchaseUserTransfer.accept.useMutation.mockReturnValue({

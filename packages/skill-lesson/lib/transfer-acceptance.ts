@@ -24,7 +24,7 @@ export function transferAcceptanceMessage(error: TransferError) {
     case transferRefusal.unavailable:
       return 'This transfer is no longer available.'
     default:
-      return "Something went wrong accepting this transfer. Please reply to your invitation email and we'll sort it out."
+      return "Something went wrong accepting this transfer. Please contact support and we'll sort it out."
   }
 }
 
