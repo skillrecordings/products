@@ -1,46 +1,6 @@
-'use server'
+import 'server-only'
 
-import {prisma} from '@skillrecordings/database'
-import {DiscordError, DiscordMember} from 'lib/discord'
-
-export async function getDiscordAccount(userId: string) {
-  return prisma.account.findFirst({
-    where: {
-      userId,
-      provider: 'discord',
-    },
-  })
-}
-
-export async function disconnectDiscord(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: {
-      id: userId,
-    },
-    include: {
-      accounts: {
-        where: {
-          provider: 'discord',
-        },
-      },
-    },
-  })
-
-  const discordAccount = user?.accounts.find(
-    (account) => account.provider === 'discord',
-  )
-
-  if (!discordAccount) return false
-
-  await prisma.account.delete({
-    where: {
-      id: discordAccount.id,
-      providerAccountId: discordAccount.providerAccountId,
-    },
-  })
-
-  return true
-}
+import type {DiscordError, DiscordMember} from 'lib/discord'
 
 export async function fetchJsonAsDiscordBot<JsonType = unknown>(
   endpoint: string,
