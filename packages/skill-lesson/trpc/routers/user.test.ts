@@ -69,3 +69,22 @@ test('currentUser returns profile fields and provider names only', async () => {
     },
   })
 })
+
+test('updateName returns only the name used by profile and certificate callers', async () => {
+  jest.mocked(getToken).mockResolvedValue({id: 'test-user'})
+  const update = jest.fn(
+    ({data, select}: {data: {name: string}; select?: {name: boolean}}) =>
+      select?.name ? {name: data.name} : {...data, emailVerified: new Date(0)},
+  )
+  const caller = userRouter.createCaller({
+    prisma: {user: {update}},
+  } as unknown as TrpcContext)
+  await expect(caller.updateName({name: 'Fixture Learner'})).resolves.toEqual({
+    name: 'Fixture Learner',
+  })
+  expect(update).toHaveBeenCalledWith({
+    where: {id: 'test-user'},
+    data: {name: 'Fixture Learner'},
+    select: {name: true},
+  })
+})
