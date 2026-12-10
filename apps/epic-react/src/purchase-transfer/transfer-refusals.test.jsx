@@ -7,7 +7,11 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {httpBatchLink} from '@trpc/client'
 import {createTRPCReact} from '@trpc/react-query'
 import {transferRefusal} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
-import AcceptPage from '../pages/transfer/[purchaseUserTransferId]'
+import AcceptPage, {
+  getServerSideProps,
+} from '../pages/transfer/[purchaseUserTransferId]'
+import {getToken} from 'next-auth/jwt'
+import {prisma} from '@skillrecordings/database'
 import {trpc} from '../trpc/trpc.client'
 import {Transfer} from './purchase-transfer'
 
@@ -17,8 +21,10 @@ jest.mock(
   {virtual: true},
 )
 jest.mock('next/router', () => ({useRouter: () => ({})}))
-jest.mock('next-auth/jwt', () => ({}))
-jest.mock('@skillrecordings/database', () => ({}))
+jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({
+  prisma: {purchaseUserTransfer: {findFirst: jest.fn()}},
+}))
 jest.mock('@skillrecordings/commerce-server', () => ({}))
 jest.mock('../trpc/trpc.client', () => ({
   trpc: {
@@ -44,6 +50,59 @@ beforeEach(() => {
   trpc.purchaseUserTransfer.byId.useQuery.mockReturnValue({
     data: {id: 'fixture-transfer', transferState: 'INITIATED'},
   })
+})
+
+test('SSR returns the same 404 for an unrelated viewer whether the invite exists or not', async () => {
+  const invite = {
+    id: 'existing-invite',
+    sourceUserId: 'buyer',
+    targetUserId: 'recipient',
+  }
+  const findFirst = prisma.purchaseUserTransfer.findFirst
+  // Filter a row fixture using the production query's predicate. Dropping that
+  // predicate would let the existing invite render while the missing one 404s.
+  findFirst.mockImplementation(async ({where, select}) => {
+    if (
+      where.id !== invite.id ||
+      !where.OR.some((subject) =>
+        Object.entries(subject).every(
+          ([field, value]) => invite[field] === value,
+        ),
+      )
+    )
+      return null
+    return Object.fromEntries(
+      Object.keys(select).map((field) => [field, invite[field]]),
+    )
+  })
+  const load = (id) =>
+    getServerSideProps({req: {}, params: {purchaseUserTransferId: id}})
+  getToken.mockResolvedValue({sub: 'unrelated'})
+  const existing = await load(invite.id)
+  const missing = await load('missing-invite')
+  expect(JSON.stringify(existing)).toBe(JSON.stringify(missing))
+  expect(existing).toStrictEqual({notFound: true})
+  expect([...findFirst.mock.calls].map((args) => [...args])).toStrictEqual(
+    [invite.id, 'missing-invite'].map((id) => [
+      {
+        where: {
+          id,
+          OR: [{sourceUserId: 'unrelated'}, {targetUserId: 'unrelated'}],
+        },
+        select: {id: true, targetUserId: true},
+      },
+    ]),
+  )
+
+  getToken.mockResolvedValue({sub: 'recipient'})
+  await expect(load(invite.id)).resolves.toStrictEqual({
+    props: {purchaseUserTransfer: {id: invite.id}, signedInAsTargetUser: true},
+  })
+  getToken.mockResolvedValue(null)
+  findFirst.mockClear()
+  await expect(load(invite.id)).resolves.toStrictEqual({notFound: true})
+  await expect(load('missing-invite')).resolves.toStrictEqual({notFound: true})
+  expect(findFirst).not.toHaveBeenCalled()
 })
 
 const realTrpc = createTRPCReact()

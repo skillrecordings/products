@@ -3,34 +3,13 @@ import {
   transferAcceptanceMessage,
   transferWrongAccountMessage,
 } from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
-import {type GetServerSideProps} from 'next'
-import {getToken} from 'next-auth/jwt'
+import {getTransferInvitationPage} from '@skillrecordings/skill-lesson/lib/transfer-invitation-page.server'
 import Layout from '@/components/layout'
-import {getSdk} from '@skillrecordings/database'
 import {trpc} from '../../trpc/trpc.client'
 import {useRouter} from 'next/router'
 import Link from 'next/link'
 
-export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
-  const purchaseUserTransferId = params?.purchaseUserTransferId as string
-  const token = await getToken({req})
-  const {getPurchaseUserTransferById} = getSdk()
-  const purchaseUserTransfer = await getPurchaseUserTransferById({
-    id: purchaseUserTransferId,
-  })
-
-  if (!purchaseUserTransfer || !token) {
-    return {
-      notFound: true,
-    }
-  }
-
-  return {
-    props: {
-      purchaseUserTransfer: {id: purchaseUserTransfer.id},
-    },
-  }
-}
+export const getServerSideProps = getTransferInvitationPage
 
 const Welcome = ({
   purchaseUserTransfer,

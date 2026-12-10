@@ -4,6 +4,10 @@ import Layout from 'components/app/layout'
 import {PurchaseType} from '@skillrecordings/commerce-server'
 import {getSdk} from '@skillrecordings/database'
 import {getToken} from 'next-auth/jwt'
+import {
+  type OwnedCheckoutPurchase,
+  projectOwnedCheckoutPurchase,
+} from '@skillrecordings/skill-lesson/lib/owned-checkout-purchase'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/legacy/image'
 import Balancer from 'react-wrap-balancer'
@@ -54,7 +58,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   return {
     props: {
-      purchase: token?.sub === purchase.userId ? {id: purchase.id} : null,
+      purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
       email,
       seatsPurchased,
       purchaseType,
@@ -154,7 +158,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: Product
     stripeProductName: string
-    purchase: {id: string} | null
+    purchase: OwnedCheckoutPurchase | null
   }>
 > = ({
   email,
@@ -193,14 +197,16 @@ const ThanksVerify: React.FC<
               product={product}
               email={email}
             />
-            <div className="w-full max-w-md pt-8">
-              <h3 className="pb-2 text-sm font-medium">Your invoice</h3>
-              <InvoiceCard
-                target="_blank"
-                className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
-                purchase={{product: {name: stripeProductName}, ...purchase}}
-              />
-            </div>
+            {purchase?.merchantChargeId && (
+              <div className="w-full max-w-md pt-8">
+                <h3 className="pb-2 text-sm font-medium">Your invoice</h3>
+                <InvoiceCard
+                  target="_blank"
+                  className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
+                  purchase={{product: {name: stripeProductName}, ...purchase}}
+                />
+              </div>
+            )}
             {purchase && <PurchaseTransfer purchase={purchase} />}
           </div>
           <div className="col-span-5 flex flex-col items-center justify-center bg-gradient-to-tr from-primary to-indigo-500 pb-10 pt-16 text-primary-foreground selection:bg-gray-900 sm:pb-24 sm:pt-24 lg:rounded-md">

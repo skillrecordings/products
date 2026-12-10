@@ -10,6 +10,10 @@ import {
 } from '@skillrecordings/types'
 import {getSdk} from '@skillrecordings/database'
 import {getToken} from 'next-auth/jwt'
+import {
+  type OwnedCheckoutPurchase,
+  projectOwnedCheckoutPurchase,
+} from '@skillrecordings/skill-lesson/lib/owned-checkout-purchase'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/image'
 import Balancer from 'react-wrap-balancer'
@@ -64,7 +68,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   return {
     props: {
-      purchase: token?.sub === purchase.userId ? {id: purchase.id} : null,
+      purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
       email,
       seatsPurchased,
       purchaseType,
@@ -193,7 +197,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: SanityDocument
     stripeProductName: string
-    purchase: {id: string} | null
+    purchase: OwnedCheckoutPurchase | null
   }>
 > = ({
   email,
@@ -274,14 +278,16 @@ const ThanksVerify: React.FC<
               product={product}
               email={email}
             />
-            <div className="w-full pt-8">
-              <h3 className="pb-2 text-base font-semibold">Your invoice</h3>
-              <InvoiceCard
-                target="_blank"
-                className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
-                purchase={{product: {name: stripeProductName}, ...purchase}}
-              />
-            </div>
+            {purchase?.merchantChargeId && (
+              <div className="w-full pt-8">
+                <h3 className="pb-2 text-base font-semibold">Your invoice</h3>
+                <InvoiceCard
+                  target="_blank"
+                  className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
+                  purchase={{product: {name: stripeProductName}, ...purchase}}
+                />
+              </div>
+            )}
 
             {purchase && <PurchaseTransfer purchase={purchase} />}
           </div>

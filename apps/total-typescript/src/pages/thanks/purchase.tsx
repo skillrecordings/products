@@ -10,6 +10,10 @@ import {
 } from '@skillrecordings/types'
 import {getSdk} from '@skillrecordings/database'
 import {getToken} from 'next-auth/jwt'
+import {
+  type OwnedCheckoutPurchase,
+  projectOwnedCheckoutPurchase,
+} from '@skillrecordings/skill-lesson/lib/owned-checkout-purchase'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/image'
 import Balancer from 'react-wrap-balancer'
@@ -61,7 +65,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   return {
     props: {
-      purchase: token?.sub === purchase.userId ? {id: purchase.id} : null,
+      purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
       email,
       seatsPurchased,
       purchaseType,
@@ -218,7 +222,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: SanityDocument
     stripeProductName: string
-    purchase: {id: string} | null
+    purchase: OwnedCheckoutPurchase | null
   }>
 > = ({
   email,
@@ -297,14 +301,16 @@ const ThanksVerify: React.FC<
           />
           {inviteTeam && inviteTeam}
           {loginLink && loginLink({email})}
-          <div>
-            <h2 className="pb-2 text-sm font-semibold uppercase tracking-wide">
-              Get your invoice
-            </h2>
-            <InvoiceCard
-              purchase={{product: {name: stripeProductName}, ...purchase}}
-            />
-          </div>
+          {purchase?.merchantChargeId && (
+            <div>
+              <h2 className="pb-2 text-sm font-semibold uppercase tracking-wide">
+                Get your invoice
+              </h2>
+              <InvoiceCard
+                purchase={{product: {name: stripeProductName}, ...purchase}}
+              />
+            </div>
+          )}
           {purchase && <PurchaseTransfer purchase={purchase} />}
         </main>
       </Layout>

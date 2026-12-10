@@ -182,6 +182,21 @@ test.each([
     await expect(caller.byId({id: transfer.id})).resolves.toEqual(
       sub === 'owner' || sub === target ? transfer : null,
     )
+    expect(findFirst).toHaveBeenCalledTimes(1)
+    expect(findFirst.mock.calls[0]).toStrictEqual([
+      {
+        where: {
+          id: transfer.id,
+          OR: [{sourceUserId: sub}, {targetUserId: sub}],
+        },
+        select: {
+          id: true,
+          transferState: true,
+          sourceUser: {select: {name: true, email: true}},
+          targetUser: {select: {email: true}},
+        },
+      },
+    ])
   },
 )
 
@@ -230,13 +245,18 @@ test.each([undefined, 'unrelated'])(
           },
         }),
       )
-      expect(findMany).toHaveBeenCalledWith({
-        where: {
-          sourceUserId: sub,
-          purchaseId: 'purchase',
-          expiresAt: {gte: expect.any(Date)},
-        },
-      })
+      expect(findMany.mock.calls).toStrictEqual([
+        [
+          {
+            where: {
+              sourceUserId: sub,
+              purchaseId: 'purchase',
+              expiresAt: {gte: expect.any(Date)},
+            },
+            select: {id: true, purchaseId: true, transferState: true},
+          },
+        ],
+      ])
     } else {
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
       try {

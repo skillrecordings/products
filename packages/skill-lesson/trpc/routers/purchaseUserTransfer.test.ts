@@ -441,6 +441,7 @@ test('transfer list requires a purchase ID and scopes to the verified subject on
       sourceUserId: guest,
       expiresAt: {gte: expect.any(Date)},
     },
+    select: {id: true, purchaseId: true, transferState: true},
   })
   await expect(
     f.caller(guest).forPurchaseId(forgedOwner as unknown as {id: string}),

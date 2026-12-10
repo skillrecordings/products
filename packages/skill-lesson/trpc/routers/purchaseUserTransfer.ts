@@ -314,6 +314,7 @@ export const purchaseUserTransferRouter = router({
             gte: new Date(),
           },
         },
+        select: {id: true, purchaseId: true, transferState: true},
       })
     }),
 })
