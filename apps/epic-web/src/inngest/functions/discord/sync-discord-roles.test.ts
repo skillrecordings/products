@@ -69,12 +69,12 @@ function buyer(id: string, status: string, independent = false) {
   }
 }
 
-function mockDiscordAccounts() {
-  jest.mocked(prisma.account.findFirst).mockImplementation(async (args) => {
-    return {providerAccountId: `discord-${args?.where?.userId}`} as Awaited<
-      ReturnType<typeof prisma.account.findFirst>
-    >
-  })
+function mockDiscordAccounts(ids = ['buyer']) {
+  for (const id of ids) {
+    jest.mocked(prisma.account.findFirst).mockResolvedValueOnce({
+      providerAccountId: `discord-${id}`,
+    } as Awaited<ReturnType<typeof prisma.account.findFirst>>)
+  }
   jest.mocked(getDiscordUser).mockResolvedValue({
     user: {},
     roles: ['unrelated-role', paidRole],
@@ -140,7 +140,7 @@ test('reconciles each distinct owner on a shared charge exactly once', async () 
   jest
     .mocked(prisma.user.findMany)
     .mockResolvedValue(buyers.map((id) => buyer(id, 'Disputed')))
-  mockDiscordAccounts()
+  mockDiscordAccounts(buyers)
   const names = new Set<string>()
 
   await run({

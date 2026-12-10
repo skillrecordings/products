@@ -7,32 +7,48 @@ import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {getSdk, MEGA_BUNDLE_2024_PRODUCT_ID} from '../src/prisma-api'
 
 for (const status of ['Refunded', 'Disputed'] as const) {
-  for (const scenario of ['single', 'bundle', 'shared charge'] as const) {
+  for (const scenario of [
+    'single',
+    'bundle',
+    'shared charge',
+    'terminal',
+  ] as const) {
     test(`persist ${status} for ${scenario} before emitting`, async (t) => {
       const purchase = {
         id: 'first-purchase',
         userId: 'first-user',
         productId:
-          scenario === 'bundle'
+          scenario === 'bundle' || scenario === 'terminal'
             ? MEGA_BUNDLE_2024_PRODUCT_ID
             : 'single-product',
+        status:
+          scenario === 'terminal'
+            ? status === 'Disputed'
+              ? 'Refunded'
+              : 'Disputed'
+            : 'Valid',
       }
       const secondPurchase = {
         id: 'second-purchase',
         userId: 'second-user',
         productId: MEGA_BUNDLE_2024_PRODUCT_ID,
+        status: 'Restricted',
       }
       const purchases =
         scenario === 'shared charge' ? [purchase, secondPurchase] : [purchase]
       const chargeId = 'ch_fixture'
       let committed = false
       const findMany = t.mock.fn(async () => purchases)
-      const updatePurchase = t.mock.fn(async () => ({...purchase, status}))
-      const updateMany = t.mock.fn(async () => ({count: 2}))
+      const expectedPurchase =
+        scenario === 'terminal' ? purchase : {...purchase, status}
+      const findUnique = t.mock.fn(async () => expectedPurchase)
+      const updateMany = t.mock.fn(async () => ({
+        count: scenario === 'terminal' ? 0 : 1,
+      }))
       const transaction = t.mock.fn(async (writes: Promise<unknown>[]) => {
         assert.equal(
           writes.length,
-          {single: 2, bundle: 3, 'shared charge': 4}[scenario],
+          {single: 3, bundle: 4, 'shared charge': 4, terminal: 3}[scenario],
         )
         const results = await Promise.all(writes)
         committed = true
@@ -42,7 +58,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
       const prisma = {
         purchase: {
           findMany,
-          update: updatePurchase,
+          findUnique,
           updateMany,
         },
         merchantCharge: {update: t.mock.fn(async () => ({}))},
@@ -69,14 +85,14 @@ for (const status of ['Refunded', 'Disputed'] as const) {
             chargeId,
             status,
           ),
-          {...purchase, status},
+          expectedPurchase,
         )
         assert.deepEqual(stripe.mock.calls[0].arguments, [
           chargeId,
           {expand: ['balance_transaction']},
         ])
-        assert.deepEqual(updatePurchase.mock.calls[0].arguments, [
-          {where: {id: purchase.id}, data: {status}},
+        assert.deepEqual(findUnique.mock.calls[0].arguments, [
+          {where: {id: purchase.id}},
         ])
         const childrenOf = (id: string) => ({
           where: {
@@ -85,17 +101,26 @@ for (const status of ['Refunded', 'Disputed'] as const) {
           },
           data: {status},
         })
-        const expectedUpdates = {
+        const expectedChildUpdates = {
           single: [],
           bundle: [[childrenOf(purchase.id)]],
-          'shared charge': [
-            [{where: {id: {in: [secondPurchase.id]}}, data: {status}}],
-            [childrenOf(secondPurchase.id)],
-          ],
+          'shared charge': [[childrenOf(secondPurchase.id)]],
+          terminal: [],
         }
         assert.deepEqual(
           updateMany.mock.calls.map(({arguments: args}) => args),
-          expectedUpdates[scenario],
+          [
+            [
+              {
+                where: {
+                  id: {in: purchases.map(({id}) => id)},
+                  status: {in: ['Valid', 'Restricted']},
+                },
+                data: {status},
+              },
+            ],
+            ...expectedChildUpdates[scenario],
+          ],
         )
         assert.deepEqual(send.mock.calls[0].arguments, [
           {

@@ -153,7 +153,7 @@ export function getSdk(
         where: {merchantCharge: {identifier: chargeId}},
         orderBy: {id: 'asc'},
       })
-      const [purchase, ...otherPurchases] = purchases
+      const [purchase] = purchases
 
       if (purchase) {
         const charge = (await stripeContext.stripe.charges.retrieve(chargeId, {
@@ -162,15 +162,19 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
-        const bundlePurchases =
-          status === 'Refunded' || status === 'Disputed'
-            ? purchases.filter(
-                (item) => item.productId === MEGA_BUNDLE_2024_PRODUCT_ID,
-              )
-            : []
-        // Publish only after every purchase sharing the charge and its
-        // qualifying bundle children have the new status.
-        const [, updatedPurchase] = await ctx.prisma.$transaction([
+        const activeStatuses = ['Valid', 'Restricted']
+        const revokesAccess = status === 'Refunded' || status === 'Disputed'
+        const bundlePurchases = revokesAccess
+          ? purchases.filter(
+              (item) =>
+                item.productId === MEGA_BUNDLE_2024_PRODUCT_ID &&
+                (activeStatuses.includes(item.status) ||
+                  item.status === status),
+            )
+          : []
+        // Preserve terminal statuses, including when another webhook wins the
+        // race. Publish only after the charge and all eligible rows are updated.
+        const [, , updatedPurchase] = await ctx.prisma.$transaction([
           ctx.prisma.merchantCharge.update({
             where: {identifier: chargeId},
             data: {
@@ -180,18 +184,14 @@ export function getSdk(
               refundAmount: charge.amount_refunded,
             },
           }),
-          ctx.prisma.purchase.update({
-            where: {id: purchase.id},
+          ctx.prisma.purchase.updateMany({
+            where: {
+              id: {in: purchases.map(({id}) => id)},
+              ...(revokesAccess && {status: {in: activeStatuses}}),
+            },
             data: {status},
           }),
-          ...(otherPurchases.length
-            ? [
-                ctx.prisma.purchase.updateMany({
-                  where: {id: {in: otherPurchases.map(({id}) => id)}},
-                  data: {status},
-                }),
-              ]
-            : []),
+          ctx.prisma.purchase.findUnique({where: {id: purchase.id}}),
           ...(bundlePurchases.length
             ? [
                 ctx.prisma.purchase.updateMany({
@@ -199,7 +199,7 @@ export function getSdk(
                     OR: bundlePurchases.map(({id}) => ({
                       id: {startsWith: `${id}~`},
                     })),
-                    status: {in: ['Valid', 'Restricted']},
+                    status: {in: activeStatuses},
                   },
                   data: {status},
                 }),
@@ -222,7 +222,7 @@ export function getSdk(
             },
           })
         }
-        return updatedPurchase
+        return updatedPurchase ?? undefined
       } else {
         throw new Error(`no-purchase-found-for-charge ${chargeId}`)
       }
