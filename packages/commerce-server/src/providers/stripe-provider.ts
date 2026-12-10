@@ -19,11 +19,10 @@ export const StripeProvider: StripeProviderFunction = (config) => {
           apiVersion: config.apiVersion,
         })
 
-  const getStripePurchaseInfo = async (checkoutSessionId: string) => {
-    const {getCheckoutSession} = getStripeSdk({ctx: {stripe: stripeClient}})
-
-    const checkoutSession = await getCheckoutSession(checkoutSessionId)
-
+  const {getCheckoutSession} = getStripeSdk({ctx: {stripe: stripeClient}})
+  const getStripePurchaseInfo = async (
+    checkoutSession: Awaited<ReturnType<typeof getCheckoutSession>>,
+  ) => {
     const {customer, line_items, payment_intent, metadata} = checkoutSession
     const {email, name, id: stripeCustomerId} = customer as Stripe.Customer
     const lineItem = first(line_items?.data) as Stripe.LineItem
@@ -68,6 +67,27 @@ export const StripeProvider: StripeProviderFunction = (config) => {
   return {
     name: 'stripe',
     paymentClient: stripeClient,
-    getPurchaseInfo: getStripePurchaseInfo,
+    getPurchaseInfo: async (id) =>
+      getStripePurchaseInfo(await getCheckoutSession(id)),
+    getPaidCheckoutReturn: async (id) => {
+      const session = await getCheckoutSession(id).catch((error: unknown) => {
+        if (
+          error instanceof Stripe.errors.StripeInvalidRequestError &&
+          error.code === 'resource_missing'
+        ) {
+          return null
+        }
+        throw error
+      })
+      if (
+        session?.id !== id ||
+        session.status !== 'complete' ||
+        session.payment_status !== 'paid' ||
+        !(session.expires_at > Date.now() / 1000)
+      ) {
+        return null
+      }
+      return getStripePurchaseInfo(session)
+    },
   }
 }

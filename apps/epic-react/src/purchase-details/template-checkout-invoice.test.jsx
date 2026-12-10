@@ -30,6 +30,22 @@ jest.mock('next/image', () => ({__esModule: true, default: () => null}), {
 })
 jest.mock('next/link', () => jest.requireActual('next/link'), {virtual: true})
 jest.mock(
+  '@skillrecordings/skill-lesson/lib/get-verified-checkout-return',
+  () =>
+    jest.requireActual(
+      '@skillrecordings/skill-lesson/lib/get-verified-checkout-return',
+    ),
+  {virtual: true},
+)
+jest.mock(
+  '@skillrecordings/skill-lesson/lib/checkout-return-thanks',
+  () =>
+    jest.requireActual(
+      '@skillrecordings/skill-lesson/lib/checkout-return-thanks',
+    ),
+  {virtual: true},
+)
+jest.mock(
   '@heroicons/react/solid',
   () => jest.requireActual('@heroicons/react/solid'),
   {virtual: true},
@@ -42,18 +58,11 @@ jest.mock(
 jest.mock('date-fns', () => jest.requireActual('date-fns'), {virtual: true})
 jest.mock('lodash', () => jest.requireActual('lodash'), {virtual: true})
 jest.mock(
-  '@skillrecordings/skill-lesson/path-to-purchase/pricing',
-  () => ({
-    formatUsd: (amount) => {
-      const [dollars, cents] = new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-      })
-        .format(amount)
-        .split('.')
-      return {dollars, cents}
-    },
-  }),
+  '@skillrecordings/skill-lesson/path-to-purchase/format-usd',
+  () =>
+    jest.requireActual(
+      '@skillrecordings/skill-lesson/path-to-purchase/format-usd',
+    ),
   {virtual: true},
 )
 jest.mock(
@@ -102,7 +111,7 @@ jest.mock(
 jest.mock(
   '../../../../packages/create-skill-app/templates/next/src/pages/api/skill/[...skillRecordings]',
   () => {
-    const stripe = {getPurchaseInfo: jest.fn()}
+    const stripe = {getPaidCheckoutReturn: jest.fn()}
     return {paymentOptions: {providers: {stripe}, getProvider: () => stripe}}
   },
   {virtual: true},
@@ -117,14 +126,25 @@ jest.mock(
   {virtual: true},
 )
 
-const load = () =>
-  getServerSideProps({req: {}, query: {session_id: 'fixture-checkout'}})
+async function load(
+  query = {session_id: 'fixture-checkout', provider: 'stripe'},
+) {
+  const res = {setHeader: jest.fn()}
+  const result = await getServerSideProps({req: {}, res, query})
+  expect(res.setHeader).toHaveBeenCalledWith(
+    'Cache-Control',
+    'private, no-store',
+  )
+  return result
+}
 
 beforeEach(() => {
+  jest.clearAllMocks()
   getSdk.mockReturnValue({
     getPurchaseForStripeCharge: jest.fn().mockResolvedValue({
       id: 'fixture-purchase',
       userId: 'fixture-owner',
+      merchantSession: {identifier: 'fixture-checkout'},
       productId: 'fixture-product',
       merchantChargeId: 'fixture-invoice',
       totalAmount: {toNumber: () => 132.47},
@@ -132,7 +152,7 @@ beforeEach(() => {
       privateFixtureField: 'keep-server-side',
     }),
   })
-  paymentOptions.providers.stripe.getPurchaseInfo.mockResolvedValue({
+  paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue({
     email: 'checkout@example.test',
     chargeIdentifier: 'fixture-charge',
     quantity: 1,
@@ -164,17 +184,40 @@ test('checkout renders the actual owner invoice card from the scoped server prop
   expect(html).not.toContain('keep-server-side')
 })
 
-test.each([{sub: 'other-user'}, null])(
-  'checkout does not serialize invoice fields for a non-owner (%j)',
+test.each([null, {sub: 'other-user'}])(
+  'a paid return grants only the invoice link and thank-you content to a non-owner (%j)',
   async (token) => {
     getToken.mockResolvedValue(token)
-    const {props} = await load()
-    expect(props.purchase).toBeNull()
-    expect(JSON.stringify(props)).not.toMatch(
-      /fixture-invoice|fixture-purchase|132\.47|keep-server-side/,
+    const result = await load()
+    expect(getSdk().getPurchaseForStripeCharge).toHaveBeenCalledWith(
+      'fixture-charge',
     )
-    const html = renderToStaticMarkup(<ThanksPage {...props} />)
-    expect(html).not.toContain('/invoices/')
-    expect(html).not.toContain('May 23, 2025')
+    expect(result).toStrictEqual({
+      props: {guestCheckoutReturn: {merchantChargeId: 'fixture-invoice'}},
+    })
+    const html = renderToStaticMarkup(<ThanksPage {...result.props} />)
+    expect(html).toContain('Thank you for your purchase')
+    expect(html).toContain('href="/invoices/fixture-invoice"')
   },
 )
+
+test('a paid session linked to a different purchase returns the same 404 as a missing session', async () => {
+  getToken.mockResolvedValue(null)
+  const missing = await load({})
+  expect(missing).toStrictEqual({notFound: true})
+  expect(
+    paymentOptions.providers.stripe.getPaidCheckoutReturn,
+  ).not.toHaveBeenCalled()
+
+  const query = {session_id: 'another-checkout'}
+  expect(await load(query)).toStrictEqual(missing)
+  expect(
+    paymentOptions.providers.stripe.getPaidCheckoutReturn,
+  ).toHaveBeenCalledWith(query.session_id)
+})
+
+test('a declined checkout verification returns no purchase data', async () => {
+  paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue(null)
+  await expect(load()).resolves.toStrictEqual({notFound: true})
+  expect(getSdk).not.toHaveBeenCalled()
+})

@@ -3,6 +3,11 @@ import {GetServerSideProps} from 'next'
 import Layout from 'components/app/layout'
 import {PurchaseType} from '@skillrecordings/commerce-server'
 import {getSdk} from '@skillrecordings/database'
+import {getVerifiedCheckoutReturn} from '@skillrecordings/skill-lesson/lib/get-verified-checkout-return'
+import {
+  CheckoutReturnThanks,
+  type GuestCheckoutReturn,
+} from '@skillrecordings/skill-lesson/lib/checkout-return-thanks'
 import {getToken} from 'next-auth/jwt'
 import {
   type OwnedCheckoutPurchase,
@@ -20,41 +25,32 @@ import {getPostPurchaseThanksText} from 'utils/get-post-purchase-thanks-text'
 import {paymentOptions} from 'pages/api/skill/[...skillRecordings]'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query, req} = context
+  const {query, req, res} = context
+  res.setHeader('Cache-Control', 'private, no-store')
+  const checkout = await getVerifiedCheckoutReturn(
+    paymentOptions.providers.stripe,
+    query.session_id,
+    (chargeId) => getSdk().getPurchaseForStripeCharge(chargeId),
+  )
+  if (!checkout) return {notFound: true}
 
-  const session_id =
-    query.session_id instanceof Array ? query.session_id[0] : query.session_id
-
-  const paymentProvider = paymentOptions.providers.stripe
-
-  if (!session_id || !paymentProvider) {
-    return {
-      notFound: true,
-    }
+  const {info, purchase} = checkout
+  const token = await getToken({req})
+  if (!token?.sub || token.sub !== purchase.userId) {
+    return purchase.merchantChargeId
+      ? {
+          props: {
+            guestCheckoutReturn: {merchantChargeId: purchase.merchantChargeId},
+          },
+        }
+      : {notFound: true}
   }
 
-  const purchaseInfo = await paymentProvider.getPurchaseInfo(session_id)
-
-  const {
-    email,
-    chargeIdentifier,
-    quantity: seatsPurchased,
-    product: merchantProduct,
-    purchaseType,
-  } = purchaseInfo
-
-  const stripeProductName = merchantProduct.name
-
-  const purchase = await getSdk().getPurchaseForStripeCharge(chargeIdentifier)
-
-  if (!purchase || !email) {
-    return {
-      notFound: true,
-    }
-  }
+  const {email, quantity: seatsPurchased, purchaseType} = info
+  const stripeProductName = info.product.name
+  if (!email) return {notFound: true}
 
   const product = await getProduct(purchase.productId)
-  const token = await getToken({req})
 
   return {
     props: {
@@ -246,4 +242,17 @@ const PurchaseTransfer: React.FC<{
   )
 }
 
-export default ThanksVerify
+type CheckoutPageProps =
+  | {guestCheckoutReturn: GuestCheckoutReturn}
+  | React.ComponentProps<typeof ThanksVerify>
+
+export default function CheckoutPage(props: CheckoutPageProps) {
+  if ('guestCheckoutReturn' in props) {
+    return (
+      <Layout meta={{title: 'Purchase Successful'}}>
+        <CheckoutReturnThanks {...props.guestCheckoutReturn} />
+      </Layout>
+    )
+  }
+  return <ThanksVerify {...props} />
+}

@@ -11,7 +11,7 @@ import {getToken} from 'next-auth/jwt'
 import {Purchase} from '@skillrecordings/database'
 import {getCurrentAbility} from '@skillrecordings/ability'
 import {cn} from '@skillrecordings/ui/utils/cn'
-import {formatUsd} from '@skillrecordings/skill-lesson/path-to-purchase/pricing'
+import {formatUsd} from '@skillrecordings/skill-lesson/path-to-purchase/format-usd'
 
 export const getServerSideProps: GetServerSideProps = async ({req}) => {
   const sessionToken = await getToken({req})
