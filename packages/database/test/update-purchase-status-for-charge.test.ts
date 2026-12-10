@@ -112,7 +112,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
       const transaction = t.mock.fn(async (writes: Promise<unknown>[]) => {
         assert.equal(
           writes.length,
-          {single: 3, bundle: 4, 'shared charge': 4, terminal: 3}[scenario],
+          {single: 3, bundle: 4, 'shared charge': 4, terminal: 4}[scenario],
         )
         const results = await Promise.all(writes)
         committed = true
@@ -137,20 +137,30 @@ for (const status of ['Refunded', 'Disputed'] as const) {
           balance_transaction: {net: 270, fee: 30},
         }),
       )
+      const shouldRetry = scenario === 'shared charge' && status === 'Disputed'
+      let failNextPublication = shouldRetry
       const send = t.mock.method(Inngest.prototype, 'send', async () => {
         assert.equal(committed, true)
+        if (failNextPublication) {
+          failNextPublication = false
+          throw new Error('fixture publication failed')
+        }
         return {ids: ['fixture-event']}
       })
       const oldKey = process.env.INNGEST_EVENT_KEY
       process.env.INNGEST_EVENT_KEY = 'fixture-only'
       try {
-        assert.deepEqual(
-          await getSdk({ctx: {prisma}}).updatePurchaseStatusForCharge(
+        const applyStatus = () =>
+          getSdk({ctx: {prisma}}).updatePurchaseStatusForCharge(
             chargeId,
             status,
-          ),
-          expectedPurchase,
-        )
+          )
+        if (shouldRetry) {
+          await assert.rejects(applyStatus(), /fixture publication failed/)
+          assert.equal(committed, true)
+        } else {
+          assert.deepEqual(await applyStatus(), expectedPurchase)
+        }
         assert.deepEqual(findMany.mock.calls[0].arguments, [
           {
             where: {merchantCharge: {identifier: chargeId}},
@@ -163,9 +173,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
         )
         assert.equal(
           rows.find(({id}) => id === bundleChild.id)?.status,
-          scenario === 'bundle' || scenario === 'shared charge'
-            ? status
-            : 'Valid',
+          scenario === 'single' ? 'Valid' : status,
         )
         if (scenario === 'shared charge') {
           assert.deepEqual(
@@ -195,7 +203,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
           single: [],
           bundle: [[childrenOf(purchase.id)]],
           'shared charge': [[childrenOf(secondPurchase.id)]],
-          terminal: [],
+          terminal: [[childrenOf(purchase.id)]],
         }
         assert.deepEqual(
           updateMany.mock.calls.map(({arguments: args}) => args),
@@ -218,18 +226,19 @@ for (const status of ['Refunded', 'Disputed'] as const) {
             data: {stripeChargeId: chargeId, status},
           },
         ])
-        if (scenario === 'shared charge' && status === 'Disputed') {
+        if (shouldRetry) {
           const afterFirstDelivery = structuredClone(rows)
           const callIndex = updateMany.mock.calls.length
           committed = false
-          await getSdk({ctx: {prisma}}).updatePurchaseStatusForCharge(
-            chargeId,
-            status,
-          )
+          assert.deepEqual(await applyStatus(), expectedPurchase)
           assert.deepEqual(rows, afterFirstDelivery)
-          assert.deepEqual(await updateMany.mock.calls[callIndex].result, {
-            count: 0,
-          })
+          assert.deepEqual(
+            await Promise.all(
+              updateMany.mock.calls.slice(callIndex).map(({result}) => result),
+            ),
+            [{count: 0}, {count: 0}],
+          )
+          assert.equal(send.mock.callCount(), 2)
         }
       } finally {
         if (oldKey === undefined) delete process.env.INNGEST_EVENT_KEY

@@ -166,14 +166,11 @@ export function getSdk(
         const revokesAccess = status === 'Refunded' || status === 'Disputed'
         const bundlePurchases = revokesAccess
           ? purchases.filter(
-              (item) =>
-                item.productId === MEGA_BUNDLE_2024_PRODUCT_ID &&
-                (activeStatuses.includes(item.status) ||
-                  item.status === status),
+              (item) => item.productId === MEGA_BUNDLE_2024_PRODUCT_ID,
             )
           : []
-        // Preserve terminal statuses, including when another webhook wins the
-        // race. Publish only after the charge and all eligible rows are updated.
+        // Preserve terminal parent states but revoke any active children left
+        // by legacy refunds. Publish only after all eligible rows are updated.
         const [, , updatedPurchase] = await ctx.prisma.$transaction([
           ctx.prisma.merchantCharge.update({
             where: {identifier: chargeId},
