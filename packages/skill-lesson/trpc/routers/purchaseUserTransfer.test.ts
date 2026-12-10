@@ -2,6 +2,10 @@ import type {IncomingHttpHeaders} from 'node:http'
 import {getToken} from 'next-auth/jwt'
 import {getSdk} from '@skillrecordings/database'
 import {sendServerEmail} from '@skillrecordings/skill-api'
+import {
+  transferInviteGuidance,
+  transferRefusal,
+} from '../../lib/transfer-acceptance'
 import type {TrpcContext} from '../trpc-context'
 import {purchaseUserTransferRouter} from './purchaseUserTransfer'
 
@@ -149,11 +153,14 @@ function fixture(transferState: State = 'INITIATED') {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.mocked(getToken).mockImplementation(async ({req}) => {
     const sub = (req.headers as IncomingHttpHeaders)['x-fixture-sub']
     return typeof sub === 'string' ? {sub} : null
   })
 })
+
+afterEach(() => jest.restoreAllMocks())
 
 test('source owner can initiate and the assigned recipient gets the invite', async () => {
   const f = fixture('AVAILABLE')
@@ -174,6 +181,14 @@ test('source owner can initiate and the assigned recipient gets the invite', asy
   expect(sendServerEmail).toHaveBeenCalledWith(
     expect.objectContaining({email: recipient.email, type: 'transfer'}),
   )
+  const [{html, text}] = jest.mocked(sendServerEmail).mock.calls[0]
+  const invitation = {
+    url: 'https://example.test/invitation',
+    host: 'example.test',
+    email: recipient.email,
+  }
+  expect(html?.(invitation, {})).toContain(transferInviteGuidance)
+  expect(text?.(invitation)).toContain(transferInviteGuidance)
 })
 
 test('owner can cancel and resend after an invite email fails after the write', async () => {
@@ -245,6 +260,7 @@ test('verified intended recipient accepts once; repeating cannot transfer it aga
   expect(f.purchaseOwner()).toBe(recipient.id)
   await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
     code: 'CONFLICT',
+    message: transferRefusal.unavailable,
   })
   expect(f.models.purchase.update).toHaveBeenCalledTimes(1)
 })
@@ -253,6 +269,11 @@ test('wrong recipient cannot accept even with a verified account', async () => {
   const f = fixture()
   await expect(f.caller(guest).accept(input)).rejects.toMatchObject({
     code: 'FORBIDDEN',
+    message: transferRefusal.wrongAccount,
+  })
+  await expect(f.caller(guest).cancel(input)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    message: transferRefusal.wrongAccount,
   })
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(f.models.purchase.update).not.toHaveBeenCalled()
@@ -263,11 +284,17 @@ test.each(['expired', 'canceled'] as const)(
   async (scenario) => {
     const f = fixture(scenario === 'canceled' ? 'CANCELED' : 'INITIATED')
     if (scenario === 'expired') f.row.expiresAt = new Date(0)
+    const message =
+      scenario === 'expired'
+        ? transferRefusal.expired
+        : transferRefusal.unavailable
     await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
       code: 'CONFLICT',
+      message,
     })
     await expect(f.caller(owner).cancel(input)).rejects.toMatchObject({
       code: 'CONFLICT',
+      message,
     })
     expect(f.models.purchase.update).not.toHaveBeenCalled()
     expect(f.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
@@ -315,6 +342,13 @@ test('assigned recipient without a verified email cannot accept', async () => {
   f.identity.emailVerified = null
   await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
     code: 'FORBIDDEN',
+    message: transferRefusal.unverified,
+  })
+  expect(console.warn).toHaveBeenCalledTimes(1)
+  expect(console.warn).toHaveBeenCalledWith('purchase_transfer_refused', {
+    procedure: 'accept',
+    code: 'FORBIDDEN',
+    reason: 'unverified',
   })
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(f.models.purchase.update).not.toHaveBeenCalled()

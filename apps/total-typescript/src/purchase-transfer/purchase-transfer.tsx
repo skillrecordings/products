@@ -1,4 +1,5 @@
 import {trpc} from '../trpc/trpc.client'
+import {transferCancellationMessage} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
 import {useForm} from 'react-hook-form'
 import {PurchaseUserTransfer} from '@skillrecordings/database'
 import Balancer from 'react-wrap-balancer'
@@ -59,7 +60,7 @@ const PurchaseTransferForm = ({
       />
       {errors.email && <span>This field is required</span>}
       <button
-        className="relative flex flex-shrink-0 items-center justify-center rounded-full bg-cyan-400/20 px-5 py-2 font-semibold text-white shadow-2xl shadow-cyan-900/50 transition focus-visible:ring-white hover:brightness-110"
+        className="relative flex flex-shrink-0 items-center justify-center rounded-full bg-cyan-400/20 px-5 py-2 font-semibold text-white shadow-2xl shadow-cyan-900/50 transition hover:brightness-110 focus-visible:ring-white"
         type="submit"
         disabled={isLoading}
       >
@@ -85,11 +86,18 @@ export const Transfer = ({
 
   return (
     <div id="purchase-transfer">
+      {cancelMutation.error && (
+        <p role="alert">{transferCancellationMessage(cancelMutation.error)}</p>
+      )}
       {purchaseUserTransfers.map((purchaseUserTransfer) => {
         const STATE = purchaseUserTransfer.transferState
 
         return (
-          <div data-transfer-state={STATE} className="flex flex-col gap-3">
+          <div
+            key={purchaseUserTransfer.id}
+            data-transfer-state={STATE}
+            className="flex flex-col gap-3"
+          >
             {STATE === 'AVAILABLE' && (
               <>
                 <h2 className="text-2xl font-bold">
@@ -122,7 +130,8 @@ export const Transfer = ({
                   or expires.
                 </h2>
                 <button
-                  className="bg-brand-red relative flex flex-shrink-0 items-center justify-center rounded-full px-5 py-2 font-semibold text-white shadow-2xl shadow-cyan-900/50 transition focus-visible:ring-white hover:brightness-110"
+                  className="bg-brand-red relative flex flex-shrink-0 items-center justify-center rounded-full px-5 py-2 font-semibold text-white shadow-2xl shadow-cyan-900/50 transition hover:brightness-110 focus-visible:ring-white"
+                  disabled={cancelMutation.isLoading}
                   onClick={() => {
                     cancelMutation.mutate({
                       purchaseUserTransferId: purchaseUserTransfer.id,

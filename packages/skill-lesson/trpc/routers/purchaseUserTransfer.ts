@@ -11,6 +11,10 @@ import {
   type TextEmailParams,
 } from '@skillrecordings/skill-api'
 import {publicProcedure, router} from '../trpc.server'
+import {
+  transferInviteGuidance,
+  transferRefusal,
+} from '../../lib/transfer-acceptance'
 import mjml2html from 'mjml'
 import {PURCHASE_TRANSFERRED_EVENT} from '../../inngest/events'
 import {Inngest} from 'inngest'
@@ -20,12 +24,61 @@ const {stripe} = defaultStripeContext
 
 const activeAt = (now: Date) => [{expiresAt: null}, {expiresAt: {gt: now}}]
 
-const conflict = () =>
-  new TRPCError({code: 'CONFLICT', message: 'This transfer is not available'})
+const refusalCodes = {
+  unauthenticated: 'UNAUTHORIZED',
+  not_owner: 'FORBIDDEN',
+  not_recipient: 'FORBIDDEN',
+  unverified: 'FORBIDDEN',
+  expired: 'CONFLICT',
+  not_available: 'CONFLICT',
+  conflict: 'CONFLICT',
+} as const
 
-async function requireActor(req: Parameters<typeof getToken>[0]['req']) {
+type TransferProcedure = 'initiate' | 'accept' | 'cancel' | 'forPurchaseId'
+type RefusalReason = keyof typeof refusalCodes
+
+function refuse(procedure: TransferProcedure, reason: RefusalReason): never {
+  const code = refusalCodes[reason]
+  console.warn('purchase_transfer_refused', {procedure, code, reason})
+  const message = {
+    unauthenticated: undefined,
+    not_owner:
+      procedure === 'initiate' ? undefined : transferRefusal.wrongAccount,
+    not_recipient: transferRefusal.wrongAccount,
+    unverified: transferRefusal.unverified,
+    expired:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.expired,
+    not_available:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.unavailable,
+    conflict:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.unavailable,
+  }[reason]
+  throw new TRPCError({code, message})
+}
+
+function ensurePendingInvitation(
+  procedure: 'accept' | 'cancel',
+  transfer: {transferState: string; expiresAt: Date | null},
+  now: Date,
+) {
+  if (transfer.transferState === 'EXPIRED') refuse(procedure, 'expired')
+  if (transfer.transferState !== 'INITIATED') refuse(procedure, 'not_available')
+  if (transfer.expiresAt && transfer.expiresAt <= now)
+    refuse(procedure, 'expired')
+}
+
+async function requireActor(
+  req: Parameters<typeof getToken>[0]['req'],
+  procedure: TransferProcedure,
+) {
   const token = await getToken({req})
-  if (!token?.sub) throw new TRPCError({code: 'UNAUTHORIZED'})
+  if (!token?.sub) refuse(procedure, 'unauthenticated')
   return token.sub
 }
 
@@ -38,20 +91,19 @@ export const purchaseUserTransferRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      const sourceUserId = await requireActor(ctx.req)
+      const sourceUserId = await requireActor(ctx.req, 'initiate')
       const id = input.purchaseUserTransferId
       const transfer = await ctx.prisma.purchaseUserTransfer.findUnique({
         where: {id},
       })
-      if (transfer?.sourceUserId !== sourceUserId) {
-        throw new TRPCError({code: 'FORBIDDEN'})
-      }
+      if (transfer?.sourceUserId !== sourceUserId)
+        refuse('initiate', 'not_owner')
       const now = new Date()
-      if (
-        transfer.transferState !== 'AVAILABLE' ||
-        (transfer.expiresAt && transfer.expiresAt <= now)
-      )
-        throw conflict()
+      if (transfer.transferState === 'EXPIRED') refuse('initiate', 'expired')
+      if (transfer.transferState !== 'AVAILABLE')
+        refuse('initiate', 'not_available')
+      if (transfer.expiresAt && transfer.expiresAt <= now)
+        refuse('initiate', 'expired')
 
       const {user: recipient} = await getSdk({
         ctx: {prisma: ctx.prisma},
@@ -65,7 +117,7 @@ export const purchaseUserTransferRouter = router({
         },
         data: {targetUserId: recipient.id, transferState: 'INITIATED'},
       })
-      if (count !== 1) throw conflict()
+      if (count !== 1) refuse('initiate', 'conflict')
 
       if (ctx.nextAuthOptions) {
         await sendServerEmail({
@@ -82,14 +134,14 @@ export const purchaseUserTransferRouter = router({
   cancel: publicProcedure
     .input(z.object({purchaseUserTransferId: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const sourceUserId = await requireActor(ctx.req)
+      const sourceUserId = await requireActor(ctx.req, 'cancel')
       const id = input.purchaseUserTransferId
       return ctx.prisma.$transaction(async (tx) => {
         const transfer = await tx.purchaseUserTransfer.findUnique({where: {id}})
-        if (transfer?.sourceUserId !== sourceUserId) {
-          throw new TRPCError({code: 'FORBIDDEN'})
-        }
+        if (transfer?.sourceUserId !== sourceUserId)
+          refuse('cancel', 'not_owner')
         const now = new Date()
+        ensurePendingInvitation('cancel', transfer, now)
         const {count} = await tx.purchaseUserTransfer.updateMany({
           where: {
             id,
@@ -99,7 +151,7 @@ export const purchaseUserTransferRouter = router({
           },
           data: {transferState: 'CANCELED', canceledAt: now},
         })
-        if (count !== 1) throw conflict()
+        if (count !== 1) refuse('cancel', 'conflict')
 
         return tx.purchaseUserTransfer.create({
           data: {
@@ -114,26 +166,25 @@ export const purchaseUserTransferRouter = router({
   accept: publicProcedure
     .input(z.object({purchaseUserTransferId: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const targetUserId = await requireActor(ctx.req)
+      const targetUserId = await requireActor(ctx.req, 'accept')
       const id = input.purchaseUserTransferId
-      const user = await ctx.prisma.user.findUnique({
-        where: {id: targetUserId},
-        select: {id: true, email: true, emailVerified: true, name: true},
-      })
-      if (!user?.emailVerified) throw new TRPCError({code: 'FORBIDDEN'})
-
-      const {newPurchase, completedTransfer, stripeCustomerId} =
+      const {newPurchase, completedTransfer, stripeCustomerId, user} =
         await ctx.prisma.$transaction(async (tx) => {
           const transfer = await tx.purchaseUserTransfer.findUnique({
             where: {id},
           })
-          if (transfer?.targetUserId !== targetUserId) {
-            throw new TRPCError({code: 'FORBIDDEN'})
-          }
+          if (transfer?.targetUserId !== targetUserId)
+            refuse('accept', 'not_recipient')
+          const user = await tx.user.findUnique({
+            where: {id: targetUserId},
+            select: {id: true, email: true, emailVerified: true, name: true},
+          })
+          const now = new Date()
+          ensurePendingInvitation('accept', transfer, now)
+          if (!user?.emailVerified) refuse('accept', 'unverified')
 
           // Claim the same INITIATED row cancellation would update. Only a winner
           // can write purchase ownership or trigger external side effects.
-          const now = new Date()
           const {count} = await tx.purchaseUserTransfer.updateMany({
             where: {
               id,
@@ -144,7 +195,7 @@ export const purchaseUserTransferRouter = router({
             },
             data: {transferState: 'COMPLETED', completedAt: now},
           })
-          if (count !== 1) throw conflict()
+          if (count !== 1) refuse('accept', 'conflict')
 
           const purchase = await tx.purchase.findUniqueOrThrow({
             where: {id: transfer.purchaseId},
@@ -175,6 +226,7 @@ export const purchaseUserTransferRouter = router({
             newPurchase,
             completedTransfer,
             stripeCustomerId: charge?.merchantCustomer?.identifier,
+            user,
           }
         })
 
@@ -242,7 +294,7 @@ export const purchaseUserTransferRouter = router({
   forPurchaseId: publicProcedure
     .input(z.object({id: z.string().min(1)}))
     .query(async ({ctx, input}) => {
-      const sourceUserId = await requireActor(ctx.req)
+      const sourceUserId = await requireActor(ctx.req, 'forPurchaseId')
       return ctx.prisma.purchaseUserTransfer.findMany({
         where: {
           sourceUserId,
@@ -318,6 +370,9 @@ function defaultHtml(
           Accept License
         </mj-button>
 
+        <mj-text color='${textColor}' align='center' padding='10px 24px'>
+          ${transferInviteGuidance}
+        </mj-text>
         ${expiresText}
         <mj-text color='${textColor}' align='center' padding='10px 90px 10px 90px'>
           If you need additional help, reply!
@@ -337,5 +392,5 @@ function defaultHtml(
 function defaultText({url, host, expires}: TextEmailParams) {
   const formattedExpires = expires ? format(expires, 'PPPPppp') : null
 
-  return `Log in to ${host}\n${url}\n\nexpires at ${formattedExpires}`
+  return `Log in to ${host}\n${url}\n\n${transferInviteGuidance}\n\nexpires at ${formattedExpires}`
 }

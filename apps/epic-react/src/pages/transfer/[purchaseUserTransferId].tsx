@@ -1,4 +1,5 @@
 import * as React from 'react'
+import {transferAcceptanceMessage} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
 import {type GetServerSideProps} from 'next'
 import {getToken} from 'next-auth/jwt'
 import Layout from '@/components/app/layout'
@@ -47,9 +48,9 @@ const Welcome = ({
   const utils = trpc.useContext()
   const router = useRouter()
   const acceptTransferMutation = trpc.purchaseUserTransfer.accept.useMutation({
-    onSettled: async (data, error, variables, context) => {
+    onSuccess: async ({newPurchase}) => {
       await utils.purchaseUserTransfer.invalidate()
-      data && router.push(`/welcome?purchaseId=${data?.newPurchase.id}`)
+      await router.push(`/welcome?purchaseId=${newPurchase.id}`)
     },
   })
   const {data} = trpc.purchaseUserTransfer.byId.useQuery({
@@ -62,6 +63,11 @@ const Welcome = ({
       footer={null}
     >
       <main className="mx-auto flex w-full flex-grow flex-col items-center justify-center px-5 py-24 sm:py-32">
+        {acceptTransferMutation.error && (
+          <p role="alert" className="mx-auto max-w-xl text-center">
+            {transferAcceptanceMessage(acceptTransferMutation.error)}
+          </p>
+        )}
         {data?.transferState === 'INITIATED' && (
           <div className="flex w-full max-w-xl flex-col gap-3">
             <h1 className="text-center text-3xl font-bold">
@@ -80,7 +86,7 @@ const Welcome = ({
                   })
               }}
               className="bg-brand-red relative flex flex-shrink-0 items-center justify-center rounded-full px-5 py-2 font-semibold shadow-2xl shadow-cyan-900/50 transition hover:brightness-110 focus-visible:ring-white"
-              disabled={!data}
+              disabled={!data || acceptTransferMutation.isLoading}
             >
               accept this transfer
             </button>
