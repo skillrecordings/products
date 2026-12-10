@@ -65,13 +65,20 @@ test.each([
       .mockResolvedValue({userId: 'buyer'} as Awaited<
         ReturnType<typeof prisma.purchase.findFirst>
       >)
-    jest.mocked(prisma.user.findUnique).mockResolvedValue({
+    const buyer = {
       id: 'buyer',
+      name: null,
+      email: 'buyer@example.test',
+      emailVerified: null,
+      image: null,
+      roles: 'User',
+      fields: null,
       purchases: [
         {productId: childProductId, status},
         ...(independent ? [{productId: childProductId, status: 'Valid'}] : []),
       ],
-    } as Awaited<ReturnType<typeof prisma.user.findUnique>>)
+    }
+    jest.mocked(prisma.user.findUnique).mockResolvedValue(buyer)
     jest
       .mocked(prisma.account.findFirst)
       .mockResolvedValue({providerAccountId: 'discord-buyer'} as Awaited<
