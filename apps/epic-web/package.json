@@ -114,6 +114,7 @@
     "@vercel/og": "^0.5.4",
     "aws-sdk": "^2.1197.0",
     "axios": "1.20.0",
+    "botid": "1.5.15",
     "chart.js": "^4.4.0",
     "class-variance-authority": "^0.6.0",
     "classnames": "^2.3.1",

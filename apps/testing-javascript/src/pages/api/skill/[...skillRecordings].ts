@@ -16,6 +16,7 @@ export const paymentOptions = defaultPaymentOptions({
 
 export const skillOptions: SkillRecordingsOptions = {
   allowAnonymousFeedback: true,
+  subscribeSite: 'testing-javascript',
   site: {
     title: process.env.NEXT_PUBLIC_SITE_TITLE,
     supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL,

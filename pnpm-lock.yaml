@@ -167,6 +167,9 @@ importers:
       axios:
         specifier: 1.20.0
         version: 1.20.0
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       classnames:
         specifier: ^2.3.1
         version: 2.5.1
@@ -648,6 +651,9 @@ importers:
       axios:
         specifier: 1.20.0
         version: 1.20.0
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -1225,6 +1231,9 @@ importers:
       axios:
         specifier: 1.20.0
         version: 1.20.0
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -1721,6 +1730,9 @@ importers:
       '@vercel/og':
         specifier: ^0.5.4
         version: 0.5.20
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       classnames:
         specifier: ^2.3.1
         version: 2.5.1
@@ -2169,6 +2181,9 @@ importers:
       axios:
         specifier: 1.20.0
         version: 1.20.0
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       chart.js:
         specifier: ^4.4.0
         version: 4.4.1
@@ -3753,6 +3768,9 @@ importers:
       '@types/node-fetch':
         specifier: ^2.6.2
         version: 2.6.11
+      botid:
+        specifier: 1.5.15
+        version: 1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314)
       concurrently:
         specifier: ^7.2.2
         version: 7.6.0
@@ -20534,6 +20552,21 @@ packages:
 
   /boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
+
+  /botid@1.5.15(next@15.5.29)(react@18.3.0-canary-a870b2d54-20240314):
+    resolution: {integrity: sha512-5tbD5C1YlNQFx+bQX0Qb3knmTcv8GuMRSpcKQ7wEM2mj7JOTu+JNQXIcWo5+qrrWCdfz2VLbpSLR5TMrK3VNmw==}
+    peerDependencies:
+      next: '*'
+      react: ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      next:
+        optional: true
+      react:
+        optional: true
+    dependencies:
+      next: 15.5.29(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(react-dom@18.3.0-canary-a870b2d54-20240314)(react@18.3.0-canary-a870b2d54-20240314)
+      react: 18.3.0-canary-a870b2d54-20240314
+    dev: false
 
   /boundless-arrow-key-navigation@1.1.0(react-dom@18.3.0-canary-a870b2d54-20240314)(react@18.3.0-canary-a870b2d54-20240314):
     resolution: {integrity: sha512-i0F+eHDsc7yop8vsor5eibAGx4zZA1ZB+lDjTBWp6+5jBfOs+N2nDEpJa2LfJfnMNjbNr1uOHgRVbgYyAjBroQ==}

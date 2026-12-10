@@ -1,16 +1,10 @@
-import {getSdk, prisma} from '@skillrecordings/database'
-import type {IncomingMessage, ServerResponse} from 'http'
-import type {NextApiRequestCookies} from 'next/dist/server/api-utils'
-import {getToken} from 'next-auth/jwt'
-import {User, UserSchema} from '@skillrecordings/skill-lesson'
-import {
-  Subscriber,
-  SubscriberSchema,
-} from '@skillrecordings/skill-lesson/schemas/subscriber'
-import {fetchSubscriber} from '@skillrecordings/convertkit-sdk'
-import {serialize} from 'cookie'
 import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
-import {ParsedUrlQuery} from 'querystring'
+import {prisma} from '@skillrecordings/database'
+import type {Subscriber} from '@skillrecordings/skill-lesson/schemas/subscriber'
+import type {IncomingMessage, ServerResponse} from 'http'
+import type {ParsedUrlQuery} from 'querystring'
+import {getToken} from 'next-auth/jwt'
+import type {NextApiRequestCookies} from 'next/dist/server/api-utils'
 
 export async function loadUserForToken({
   token,
@@ -51,82 +45,41 @@ export async function loadUserForToken({
 export async function getUserAndSubscriber({
   req,
   res,
-  query,
 }: {
-  req: IncomingMessage & {
-    cookies: NextApiRequestCookies
-  }
-  res: ServerResponse
+  req: IncomingMessage & {cookies: NextApiRequestCookies}
+  res?: ServerResponse
   query?: ParsedUrlQuery
 }) {
+  res?.setHeader('Cache-Control', 'private, no-store')
   const token = await getToken({req})
-  const {getUserByEmail} = getSdk()
-
-  const parsedToken = token && UserSchema.safeParse(token)
-
-  let user: User | null = null
-  let subscriber: Subscriber | null = null
-
-  if (parsedToken?.success) {
-    user = await getUserByEmail(parsedToken.data.email)
-  }
-
-  let rawSubscriber = null
-
-  if (req.cookies['ck_subscriber']) {
-    try {
-      rawSubscriber = JSON.parse(req.cookies['ck_subscriber'])
-    } catch (e) {
-      console.debug('error parsing ck_subscriber cookie', e)
-    }
-  }
-
-  if (rawSubscriber?.id || query?.ck_subscriber_id) {
-    try {
-      rawSubscriber = await fetchSubscriber(
-        (rawSubscriber?.id || query?.ck_subscriber_id) as string,
-      )
-    } catch (e) {
-      console.log('error fetching ck_subscriber cookie', e)
-    }
-  }
-
-  const parsedSubscriber = SubscriberSchema.safeParse(rawSubscriber)
-
-  if (parsedSubscriber.success) {
-    subscriber = parsedSubscriber.data
-    user = user ? user : await getUserByEmail(subscriber.email_address)
-    res.setHeader(
-      'Set-Cookie',
-      serialize('ck_subscriber', JSON.stringify(deepOmitNull(subscriber)), {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-        maxAge: 31556952,
-      }),
-    )
-  }
-
-  return {
-    user: convertToSerializeForNextResponse(user),
-    subscriber: convertToSerializeForNextResponse(subscriber),
-  }
-}
-
-function deepOmitNull(obj: any): any {
-  if (Array.isArray(obj)) {
-    return obj.map(deepOmitNull).filter((x) => x !== null)
-  }
-
-  if (obj && typeof obj === 'object') {
-    return Object.entries(obj).reduce((acc, [key, value]) => {
-      const cleaned = deepOmitNull(value)
-      if (cleaned !== null) {
-        acc[key] = cleaned
-      }
-      return acc
-    }, {} as Record<string, any>)
-  }
-
-  return obj === null ? undefined : obj
+  const id = typeof token?.id === 'string' ? token.id : token?.sub
+  const user = id
+    ? await prisma.user.findUnique({
+        where: {id},
+        select: {
+          id: true,
+          email: true,
+          emailVerified: true,
+          name: true,
+          image: true,
+          roles: true,
+          purchases: {
+            select: {
+              id: true,
+              status: true,
+              country: true,
+              merchantChargeId: true,
+              productId: true,
+              createdAt: true,
+              totalAmount: true,
+              bulkCouponId: true,
+              bulkCoupon: {select: {maxUses: true, usedCount: true}},
+              product: {select: {id: true, name: true}},
+            },
+          },
+        },
+      })
+    : null
+  const subscriber: Subscriber | null = null
+  return {user: convertToSerializeForNextResponse(user), subscriber}
 }

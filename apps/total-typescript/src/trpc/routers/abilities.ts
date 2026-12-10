@@ -4,8 +4,6 @@ import {
   UserSchema,
 } from '@skillrecordings/skill-lesson/utils/ability'
 
-import {getSubscriberFromCookie} from '@skillrecordings/skill-lesson/utils/ck-subscriber-from-cookie'
-import {convertkitSetSubscriberCookie} from '@skillrecordings/skill-lesson/utils/ck-set-subscriber-cookie'
 import {publicProcedure, router} from '@skillrecordings/skill-lesson'
 import {getProducts} from '@skillrecordings/skill-lesson/lib/products'
 
@@ -16,12 +14,6 @@ export const abilities = router({
       process.env.DEFAULT_COUNTRY ||
       'US'
     const token = await getToken({req: ctx.req})
-    const convertkitSubscriber = await getSubscriberFromCookie(ctx.req)
-
-    convertkitSetSubscriberCookie({
-      subscriber: convertkitSubscriber,
-      res: ctx.res,
-    })
 
     let purchasedModules = []
 
@@ -34,9 +26,6 @@ export const abilities = router({
 
     return defineRulesForPurchases({
       ...(token && {user: UserSchema.parse(token)}),
-      ...(convertkitSubscriber && {
-        subscriber: convertkitSubscriber,
-      }),
       purchasedModules,
       country,
     }) as any

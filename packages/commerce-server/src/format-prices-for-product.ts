@@ -37,9 +37,11 @@ type FormatPricesForProductOptions = {
 
 async function getChainOfPurchases({
   purchase,
+  userId,
   ctx,
 }: {
   purchase: Purchase | null
+  userId: string
   ctx: Context
 }): Promise<Purchase[]> {
   if (purchase === null) {
@@ -50,7 +52,7 @@ async function getChainOfPurchases({
 
     const purchaseThisWasUpgradedFrom = upgradedFromId
       ? await getPurchase({
-          where: {id: upgradedFromId},
+          where: {id: upgradedFromId, userId},
         })
       : null
 
@@ -58,6 +60,7 @@ async function getChainOfPurchases({
       purchase,
       ...(await getChainOfPurchases({
         purchase: purchaseThisWasUpgradedFrom,
+        userId,
         ctx,
       })),
     ]
@@ -80,6 +83,7 @@ export async function getFixedDiscountForIndividualUpgrade({
   // if there is no purchase to be upgraded, then this isn't an upgrade
   // and the Fixed Discount should be 0.
   if (
+    !userId ||
     purchaseToBeUpgraded === null ||
     purchaseToBeUpgraded?.productId === undefined
   ) {
@@ -95,6 +99,7 @@ export async function getFixedDiscountForIndividualUpgrade({
   if (transitioningToUnrestrictedAccess) {
     const purchaseChain = await getChainOfPurchases({
       purchase: purchaseToBeUpgraded,
+      userId,
       ctx,
     })
 
@@ -162,26 +167,29 @@ export async function formatPricesForProduct(
     ? await getCoupon({where: {id: usedCouponId}})
     : null
 
-  const upgradeFromPurchase = upgradeFromPurchaseId
-    ? await getPurchase({
-        where: {
-          id: upgradeFromPurchaseId,
-        },
-        select: {
-          id: true,
-          bulkCoupon: {
-            select: {
-              id: true,
-            },
+  const upgradeFromPurchase =
+    userId && upgradeFromPurchaseId
+      ? await getPurchase({
+          where: {
+            id: upgradeFromPurchaseId,
+            userId,
+            status: {in: ['Valid', 'Restricted']},
           },
-          redeemedBulkCouponId: true,
-          totalAmount: true,
-          productId: true,
-          status: true,
-          upgradedFromId: true,
-        },
-      })
-    : null
+          select: {
+            id: true,
+            bulkCoupon: {
+              select: {
+                id: true,
+              },
+            },
+            redeemedBulkCouponId: true,
+            totalAmount: true,
+            productId: true,
+            status: true,
+            upgradedFromId: true,
+          },
+        })
+      : null
 
   const upgradedProduct = upgradeFromPurchase
     ? await getProduct({

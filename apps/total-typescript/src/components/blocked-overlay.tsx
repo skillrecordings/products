@@ -11,10 +11,8 @@ import {getBaseUrl} from '@skillrecordings/skill-lesson/utils/get-base-url'
 import Balancer from 'react-wrap-balancer'
 import Image from 'next/image'
 import {ProEssentialsBanner} from './book/pro-essentials-banner'
-import {
-  InviteTeam,
-  Subscribe,
-} from '@skillrecordings/skill-lesson/video/video-overlays'
+import {InviteTeam} from '@skillrecordings/skill-lesson/video/video-overlays'
+import {TutorialAccessForm} from '@skillrecordings/skill-lesson/video/tutorial-access-form'
 
 export const BlockedOverlay: React.FC<{
   product?: SanityProduct
@@ -22,7 +20,7 @@ export const BlockedOverlay: React.FC<{
   const {lesson, module} = useLesson()
   const {videoResourceId} = useVideoResource()
   const thumbnail = `${getBaseUrl()}/api/video-thumb?videoResourceId=${videoResourceId}`
-  const {refetchAbility, ability} = useMuxPlayer()
+  const {ability} = useMuxPlayer()
   const {data: ctaText} = useQuery(
     [`exercise-free-tutorial`, lesson.slug, module.slug.current],
     async () => {
@@ -73,7 +71,7 @@ export const BlockedOverlay: React.FC<{
               <h3 data-subtitle="">
                 Access all lessons in this {module.moduleType}.
               </h3>
-              <Subscribe />
+              <TutorialAccessForm />
               <p data-nospam="">No spam, unsubscribe at any time.</p>
             </div>
           </div>
