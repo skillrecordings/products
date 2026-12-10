@@ -22,6 +22,7 @@ export const paymentOptions = defaultPaymentOptions({
 })
 
 export const skillOptions: SkillRecordingsOptions = {
+  limitPublicSubscribe: true,
   allowAnonymousFeedback: true,
   site: {
     title: process.env.NEXT_PUBLIC_SITE_TITLE,

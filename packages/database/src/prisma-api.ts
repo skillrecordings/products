@@ -20,6 +20,41 @@ export function getSdk(
   {ctx = defaultContext}: SDKOptions = {ctx: defaultContext},
 ) {
   return {
+    async reserveSubscribeQuota(
+      buckets: readonly {bucketKey: string; limit: number; expiresAt: Date}[],
+    ) {
+      return await ctx.prisma.$transaction(async (tx) => {
+        // All callers lock buckets in the same dimension order. Each bucket's
+        // key includes its window, so rollover never resets a locked row.
+        for (const {bucketKey, limit, expiresAt} of buckets) {
+          await tx.$executeRaw`
+            INSERT INTO SubscribeRateBucket (bucketKey, \`count\`, expiresAt)
+            VALUES (${bucketKey}, 0, ${expiresAt})
+            ON DUPLICATE KEY UPDATE bucketKey = VALUES(bucketKey)
+          `
+          const rows = await tx.$queryRaw<{count: number}[]>`
+            SELECT \`count\` FROM SubscribeRateBucket WHERE bucketKey = ${bucketKey} FOR UPDATE
+          `
+          if (rows.length !== 1)
+            throw new Error('Subscribe quota row unavailable')
+          if (rows[0].count >= limit)
+            return {allowed: false as const, expiresAt}
+        }
+        const updated = await tx.subscribeRateBucket.updateMany({
+          where: {bucketKey: {in: buckets.map(({bucketKey}) => bucketKey)}},
+          data: {count: {increment: 1}},
+        })
+        if (updated.count !== buckets.length)
+          throw new Error('Subscribe quota reservation incomplete')
+        return {allowed: true as const}
+      })
+    },
+    async pruneExpiredSubscribeQuota(before: Date) {
+      await ctx.prisma.$executeRaw`
+        DELETE FROM SubscribeRateBucket WHERE expiresAt <= ${before}
+        ORDER BY expiresAt LIMIT 64
+      `
+    },
     async getPurchaseDetails(purchaseId: string, userId: string) {
       const allPurchases = await ctx.prisma.purchase.findMany({
         where: {

@@ -7,6 +7,9 @@ import {
 } from '@skillrecordings/convertkit-sdk'
 import {subscribeToConvertkit} from './subscribe-to-convertkit'
 import {actionRouter} from '../../../router'
+import {reservePublicSubscribe} from './subscribe-quota'
+
+jest.mock('./subscribe-quota', () => ({reservePublicSubscribe: jest.fn()}))
 
 // Stub unrelated integrations so this calls the real subscribe router offline.
 jest.mock('./convertkit-load-subscriber', () => ({}))
@@ -46,11 +49,21 @@ const subscribe = subscribeToEndpoint as jest.Mock
 const fetch = fetchSubscriber as jest.Mock
 const cookie = getConvertkitSubscriberCookie as jest.Mock
 
-function submit(body: Record<string, unknown>) {
+function submit(body: Record<string, unknown>, quota?: {clientIp?: string}) {
   return subscribeToConvertkit({
     params: {
-      req: {headers, method: 'POST', action: 'subscribe', query: {}, body},
-      options: {site: {title: 'Fixture', supportEmail: 'support@example.test'}},
+      req: {
+        headers,
+        method: 'POST',
+        action: 'subscribe',
+        query: {},
+        body,
+        clientIp: quota?.clientIp,
+      },
+      options: {
+        site: {title: 'Fixture', supportEmail: 'support@example.test'},
+        limitPublicSubscribe: quota !== undefined,
+      },
       token: null,
     },
   })
@@ -96,6 +109,7 @@ beforeEach(() => {
   subscribe.mockResolvedValue({id: 1})
   fetch.mockResolvedValue({id: 1, first_name: null})
   cookie.mockReturnValue([])
+  jest.mocked(reservePublicSubscribe).mockResolvedValue(0)
 })
 afterEach(() => warn.mockRestore())
 
@@ -202,6 +216,42 @@ test.each([
   expect(fetch).not.toHaveBeenCalled()
   expect(cookie).not.toHaveBeenCalled()
 })
+
+test('a verified human still needs a quota reservation on DB-backed sites', async () => {
+  const reserve = jest.mocked(reservePublicSubscribe)
+  reserve.mockResolvedValue(90)
+  await expect(
+    submit({email: 'fixture@example.test'}, {clientIp: '192.0.2.1'}),
+  ).resolves.toMatchObject({
+    status: 429,
+    headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Retry-After', value: '90'},
+    ],
+    body: {code: 'rate-limited'},
+  })
+  expect(reserve).toHaveBeenCalledWith('192.0.2.1', 'fixture@example.test')
+  expect(warn.mock.calls).toEqual([
+    ['subscribe_refused', {reason: 'rate-limited'}],
+  ])
+  expect(subscribe).not.toHaveBeenCalled()
+})
+
+test.each([{}, {clientIp: '192.0.2.1'}])(
+  'missing ingress IP or store failure cannot send (%j)',
+  async (quota) => {
+    jest
+      .mocked(reservePublicSubscribe)
+      .mockRejectedValue(new Error('private cause'))
+    await expect(
+      submit({email: 'fixture@example.test'}, quota),
+    ).resolves.toMatchObject({status: 503})
+    expect(warn.mock.calls).toEqual([
+      ['subscribe_refused', {reason: 'quota-unavailable'}],
+    ])
+    expect(subscribe).not.toHaveBeenCalled()
+  },
+)
 
 test('a verifier failure is a retryable refusal, never a Kit call', async () => {
   verify.mockRejectedValue(new Error('fixture private context'))

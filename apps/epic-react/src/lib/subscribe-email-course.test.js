@@ -6,6 +6,7 @@ import axios from 'axios'
 jest.mock('next/server', () => ({NextResponse: {next: jest.fn()}}))
 jest.mock('@skillrecordings/skill-api', () => ({
   verifyPublicSubscribe: jest.fn(),
+  getSubscribeClientIp: () => '192.0.2.1',
 }))
 jest.mock('axios', () => {
   const client = {post: jest.fn()}
@@ -37,6 +38,7 @@ test('the email course bridge stops before Kit when the shared guard refuses', a
   expect(verifyPublicSubscribe).toHaveBeenCalledWith(
     'reader@example.test',
     headers,
+    {clientIp: '192.0.2.1'},
   )
   expect(res.setHeader).toHaveBeenCalledWith(
     'Cache-Control',

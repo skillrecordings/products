@@ -16,6 +16,9 @@ export async function subscribeToConvertkit({
   const verified = await verifyPublicSubscribe(
     params.req.body?.email,
     params.req.headers,
+    params.options.limitPublicSubscribe
+      ? {clientIp: params.req.clientIp}
+      : undefined,
   )
   if (!verified.ok) return verified.response
 

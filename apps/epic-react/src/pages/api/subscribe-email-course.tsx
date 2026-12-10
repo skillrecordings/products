@@ -1,7 +1,10 @@
 import type {NextApiRequest, NextApiResponse} from 'next'
 import {NextResponse} from 'next/server'
 import axios from 'axios'
-import {verifyPublicSubscribe} from '@skillrecordings/skill-api'
+import {
+  getSubscribeClientIp,
+  verifyPublicSubscribe,
+} from '@skillrecordings/skill-api'
 
 const ckFormId = process.env.NEXT_PUBLIC_CONVERTKIT_REACT_SIGNUP_FORM
 const ckAxios = axios.create({
@@ -19,6 +22,7 @@ export default async function handler(
     const verified = await verifyPublicSubscribe(
       req.body?.email_address,
       req.headers,
+      {clientIp: getSubscribeClientIp(req)},
     )
     if (!verified.ok) {
       const {status, body, headers} = verified.response
