@@ -23,6 +23,7 @@ export const getServerSideProps: GetServerSideProps = async ({
     const purchase = await getPurchase({
       where: {
         id: purchaseId as string,
+        userId: sessionToken.sub,
       },
       select: {
         id: true,
@@ -59,7 +60,7 @@ export const getServerSideProps: GetServerSideProps = async ({
 
       const sanityProduct = await getActiveProduct(purchase?.productId)
 
-      res.setHeader('Cache-Control', 's-maxage=1, stale-while-revalidate')
+      res.setHeader('Cache-Control', 'private, no-store')
       return {
         props: {
           purchase: convertToSerializeForNextResponse(purchase),
