@@ -29,7 +29,7 @@ export const updateMerchantCharges = inngest.createFunction(
     id: `update-merchant-charges`,
     name: `Update Merchant Charges`,
     concurrency: {
-      limit: 10,
+      limit: 5,
     },
     throttle: {
       limit: 10,
