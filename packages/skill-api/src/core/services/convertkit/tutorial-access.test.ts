@@ -42,10 +42,10 @@ function submit(body: Record<string, unknown> = {email}) {
   })
 }
 
-it('returns the same signed subscription state for active and new readers without any field writes', async () => {
+it('uses the same response body and grants signed state only to an active reader', async () => {
   jest.mocked(hasActiveConvertkitSubscription).mockResolvedValueOnce(true)
   const active = await submit({email, fields: {arbitrary: 'value'}})
-  expect(active).toMatchObject({status: 200, body: {subscribed: true}})
+  expect(active).toMatchObject({status: 200, body: {received: true}})
   expect(hasSignedSubscriberCookie(active.cookies?.[0].value)).toBe(true)
   expect(subscribeToEndpoint).not.toHaveBeenCalled()
 
@@ -58,7 +58,7 @@ it('returns the same signed subscription state for active and new readers withou
     fields: {arbitrary: 'value'},
   })
   expect(fresh).toMatchObject({status: 200, body: active.body})
-  expect(hasSignedSubscriberCookie(fresh.cookies?.[0].value)).toBe(true)
+  expect(fresh.cookies).toBeUndefined()
   expect(subscribeToEndpoint).toHaveBeenCalledWith(
     '/forms/fixture-form/subscribe',
     {email},

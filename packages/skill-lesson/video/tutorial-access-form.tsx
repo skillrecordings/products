@@ -10,30 +10,42 @@ import {createAppAbility} from '../utils/ability'
 export function TutorialAccessForm() {
   const {refetch: refetchSubscriber} = useConvertkit()
   const {refetchAbility} = useMuxPlayer()
+  const [pendingConfirmation, setPendingConfirmation] = React.useState(false)
 
   return (
     <SubscribeToConvertkitForm
       subscribeApiURL="/api/skill/tutorial-access"
       actionLabel="Continue Watching"
-      successMessage=""
+      successMessage={
+        pendingConfirmation ? (
+          <p role="status">
+            Check your email to confirm. Then come back and enter your email to
+            unlock the lesson.
+          </p>
+        ) : (
+          ''
+        )
+      }
       errorMessage="We couldn't unlock the lesson. Please try again."
       onSuccess={async (response) => {
+        setPendingConfirmation(false)
         if (
           !response ||
-          !('subscribed' in response) ||
-          response.subscribed !== true
+          !('received' in response) ||
+          response.received !== true
         ) {
-          throw new Error('Tutorial access was not granted')
+          throw new Error('Tutorial access request was not received')
         }
-        void refetchSubscriber()
         const rules = await refetchAbility()
-        if (
-          !rules.isSuccess ||
-          !createAppAbility(rules.data).can('view', 'Content')
-        ) {
+        if (!rules.isSuccess) {
           throw new Error('Tutorial access could not be refreshed')
         }
-        tutorialAccessGrantedToast()
+        if (createAppAbility(rules.data).can('view', 'Content')) {
+          void refetchSubscriber()
+          tutorialAccessGrantedToast()
+        } else {
+          setPendingConfirmation(true)
+        }
       }}
     />
   )
