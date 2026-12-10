@@ -12,21 +12,43 @@ test('currentUser returns profile fields and provider names only', async () => {
     email: 'learner@example.test',
     image: null,
   }
-  const account = {
-    provider: 'github',
-    access_token: 'fixture-access',
-    refresh_token: 'fixture-refresh',
-    id_token: 'fixture-id',
+  const accounts = ['github', 'discord'].map((provider) => ({
+    provider,
+    access_token: `fixture-${provider}-access`,
+    refresh_token: `fixture-${provider}-refresh`,
+    id_token: `fixture-${provider}-id`,
+    oauth_token: `fixture-${provider}-token`,
+    oauth_token_secret: `fixture-${provider}-secret`,
+  }))
+  const row = {
+    ...profile,
+    emailVerified: new Date(0),
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    accounts,
   }
   const findUnique = jest.fn(
-    ({select}: {select?: {accounts: {select?: {provider: boolean}}}}) => ({
-      ...profile,
-      accounts: [
-        select?.accounts.select?.provider
-          ? {provider: account.provider}
-          : account,
-      ],
-    }),
+    ({
+      select,
+    }: {
+      select?: Record<string, boolean | {select?: {provider: boolean}}>
+    }) =>
+      select
+        ? Object.fromEntries(
+            Object.entries(row).flatMap<[string, unknown]>(([key, value]) => {
+              const selection = select[key]
+              if (selection === true) return [[key, value]]
+              if (
+                key === 'accounts' &&
+                selection &&
+                selection.select?.provider
+              ) {
+                return [[key, accounts.map(({provider}) => ({provider}))]]
+              }
+              return []
+            }),
+          )
+        : row,
   )
   const caller = userRouter.createCaller({
     prisma: {user: {findUnique}},
@@ -34,7 +56,7 @@ test('currentUser returns profile fields and provider names only', async () => {
 
   await expect(caller.currentUser()).resolves.toEqual({
     ...profile,
-    accounts: [{provider: 'github'}],
+    accounts: [{provider: 'github'}, {provider: 'discord'}],
   })
   expect(findUnique).toHaveBeenCalledWith({
     where: {id: profile.id},
