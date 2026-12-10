@@ -226,6 +226,10 @@
     ],
     "testEnvironment": "node",
     "resetMocks": true,
+    "transformIgnorePatterns": [
+      "/node_modules/\\.pnpm/(?!(copy-anything|is-what)@)",
+      "/node_modules/(?!\\.pnpm/|copy-anything/|is-what/)"
+    ],
     "transform": {
       "^.+\\.(js|jsx|ts|tsx)$": [
         "babel-jest",
