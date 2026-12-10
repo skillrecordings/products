@@ -219,10 +219,9 @@ test.each([undefined, 'unrelated'])(
       prisma: {purchaseUserTransfer: {findFirst, findMany}},
     } as unknown as TrpcContext)
     await expect(caller.byId({id: 'transfer'})).resolves.toBeNull()
-    await expect(
-      caller.forPurchaseId({id: 'purchase', sourceUserId: 'owner'}),
-    ).resolves.toEqual([])
+    const input = {id: 'purchase', sourceUserId: 'owner'}
     if (sub) {
+      await expect(caller.forPurchaseId(input)).resolves.toEqual([])
       expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -239,6 +238,19 @@ test.each([undefined, 'unrelated'])(
         },
       })
     } else {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await expect(caller.forPurchaseId(input)).rejects.toMatchObject({
+          code: 'UNAUTHORIZED',
+        })
+        expect(warn).toHaveBeenCalledWith('purchase_transfer_refused', {
+          procedure: 'forPurchaseId',
+          code: 'UNAUTHORIZED',
+          reason: 'unauthenticated',
+        })
+      } finally {
+        warn.mockRestore()
+      }
       expect(findFirst).not.toHaveBeenCalled()
       expect(findMany).not.toHaveBeenCalled()
     }

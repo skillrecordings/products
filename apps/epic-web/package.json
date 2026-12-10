@@ -35,7 +35,9 @@
   "jest": {
     "preset": "@skillrecordings/scripts/jest/next",
     "moduleNameMapper": {
-      "^uuid$": "<rootDir>/node_modules/uuid/dist/index.js"
+      "^uuid$": "<rootDir>/node_modules/uuid/dist/index.js",
+      "^inngest/(events|inngest\\.server|functions/.*)$": "<rootDir>/src/inngest/$1",
+      "^lib/discord-query$": "<rootDir>/src/lib/discord-query"
     }
   },
   "dependencies": {

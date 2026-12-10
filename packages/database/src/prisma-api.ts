@@ -11,6 +11,9 @@ import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {defaultContext as stripeContext} from '@skillrecordings/stripe-sdk'
 import Stripe from 'stripe'
 
+export const MEGA_BUNDLE_2024_PRODUCT_ID =
+  '4a3706d4-7154-45ad-b9c6-05f25fae51df'
+
 type SDKOptions = {ctx?: Context}
 
 export function getSdk(
@@ -146,13 +149,11 @@ export function getSdk(
       chargeId: string,
       status: 'Valid' | 'Refunded' | 'Disputed' | 'Banned' | 'Restricted',
     ): Promise<Purchase | undefined> {
-      const purchase = await ctx.prisma.purchase.findFirst({
-        where: {
-          merchantCharge: {
-            identifier: chargeId,
-          },
-        },
+      const purchases = await ctx.prisma.purchase.findMany({
+        where: {merchantCharge: {identifier: chargeId}},
+        orderBy: {id: 'asc'},
       })
+      const [purchase] = purchases
 
       if (purchase) {
         const charge = (await stripeContext.stripe.charges.retrieve(chargeId, {
@@ -161,26 +162,47 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
-        await ctx.prisma.merchantCharge.update({
-          where: {
-            identifier: chargeId,
-          },
-          data: {
-            amount: charge.amount,
-            net: charge.balance_transaction.net,
-            fee: charge.balance_transaction.fee,
-            refundAmount: charge.amount_refunded,
-          },
-        })
-
-        const updatedPurchase = await ctx.prisma.purchase.update({
-          where: {
-            id: purchase.id,
-          },
-          data: {
-            status: status,
-          },
-        })
+        const activeStatuses = ['Valid', 'Restricted']
+        const revokesAccess = status === 'Refunded' || status === 'Disputed'
+        const bundlePurchases = revokesAccess
+          ? purchases.filter(
+              (item) => item.productId === MEGA_BUNDLE_2024_PRODUCT_ID,
+            )
+          : []
+        // Preserve terminal parent states but revoke any active children left
+        // by legacy refunds. Publish only after all eligible rows are updated.
+        const [, , updatedPurchase] = await ctx.prisma.$transaction([
+          ctx.prisma.merchantCharge.update({
+            where: {identifier: chargeId},
+            data: {
+              amount: charge.amount,
+              net: charge.balance_transaction.net,
+              fee: charge.balance_transaction.fee,
+              refundAmount: charge.amount_refunded,
+            },
+          }),
+          ctx.prisma.purchase.updateMany({
+            where: {
+              id: {in: purchases.map(({id}) => id)},
+              ...(revokesAccess && {status: {in: activeStatuses}}),
+            },
+            data: {status},
+          }),
+          ctx.prisma.purchase.findUnique({where: {id: purchase.id}}),
+          ...(bundlePurchases.length
+            ? [
+                ctx.prisma.purchase.updateMany({
+                  where: {
+                    OR: bundlePurchases.map(({id}) => ({
+                      id: {startsWith: `${id}~`},
+                    })),
+                    status: {in: activeStatuses},
+                  },
+                  data: {status},
+                }),
+              ]
+            : []),
+        ])
         if (process.env.INNGEST_EVENT_KEY) {
           const inngest = new Inngest({
             id:
@@ -197,7 +219,7 @@ export function getSdk(
             },
           })
         }
-        return updatedPurchase
+        return updatedPurchase ?? undefined
       } else {
         throw new Error(`no-purchase-found-for-charge ${chargeId}`)
       }

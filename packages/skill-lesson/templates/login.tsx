@@ -44,6 +44,11 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
     }
     if (query.error) {
       switch (query.error) {
+        case 'OAuthEmailNotVerified':
+          toast.error(
+            'Verify your email with your sign-in provider or use an email link (code: OAuthEmailNotVerified).',
+          )
+          break
         case 'OAuthAccountNotLinked':
           toast.error(
             'Github account NOT connected. Is it already linked? Try logging out and logging in with Github to check.',

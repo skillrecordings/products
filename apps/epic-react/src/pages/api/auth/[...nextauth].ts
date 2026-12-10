@@ -1,5 +1,8 @@
 import NextAuth, {NextAuthOptions, Theme, type CookiesOptions} from 'next-auth'
-import {createOptions} from '@skillrecordings/skill-api'
+import {
+  createOptions,
+  runWithOAuthEmailLinkScope,
+} from '@skillrecordings/skill-api'
 import {NextApiRequest, NextApiResponse} from 'next'
 import Github from 'next-auth/providers/github'
 import Discord from 'next-auth/providers/discord'
@@ -79,7 +82,7 @@ export default async function NextAuthEndpoint(
   if (Array.isArray(route) && route[0] !== '_log') {
     options.logger = authErrorLogger
   }
-  NextAuth(req, res, options)
+  return runWithOAuthEmailLinkScope(() => NextAuth(req, res, options))
 }
 export const config = {
   api: {

@@ -1,12 +1,7 @@
 import {z} from 'zod'
-import {
-  getSdk,
-  prisma,
-  type PurchaseUserTransfer,
-  type PurchaseUserTransferState,
-} from '@skillrecordings/database'
-
-import {type NextAuthOptions, type Theme} from 'next-auth'
+import {getSdk} from '@skillrecordings/database'
+import {TRPCError} from '@trpc/server'
+import type {Theme} from 'next-auth'
 import process from 'process'
 import {format} from 'date-fns'
 import {getToken} from 'next-auth/jwt'
@@ -16,82 +11,75 @@ import {
   type TextEmailParams,
 } from '@skillrecordings/skill-api'
 import {publicProcedure, router} from '../trpc.server'
+import {
+  transferInviteGuidance,
+  transferRefusal,
+} from '../../lib/transfer-acceptance'
 import mjml2html from 'mjml'
 import {PURCHASE_TRANSFERRED_EVENT} from '../../inngest/events'
 import {Inngest} from 'inngest'
-import {
-  defaultContext as defaultStripeContext,
-  Stripe,
-} from '@skillrecordings/stripe-sdk'
+import {defaultContext as defaultStripeContext} from '@skillrecordings/stripe-sdk'
 
 const {stripe} = defaultStripeContext
 
-const canInitiateTransfer = async ({
-  purchaseUserTransfer,
-}: {
-  purchaseUserTransfer: PurchaseUserTransfer | null
-}) => {
-  if (!purchaseUserTransfer) {
-    return false
-  }
+const activeAt = (now: Date) => [{expiresAt: null}, {expiresAt: {gt: now}}]
 
-  const {updatePurchaseUserTransferTransferState} = getSdk()
+const refusalCodes = {
+  unauthenticated: 'UNAUTHORIZED',
+  not_owner: 'FORBIDDEN',
+  not_recipient: 'FORBIDDEN',
+  unverified: 'FORBIDDEN',
+  expired: 'CONFLICT',
+  not_available: 'CONFLICT',
+  conflict: 'CONFLICT',
+} as const
 
-  const isNotAvailable = purchaseUserTransfer.transferState !== 'AVAILABLE'
-  const isExpired =
-    purchaseUserTransfer.expiresAt &&
-    purchaseUserTransfer.expiresAt < new Date()
+type TransferProcedure = 'initiate' | 'accept' | 'cancel' | 'forPurchaseId'
+type RefusalReason = keyof typeof refusalCodes
 
-  switch (true) {
-    case isNotAvailable:
-      return false
-    case isExpired:
-      await updatePurchaseUserTransferTransferState({
-        id: purchaseUserTransfer.id,
-        transferState: 'EXPIRED',
-      })
-      return false
-  }
-
-  return true
+function refuse(procedure: TransferProcedure, reason: RefusalReason): never {
+  const code = refusalCodes[reason]
+  console.warn('purchase_transfer_refused', {procedure, code, reason})
+  const message = {
+    unauthenticated: undefined,
+    not_owner:
+      procedure === 'initiate' ? undefined : transferRefusal.wrongAccount,
+    not_recipient: transferRefusal.wrongAccount,
+    unverified: transferRefusal.unverified,
+    expired:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.expired,
+    not_available:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.unavailable,
+    conflict:
+      procedure === 'initiate'
+        ? 'This transfer is not available'
+        : transferRefusal.unavailable,
+  }[reason]
+  throw new TRPCError({code, message})
 }
 
-const initiateTransfer = async ({
-  purchaseUserTransferId,
-  toEmail,
-  nextAuthOptions,
-}: {
-  purchaseUserTransferId: string
-  toEmail: string
-  nextAuthOptions?: NextAuthOptions
-}) => {
-  const {getPurchaseUserTransferById, findOrCreateUser} = getSdk()
-  const {user: toUser} = await findOrCreateUser(toEmail.toLowerCase())
-  const purchaseUserTransfer = await getPurchaseUserTransferById({
-    id: purchaseUserTransferId,
-  })
-  const canTransfer = await canInitiateTransfer({purchaseUserTransfer})
+function ensurePendingInvitation(
+  procedure: 'accept' | 'cancel',
+  transfer: {transferState: string; expiresAt: Date | null},
+  now: Date,
+) {
+  if (transfer.transferState === 'EXPIRED') refuse(procedure, 'expired')
+  if (transfer.transferState !== 'INITIATED') refuse(procedure, 'not_available')
+  if (transfer.expiresAt && transfer.expiresAt <= now)
+    refuse(procedure, 'expired')
+}
 
-  if (canTransfer) {
-    const initiatedTransfer = await prisma.purchaseUserTransfer.update({
-      where: {id: purchaseUserTransferId},
-      data: {
-        targetUserId: toUser.id,
-        transferState: 'INITIATED',
-      },
-    })
-
-    nextAuthOptions &&
-      (await sendServerEmail({
-        email: toUser.email,
-        callbackUrl: `${process.env.NEXT_PUBLIC_URL}/transfer/${initiatedTransfer.id}`,
-        nextAuthOptions,
-        type: 'transfer',
-        html: defaultHtml,
-        text: defaultText,
-        expiresAt: initiatedTransfer.expiresAt,
-      }))
-  }
+async function requireActor(
+  req: Parameters<typeof getToken>[0]['req'],
+  procedure: TransferProcedure,
+) {
+  const token = await getToken({req})
+  if (!token?.sub) refuse(procedure, 'unauthenticated')
+  return token.sub
 }
 
 export const purchaseUserTransferRouter = router({
@@ -99,182 +87,170 @@ export const purchaseUserTransferRouter = router({
     .input(
       z.object({
         purchaseUserTransferId: z.string(),
-        email: z.string(),
+        email: z.string().trim().email(),
       }),
     )
     .mutation(async ({ctx, input}) => {
-      const {getPurchaseUserTransferById} = getSdk()
-      const purchaseUserTransfer = await getPurchaseUserTransferById({
-        id: input.purchaseUserTransferId,
+      const sourceUserId = await requireActor(ctx.req, 'initiate')
+      const id = input.purchaseUserTransferId
+      const transfer = await ctx.prisma.purchaseUserTransfer.findUnique({
+        where: {id},
       })
+      if (transfer?.sourceUserId !== sourceUserId)
+        refuse('initiate', 'not_owner')
+      const now = new Date()
+      if (transfer.transferState === 'EXPIRED') refuse('initiate', 'expired')
+      if (transfer.transferState !== 'AVAILABLE')
+        refuse('initiate', 'not_available')
+      if (transfer.expiresAt && transfer.expiresAt <= now)
+        refuse('initiate', 'expired')
 
-      if (!purchaseUserTransfer) {
-        throw new Error('No purchaseUserTransfer found')
+      const {user: recipient} = await getSdk({
+        ctx: {prisma: ctx.prisma},
+      }).findOrCreateUser(input.email.toLowerCase())
+      const {count} = await ctx.prisma.purchaseUserTransfer.updateMany({
+        where: {
+          id,
+          sourceUserId,
+          transferState: 'AVAILABLE',
+          OR: activeAt(new Date()),
+        },
+        data: {targetUserId: recipient.id, transferState: 'INITIATED'},
+      })
+      if (count !== 1) refuse('initiate', 'conflict')
+
+      if (ctx.nextAuthOptions) {
+        await sendServerEmail({
+          email: recipient.email,
+          callbackUrl: `${process.env.NEXT_PUBLIC_URL}/transfer/${id}`,
+          nextAuthOptions: ctx.nextAuthOptions,
+          type: 'transfer',
+          html: defaultHtml,
+          text: defaultText,
+          expiresAt: transfer.expiresAt,
+        })
       }
-
-      return await initiateTransfer({
-        purchaseUserTransferId: purchaseUserTransfer.id,
-        toEmail: input.email,
-        nextAuthOptions: ctx.nextAuthOptions,
-      })
     }),
   cancel: publicProcedure
-    .input(
-      z.object({
-        purchaseUserTransferId: z.string(),
-      }),
-    )
+    .input(z.object({purchaseUserTransferId: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const {getPurchaseUserTransferById} = getSdk()
-      const purchaseUserTransfer = await getPurchaseUserTransferById({
-        id: input.purchaseUserTransferId,
-      })
+      const sourceUserId = await requireActor(ctx.req, 'cancel')
+      const id = input.purchaseUserTransferId
+      return ctx.prisma.$transaction(async (tx) => {
+        const transfer = await tx.purchaseUserTransfer.findUnique({where: {id}})
+        if (transfer?.sourceUserId !== sourceUserId)
+          refuse('cancel', 'not_owner')
+        const now = new Date()
+        ensurePendingInvitation('cancel', transfer, now)
+        const {count} = await tx.purchaseUserTransfer.updateMany({
+          where: {
+            id,
+            sourceUserId,
+            transferState: 'INITIATED',
+            OR: activeAt(now),
+          },
+          data: {transferState: 'CANCELED', canceledAt: now},
+        })
+        if (count !== 1) refuse('cancel', 'conflict')
 
-      if (!purchaseUserTransfer) {
-        throw new Error('No purchaseUserTransfer found')
-      }
-
-      if (purchaseUserTransfer.transferState !== 'INITIATED') {
-        throw new Error('This transfer is not available')
-      }
-
-      await prisma.purchaseUserTransfer.update({
-        where: {id: purchaseUserTransfer.id},
-        data: {
-          transferState: 'CANCELED',
-          canceledAt: new Date(),
-        },
-      })
-
-      return await prisma.purchaseUserTransfer.create({
-        data: {
-          purchaseId: purchaseUserTransfer.purchaseId,
-          transferState: 'AVAILABLE',
-          expiresAt: purchaseUserTransfer.expiresAt,
-          sourceUserId: purchaseUserTransfer.sourceUserId,
-        },
+        return tx.purchaseUserTransfer.create({
+          data: {
+            purchaseId: transfer.purchaseId,
+            transferState: 'AVAILABLE',
+            expiresAt: transfer.expiresAt,
+            sourceUserId,
+          },
+        })
       })
     }),
   accept: publicProcedure
-    .input(
-      z.object({
-        purchaseUserTransferId: z.string(),
-      }),
-    )
+    .input(z.object({purchaseUserTransferId: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const token = await getToken({req: ctx.req})
-      const {
-        updatePurchaseUserTransferTransferState,
-        getPurchaseUserTransferById,
-        getUserById,
-      } = getSdk()
-      const purchaseUserTransfer = await getPurchaseUserTransferById({
-        id: input.purchaseUserTransferId,
-      })
-      const user = token
-        ? await getUserById({
+      const targetUserId = await requireActor(ctx.req, 'accept')
+      const id = input.purchaseUserTransferId
+      const {newPurchase, completedTransfer, stripeCustomerId, user} =
+        await ctx.prisma.$transaction(async (tx) => {
+          const transfer = await tx.purchaseUserTransfer.findUnique({
+            where: {id},
+          })
+          if (transfer?.targetUserId !== targetUserId)
+            refuse('accept', 'not_recipient')
+          const user = await tx.user.findUnique({
+            where: {id: targetUserId},
+            select: {id: true, email: true, emailVerified: true, name: true},
+          })
+          const now = new Date()
+          ensurePendingInvitation('accept', transfer, now)
+          if (!user?.emailVerified) refuse('accept', 'unverified')
+
+          // Claim the same INITIATED row cancellation would update. Only a winner
+          // can write purchase ownership or trigger external side effects.
+          const {count} = await tx.purchaseUserTransfer.updateMany({
             where: {
-              id: token.sub as string,
+              id,
+              targetUserId,
+              transferState: 'INITIATED',
+              OR: activeAt(now),
+              targetUser: {is: {email: user.email, emailVerified: {not: null}}},
+            },
+            data: {transferState: 'COMPLETED', completedAt: now},
+          })
+          if (count !== 1) refuse('accept', 'conflict')
+
+          const purchase = await tx.purchase.findUniqueOrThrow({
+            where: {id: transfer.purchaseId},
+            select: {
+              merchantCharge: {select: {id: true, merchantCustomer: true}},
             },
           })
-        : null
+          const charge = purchase.merchantCharge
+          if (charge?.merchantCustomer) {
+            await tx.merchantCharge.update({
+              where: {id: charge.id},
+              data: {userId: targetUserId},
+            })
+            await tx.merchantCustomer.update({
+              where: {id: charge.merchantCustomer.id},
+              data: {userId: targetUserId},
+            })
+          }
 
-      if (!user) {
-        throw new Error('No user found')
-      }
-
-      if (!purchaseUserTransfer) {
-        throw new Error('No purchaseUserTransfer found')
-      }
-
-      if (purchaseUserTransfer.targetUserId !== user.id) {
-        throw new Error('You are not the target user')
-      }
-
-      if (purchaseUserTransfer.transferState !== 'INITIATED') {
-        throw new Error('This transfer is not available')
-      }
-
-      if (
-        purchaseUserTransfer.expiresAt &&
-        purchaseUserTransfer.expiresAt < new Date()
-      ) {
-        await updatePurchaseUserTransferTransferState({
-          id: purchaseUserTransfer.id,
-          transferState: 'EXPIRED',
-        })
-        throw new Error('This transfer has expired')
-      }
-
-      const purchase = await prisma.purchase.findUnique({
-        where: {
-          id: purchaseUserTransfer.purchaseId,
-        },
-        select: {
-          merchantCharge: {
-            select: {
-              id: true,
-              merchantCustomer: true,
-            },
-          },
-        },
-      })
-
-      if (!purchase) {
-        throw new Error('No purchase found')
-      }
-
-      if (purchase?.merchantCharge?.merchantCustomer) {
-        const {identifier} = purchase.merchantCharge.merchantCustomer
-        const existingCustomer = (await stripe.customers.retrieve(
-          identifier,
-        )) as Stripe.Response<Stripe.Customer>
-
-        await stripe.customers.update(identifier, {
-          email: user.email,
-          name: user.name || existingCustomer.name || user.email,
+          const newPurchase = await tx.purchase.update({
+            where: {id: transfer.purchaseId, userId: transfer.sourceUserId},
+            data: {userId: targetUserId},
+            select: {id: true},
+          })
+          const completedTransfer =
+            await tx.purchaseUserTransfer.findUniqueOrThrow({where: {id}})
+          return {
+            newPurchase,
+            completedTransfer,
+            stripeCustomerId: charge?.merchantCustomer?.identifier,
+            user,
+          }
         })
 
-        const updateCharge = prisma.merchantCharge.update({
-          where: {
-            id: purchase.merchantCharge.id,
-          },
-          data: {
-            userId: user.id,
-          },
-        })
-
-        const updateCustomer = prisma.merchantCustomer.update({
-          where: {
-            id: purchase.merchantCharge.merchantCustomer.id,
-          },
-          data: {
-            userId: user.id,
-          },
-        })
-
-        await prisma.$transaction([updateCharge, updateCustomer])
+      // A failed notification or Stripe sync must not present a committed transfer
+      // as failed. Keep both effects outside the transaction and report failures.
+      const afterCommit: Promise<unknown>[] = []
+      if (stripeCustomerId) {
+        afterCommit.push(
+          (async () => {
+            const customer = await stripe.customers.retrieve(stripeCustomerId)
+            await stripe.customers.update(stripeCustomerId, {
+              email: user.email,
+              name:
+                user.name ||
+                ('name' in customer && customer.name) ||
+                user.email,
+            })
+          })().catch(() =>
+            console.error('purchase_transfer_stripe_sync_failed', {
+              transferId: id,
+            }),
+          ),
+        )
       }
-
-      const updatePurchase = prisma.purchase.update({
-        where: {
-          id: purchaseUserTransfer.purchaseId,
-        },
-        data: {
-          userId: user.id,
-        },
-      })
-
-      const updatePurchaseUserTransfer = prisma.purchaseUserTransfer.update({
-        where: {
-          id: purchaseUserTransfer.id,
-        },
-        data: {
-          transferState: 'COMPLETED',
-          completedAt: new Date(),
-        },
-      })
-
       if (process.env.INNGEST_EVENT_KEY) {
         const inngest = new Inngest({
           id:
@@ -283,27 +259,25 @@ export const purchaseUserTransferRouter = router({
             'Purchase Transfer',
           eventKey: process.env.INNGEST_EVENT_KEY,
         })
-
-        await inngest.send({
-          name: PURCHASE_TRANSFERRED_EVENT,
-          data: {
-            purchaseId: purchaseUserTransfer.purchaseId,
-            sourceUserId: purchaseUserTransfer.sourceUserId,
-            targetUserId: purchaseUserTransfer.targetUserId,
-          },
-          user,
-        })
+        afterCommit.push(
+          inngest
+            .send({
+              name: PURCHASE_TRANSFERRED_EVENT,
+              data: {
+                purchaseId: newPurchase.id,
+                sourceUserId: completedTransfer.sourceUserId,
+                targetUserId,
+              },
+              user: {id: user.id, email: user.email},
+            })
+            .catch(() =>
+              console.error('purchase_transfer_event_failed', {transferId: id}),
+            ),
+        )
       }
+      await Promise.all(afterCommit)
 
-      const [newPurchase, completedTransfer] = await prisma.$transaction([
-        updatePurchase,
-        updatePurchaseUserTransfer,
-      ])
-
-      return {
-        newPurchase,
-        completedTransfer,
-      }
+      return {newPurchase, completedTransfer}
     }),
   byId: publicProcedure
     .input(
@@ -329,19 +303,12 @@ export const purchaseUserTransferRouter = router({
       })
     }),
   forPurchaseId: publicProcedure
-    .input(
-      z.object({
-        id: z.string().optional(),
-        sourceUserId: z.string().optional(),
-      }),
-    )
+    .input(z.object({id: z.string().min(1)}))
     .query(async ({ctx, input}) => {
-      const token = await getToken({req: ctx.req})
-      if (!token?.sub || !input.id) return []
-
-      return await ctx.prisma.purchaseUserTransfer.findMany({
+      const sourceUserId = await requireActor(ctx.req, 'forPurchaseId')
+      return ctx.prisma.purchaseUserTransfer.findMany({
         where: {
-          sourceUserId: token.sub,
+          sourceUserId,
           purchaseId: input.id,
           expiresAt: {
             gte: new Date(),
@@ -414,6 +381,9 @@ function defaultHtml(
           Accept License
         </mj-button>
 
+        <mj-text color='${textColor}' align='center' padding='10px 24px'>
+          ${transferInviteGuidance}
+        </mj-text>
         ${expiresText}
         <mj-text color='${textColor}' align='center' padding='10px 90px 10px 90px'>
           If you need additional help, reply!
@@ -433,5 +403,5 @@ function defaultHtml(
 function defaultText({url, host, expires}: TextEmailParams) {
   const formattedExpires = expires ? format(expires, 'PPPPppp') : null
 
-  return `Log in to ${host}\n${url}\n\nexpires at ${formattedExpires}`
+  return `Log in to ${host}\n${url}\n\n${transferInviteGuidance}\n\nexpires at ${formattedExpires}`
 }

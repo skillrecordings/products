@@ -3,11 +3,17 @@ import {
   normalizeEmailIdentity,
   Prisma,
   PrismaClient,
+  type User,
 } from '@skillrecordings/database'
 import type {Adapter, AdapterAccount} from 'next-auth/adapters'
 import {addSeconds, isAfter} from 'date-fns'
 
-export function PrismaAdapter(p: PrismaClient): Adapter {
+type SkillPrismaAdapter = Omit<Adapter, 'getUserByEmail'> &
+  Required<Pick<Adapter, 'getUserByAccount' | 'getUser'>> & {
+    getUserByEmail(email: string): Promise<User | null>
+  }
+
+export function PrismaAdapter(p: PrismaClient): SkillPrismaAdapter {
   return {
     // @ts-ignore
     createUser: (data) => p.user.create({data}),

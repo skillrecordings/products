@@ -1,4 +1,5 @@
 import {trpc} from '../trpc/trpc.client'
+import {transferCancellationMessage} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
 import {useForm} from 'react-hook-form'
 import {PurchaseUserTransfer} from '@skillrecordings/database'
 import * as React from 'react'
@@ -83,6 +84,9 @@ export const Transfer = ({
 
   return (
     <div id="purchase-transfer" className={className}>
+      {cancelMutation.error && (
+        <p role="alert">{transferCancellationMessage(cancelMutation.error)}</p>
+      )}
       {purchaseUserTransfers.map((purchaseUserTransfer) => {
         const STATE = purchaseUserTransfer.transferState
 
@@ -125,6 +129,7 @@ export const Transfer = ({
                 </h2>
                 <Button
                   variant="secondary"
+                  disabled={cancelMutation.isLoading}
                   onClick={() => {
                     cancelMutation.mutate({
                       purchaseUserTransferId: purchaseUserTransfer.id,
