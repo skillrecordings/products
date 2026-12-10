@@ -208,10 +208,12 @@ test('upgrade PPP purchase to unrestricted access', async () => {
   )
 
   const expectedPrice = mockPrice.unitAmount.toNumber() - originalPurchasePrice
+  mockCtx.prisma.purchase.findMany.mockResolvedValue([])
 
   const product = await formatPricesForProduct({
     productId: DEFAULT_PRODUCT_ID,
     upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+    userId: 'default-user',
     country: 'US',
     ctx,
   })
@@ -230,6 +232,7 @@ test('upgrade PPP Purchase to Bundle w/ Unrestricted Access', async () => {
   const product = await formatPricesForProduct({
     productId: UPGRADE_PRODUCT_ID,
     upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+    userId: 'default-user',
     country: 'US',
     ctx,
   })
@@ -425,6 +428,7 @@ test('applies fixed discount for all previous purchases on PPP upgrade', async (
   const product = await formatPricesForProduct({
     productId: UPGRADE_PRODUCT_ID,
     upgradeFromPurchaseId: UPGRADED_PPP_PURCHASE_ID,
+    userId: 'default-user',
     ctx,
   })
 
@@ -475,6 +479,7 @@ test('PPP can be forced to not auto-apply for upgrade', async () => {
     upgradeFromPurchaseId: UPGRADE_PURCHASE_ID,
     country: 'IN',
     autoApplyPPP: false, // <-- instructing price formatter to *not* auto-apply PPP
+    userId: 'default-user',
     ctx,
   })
 

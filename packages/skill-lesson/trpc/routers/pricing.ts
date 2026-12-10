@@ -28,17 +28,12 @@ const PricingFormattedInputSchema = z.object({
 })
 
 const checkForAnyAvailableUpgrades = async ({
-  upgradeFromPurchaseId,
   productId,
   purchases,
 }: {
-  upgradeFromPurchaseId: string | undefined
   productId: string
   purchases: Array<{id: string; productId: string; status: string}>
-  country: string
 }) => {
-  if (upgradeFromPurchaseId) return upgradeFromPurchaseId
-
   const {availableUpgradesForProduct} = getSdk()
   const validPurchases = getValidPurchases(purchases)
   const productIdsAlreadyPurchased = validPurchases.map(
@@ -168,7 +163,7 @@ export const pricing = router({
         quantity,
         couponId,
         merchantCoupon,
-        upgradeFromPurchaseId: _upgradeFromPurchaseId,
+        upgradeFromPurchaseId: requestedUpgradeId,
         autoApplyPPP,
       } = input
       const {getPurchasesForUser} = getSdk()
@@ -185,25 +180,28 @@ export const pricing = router({
         process.env.DEFAULT_COUNTRY ||
         'US'
 
-      let upgradeFromPurchaseId = await checkForAnyAvailableUpgrades({
-        upgradeFromPurchaseId: _upgradeFromPurchaseId,
-        productId,
-        purchases,
-        country,
-      })
-
-      const restrictedPurchase = purchases.find((purchase) => {
-        return (
-          purchase.productId === productId && purchase.status === 'Restricted'
-        )
-      })
-
-      if (restrictedPurchase) {
-        const validPurchase = purchases.find((purchase) => {
-          return purchase.productId === productId && purchase.status === 'Valid'
+      let upgradeFromPurchaseId: string | undefined
+      if (requestedUpgradeId !== undefined) {
+        // Resolve only from session purchases. Invalid explicit selections get a
+        // regular quote, not an existence signal or a different automatic upgrade.
+        upgradeFromPurchaseId = verifiedUserId
+          ? purchases.find(({id}) => id === requestedUpgradeId)?.id
+          : undefined
+      } else {
+        upgradeFromPurchaseId = await checkForAnyAvailableUpgrades({
+          productId,
+          purchases,
         })
-
-        if (!validPurchase) {
+        const restrictedPurchase = purchases.find(
+          (purchase) =>
+            purchase.productId === productId &&
+            purchase.status === 'Restricted',
+        )
+        const hasFullAccess = purchases.some(
+          (purchase) =>
+            purchase.productId === productId && purchase.status === 'Valid',
+        )
+        if (restrictedPurchase && !hasFullAccess) {
           upgradeFromPurchaseId = restrictedPurchase.id
         }
       }
