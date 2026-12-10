@@ -1,11 +1,18 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import Layout from 'components/app/layout'
+import {PurchaseType} from '@skillrecordings/commerce-server'
+import {getSdk} from '@skillrecordings/database'
+import {loadCheckoutReturn} from '@skillrecordings/skill-lesson/lib/get-verified-checkout-return'
 import {
-  convertToSerializeForNextResponse,
-  PurchaseType,
-} from '@skillrecordings/commerce-server'
-import {getSdk, Purchase} from '@skillrecordings/database'
+  CheckoutReturnThanks,
+  type GuestCheckoutReturn,
+} from '@skillrecordings/skill-lesson/lib/checkout-return-thanks'
+import {getToken} from 'next-auth/jwt'
+import {
+  type OwnedCheckoutPurchase,
+  projectOwnedCheckoutPurchase,
+} from '@skillrecordings/skill-lesson/lib/owned-checkout-purchase'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/legacy/image'
 import Balancer from 'react-wrap-balancer'
@@ -18,51 +25,52 @@ import {getPostPurchaseThanksText} from 'utils/get-post-purchase-thanks-text'
 import {paymentOptions} from 'pages/api/skill/[...skillRecordings]'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query} = context
-
-  const session_id =
-    query.session_id instanceof Array ? query.session_id[0] : query.session_id
-
-  const paymentProvider = paymentOptions.providers.stripe
-
-  if (!session_id || !paymentProvider) {
+  const {query, req, res} = context
+  res.setHeader('Cache-Control', 'private, no-store')
+  const token = await getToken({req})
+  const checkout = await loadCheckoutReturn({
+    stripe: paymentOptions.providers.stripe,
+    subject: token?.sub,
+    sessionId: query.session_id,
+    purchaseId: query.purchaseId,
+    provider: query.provider,
+    sdk: getSdk(),
+  })
+  if (!checkout) return {notFound: true}
+  if (checkout.kind === 'owner_fallback') {
+    return {redirect: {destination: '/invoices', permanent: false}}
+  }
+  if (checkout.kind === 'guest') {
     return {
-      notFound: true,
+      props: {
+        guestCheckoutReturn: {merchantChargeId: checkout.merchantChargeId},
+      },
     }
   }
 
-  const purchaseInfo = await paymentProvider.getPurchaseInfo(session_id)
-
-  const {
-    email,
-    chargeIdentifier,
-    quantity: seatsPurchased,
-    product: merchantProduct,
-    purchaseType,
-  } = purchaseInfo
-
-  const stripeProductName = merchantProduct.name
-
-  const purchase = await getSdk().getPurchaseForStripeCharge(chargeIdentifier)
-
-  if (!purchase || !email) {
+  const {info, purchase} = checkout
+  if (!info?.email) {
     return {
-      notFound: true,
+      props: {
+        ownerReceipt: {
+          purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
+          productName: purchase.product.name,
+        },
+      },
     }
   }
+  const {email, quantity: seatsPurchased, purchaseType} = info
+  const stripeProductName = info.product.name
 
   const product = await getProduct(purchase.productId)
 
   return {
     props: {
-      purchase: convertToSerializeForNextResponse({
-        ...purchase,
-        totalAmount: purchase.totalAmount.toString(),
-      }),
+      purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
       email,
       seatsPurchased,
       purchaseType,
-      bulkCouponId: purchase.bulkCoupon?.id || null,
+      bulkCouponId: purchase.bulkCouponId,
       product: product || null,
       stripeProductName,
     },
@@ -158,7 +166,7 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: Product
     stripeProductName: string
-    purchase: Purchase
+    purchase: OwnedCheckoutPurchase | null
   }>
 > = ({
   email,
@@ -197,15 +205,17 @@ const ThanksVerify: React.FC<
               product={product}
               email={email}
             />
-            <div className="w-full max-w-md pt-8">
-              <h3 className="pb-2 text-sm font-medium">Your invoice</h3>
-              <InvoiceCard
-                target="_blank"
-                className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
-                purchase={{product: {name: stripeProductName}, ...purchase}}
-              />
-            </div>
-            <PurchaseTransfer purchase={purchase} />
+            {purchase?.merchantChargeId && (
+              <div className="w-full max-w-md pt-8">
+                <h3 className="pb-2 text-sm font-medium">Your invoice</h3>
+                <InvoiceCard
+                  target="_blank"
+                  className="w-full p-4 [&_[data-content]]:flex-col [&_[data-content]]:items-start"
+                  purchase={{product: {name: stripeProductName}, ...purchase}}
+                />
+              </div>
+            )}
+            {purchase && <PurchaseTransfer purchase={purchase} />}
           </div>
           <div className="col-span-5 flex flex-col items-center justify-center bg-gradient-to-tr from-primary to-indigo-500 pb-10 pt-16 text-primary-foreground selection:bg-gray-900 sm:pb-24 sm:pt-24 lg:rounded-md">
             <div className="flex max-w-screen-sm flex-col gap-10 sm:px-10 lg:px-16">
@@ -221,7 +231,7 @@ const ThanksVerify: React.FC<
 
 const PurchaseTransfer: React.FC<{
   bulkCouponId?: string
-  purchase: {id: string; userId: string | null}
+  purchase: {id: string}
 }> = ({bulkCouponId, purchase}) => {
   const {data: purchaseUserTransfers, refetch} =
     trpc.purchaseUserTransfer.forPurchaseId.useQuery({
@@ -244,4 +254,35 @@ const PurchaseTransfer: React.FC<{
   )
 }
 
-export default ThanksVerify
+type CheckoutPageProps =
+  | {guestCheckoutReturn: GuestCheckoutReturn}
+  | {ownerReceipt: {purchase: OwnedCheckoutPurchase; productName: string}}
+  | React.ComponentProps<typeof ThanksVerify>
+
+export default function CheckoutPage(props: CheckoutPageProps) {
+  if ('guestCheckoutReturn' in props) {
+    return (
+      <Layout meta={{title: 'Purchase Successful'}}>
+        <CheckoutReturnThanks {...props.guestCheckoutReturn} />
+      </Layout>
+    )
+  }
+  if ('ownerReceipt' in props) {
+    const {purchase, productName} = props.ownerReceipt
+    return (
+      <Layout meta={{title: 'Purchase Successful'}}>
+        <main className="mx-auto max-w-2xl px-5 py-16">
+          <h1 className="mb-6 text-3xl font-bold">
+            Thank you for your purchase
+          </h1>
+          {purchase.merchantChargeId && (
+            <InvoiceCard
+              purchase={{...purchase, product: {name: productName}}}
+            />
+          )}
+        </main>
+      </Layout>
+    )
+  }
+  return <ThanksVerify {...props} />
+}

@@ -1,10 +1,7 @@
 import * as React from 'react'
 import {GetServerSideProps} from 'next'
 import Layout from '@/components/layout'
-import {
-  convertToSerializeForNextResponse,
-  type PurchaseType,
-} from '@skillrecordings/commerce-server'
+import {type PurchaseType} from '@skillrecordings/commerce-server'
 import type {SanityProduct} from '@skillrecordings/commerce-server/dist/@types'
 import {
   EXISTING_BULK_COUPON,
@@ -12,7 +9,17 @@ import {
   NEW_BULK_COUPON,
   NEW_INDIVIDUAL_PURCHASE,
 } from '@skillrecordings/types'
-import {getSdk, Purchase} from '@skillrecordings/database'
+import {getToken} from 'next-auth/jwt'
+import {
+  type OwnedCheckoutPurchase,
+  projectOwnedCheckoutPurchase,
+} from '@skillrecordings/skill-lesson/lib/owned-checkout-purchase'
+import {getSdk} from '@skillrecordings/database'
+import {loadCheckoutReturn} from '@skillrecordings/skill-lesson/lib/get-verified-checkout-return'
+import {
+  CheckoutReturnThanks,
+  type GuestCheckoutReturn,
+} from '@skillrecordings/skill-lesson/lib/checkout-return-thanks'
 import CopyInviteLink from '@skillrecordings/skill-lesson/team/copy-invite-link'
 import Image from 'next/legacy/image'
 import Balancer from 'react-wrap-balancer'
@@ -24,41 +31,42 @@ import {MailIcon} from '@heroicons/react/solid'
 import {paymentOptions} from '../api/skill/[...skillRecordings]'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query} = context
-
-  const provider =
-    (query.provider instanceof Array ? query.provider[0] : query.provider) ||
-    'stripe'
-  const session_id =
-    query.session_id instanceof Array ? query.session_id[0] : query.session_id
-
-  const paymentProvider = paymentOptions.getProvider(provider)
-
-  if (!session_id || !paymentProvider) {
+  const {query, req, res} = context
+  res.setHeader('Cache-Control', 'private, no-store')
+  const token = await getToken({req})
+  const checkout = await loadCheckoutReturn({
+    stripe: paymentOptions.providers.stripe,
+    subject: token?.sub,
+    sessionId: query.session_id,
+    purchaseId: query.purchaseId,
+    provider: query.provider,
+    sdk: getSdk(),
+  })
+  if (!checkout) return {notFound: true}
+  if (checkout.kind === 'owner_fallback') {
+    return {redirect: {destination: '/invoices', permanent: false}}
+  }
+  if (checkout.kind === 'guest') {
     return {
-      notFound: true,
+      props: {
+        guestCheckoutReturn: {merchantChargeId: checkout.merchantChargeId},
+      },
     }
   }
 
-  const purchaseInfo = await paymentProvider.getPurchaseInfo(session_id)
-
-  const {
-    email,
-    chargeIdentifier,
-    quantity: seatsPurchased,
-    product,
-    purchaseType,
-  } = purchaseInfo
-
-  const stripeProductName = product.name
-
-  const purchase = await getSdk().getPurchaseForStripeCharge(chargeIdentifier)
-
-  if (!purchase || !email) {
+  const {info, purchase} = checkout
+  if (!info?.email) {
     return {
-      notFound: true,
+      props: {
+        ownerReceipt: {
+          purchase: projectOwnedCheckoutPurchase(purchase, token?.sub),
+          productName: purchase.product.name,
+        },
+      },
     }
   }
+  const {email, quantity: seatsPurchased, purchaseType} = info
+  const stripeProductName = info.product.name
 
   const products = await getAllProducts()
   const purchasedProduct = first(
@@ -69,11 +77,15 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   return {
     props: {
-      purchase: convertToSerializeForNextResponse(purchase),
+      purchase: {
+        merchantChargeId: purchase.merchantChargeId,
+        totalAmount: purchase.totalAmount.toNumber(),
+        createdAt: purchase.createdAt.toISOString(),
+      },
       email,
       seatsPurchased,
       purchaseType,
-      bulkCouponId: purchase.bulkCoupon?.id || null,
+      bulkCouponId: purchase.bulkCouponId,
       product: purchasedProduct || null,
       stripeProductName,
     },
@@ -188,7 +200,11 @@ const ThanksVerify: React.FC<
     bulkCouponId: string
     product: SanityDocument
     stripeProductName: string
-    purchase: Purchase
+    purchase: {
+      merchantChargeId: string | null
+      totalAmount: number
+      createdAt: string
+    }
   }>
 > = ({
   email,
@@ -278,4 +294,35 @@ const ThanksVerify: React.FC<
   )
 }
 
-export default ThanksVerify
+type CheckoutPageProps =
+  | {guestCheckoutReturn: GuestCheckoutReturn}
+  | {ownerReceipt: {purchase: OwnedCheckoutPurchase; productName: string}}
+  | React.ComponentProps<typeof ThanksVerify>
+
+export default function CheckoutPage(props: CheckoutPageProps) {
+  if ('guestCheckoutReturn' in props) {
+    return (
+      <Layout footer={null} meta={{title: 'Purchase Successful'}}>
+        <CheckoutReturnThanks {...props.guestCheckoutReturn} />
+      </Layout>
+    )
+  }
+  if ('ownerReceipt' in props) {
+    const {purchase, productName} = props.ownerReceipt
+    return (
+      <Layout footer={null} meta={{title: 'Purchase Successful'}}>
+        <main className="mx-auto max-w-2xl px-5 py-16">
+          <h1 className="mb-6 text-3xl font-bold">
+            Thank you for your purchase
+          </h1>
+          {purchase.merchantChargeId && (
+            <InvoiceCard
+              purchase={{...purchase, product: {name: productName}}}
+            />
+          )}
+        </main>
+      </Layout>
+    )
+  }
+  return <ThanksVerify {...props} />
+}

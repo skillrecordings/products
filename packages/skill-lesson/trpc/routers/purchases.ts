@@ -12,14 +12,14 @@ export const purchasesRouter = router({
         purchaseId: z.string().nullish(),
       }),
     )
-    .query(async ({input: {purchaseId}}) => {
-      const {getPurchase} = getSdk()
+    .query(async ({ctx, input: {purchaseId}}) => {
+      const token = await getToken({req: ctx.req})
+      if (!purchaseId || !token?.sub) return null
 
-      return purchaseId
-        ? await getPurchase({
-            where: {id: purchaseId},
-          })
-        : null
+      return ctx.prisma.purchase.findFirst({
+        where: {id: purchaseId, userId: token.sub},
+        select: {productId: true, status: true},
+      })
     }),
   getPurchaseDetailsById: publicProcedure
     .input(

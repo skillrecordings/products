@@ -7,7 +7,7 @@ export async function getCouponForCode(
 ) {
   const {getCoupon} = getSdk()
 
-  let couponFromCode =
+  const couponFromCode =
     code &&
     (await getCoupon({
       where: {OR: [{id: code as string}, {code: code as string}]},
@@ -15,7 +15,11 @@ export async function getCouponForCode(
 
   if (couponFromCode) {
     return {
-      ...couponFromCode,
+      id: couponFromCode.id,
+      percentageDiscount: couponFromCode.percentageDiscount,
+      expires: couponFromCode.expires,
+      restrictedToProductId: couponFromCode.restrictedToProductId,
+      merchantCouponId: couponFromCode.merchantCouponId,
       ...validateCoupon(couponFromCode, productIds),
     }
   }

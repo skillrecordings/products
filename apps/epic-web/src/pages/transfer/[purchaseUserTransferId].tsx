@@ -1,49 +1,20 @@
 import * as React from 'react'
-import {transferAcceptanceMessage} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
-import {GetServerSideProps} from 'next'
-import {getToken} from 'next-auth/jwt'
 import {
-  getSdk,
-  Purchase,
-  PurchaseUserTransfer,
-  User,
-} from '@skillrecordings/database'
-import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
+  transferAcceptanceMessage,
+  transferWrongAccountMessage,
+} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
+import {getTransferInvitationPage} from '@skillrecordings/skill-lesson/lib/transfer-invitation-page.server'
 import {useRouter} from 'next/router'
 import Link from 'next/link'
 import {trpc} from 'trpc/trpc.client'
 import Layout from 'components/app/layout'
 
-export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
-  const purchaseUserTransferId = params?.purchaseUserTransferId as string
-  const token = await getToken({req})
-  const {getPurchaseUserTransferById} = getSdk()
-  const purchaseUserTransfer = await getPurchaseUserTransferById({
-    id: purchaseUserTransferId,
-  })
-
-  if (!purchaseUserTransfer || !token) {
-    return {
-      notFound: true,
-    }
-  }
-
-  return {
-    props: {
-      purchaseUserTransfer:
-        convertToSerializeForNextResponse(purchaseUserTransfer),
-    },
-  }
-}
+export const getServerSideProps = getTransferInvitationPage
 
 const Welcome = ({
   purchaseUserTransfer,
 }: {
-  purchaseUserTransfer: PurchaseUserTransfer & {
-    purchase: Purchase
-    sourceUser: User
-    targetUser: User | null
-  }
+  purchaseUserTransfer: {id: string}
 }) => {
   const utils = trpc.useContext()
   const router = useRouter()
@@ -64,6 +35,11 @@ const Welcome = ({
         {acceptTransferMutation.error && (
           <p role="alert" className="mx-auto max-w-xl text-center">
             {transferAcceptanceMessage(acceptTransferMutation.error)}
+          </p>
+        )}
+        {data === null && !acceptTransferMutation.error && (
+          <p role="alert" className="mx-auto max-w-xl text-center">
+            {transferWrongAccountMessage}
           </p>
         )}
         {data?.transferState === 'INITIATED' && (

@@ -73,7 +73,10 @@ export const Transfer = ({
   withTitle = true,
   refetch,
 }: {
-  purchaseUserTransfers: PurchaseUserTransfer[]
+  purchaseUserTransfers: Pick<
+    PurchaseUserTransfer,
+    'id' | 'purchaseId' | 'transferState'
+  >[]
   refetch: () => Promise<any>
   className?: string
   withTitle?: boolean

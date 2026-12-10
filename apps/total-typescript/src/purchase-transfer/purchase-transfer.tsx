@@ -75,7 +75,10 @@ export const Transfer = ({
   purchaseUserTransfers,
   refetch,
 }: {
-  purchaseUserTransfers: PurchaseUserTransfer[]
+  purchaseUserTransfers: Pick<
+    PurchaseUserTransfer,
+    'id' | 'purchaseId' | 'transferState'
+  >[]
   refetch: () => Promise<any>
 }) => {
   const cancelMutation = trpc.purchaseUserTransfer.cancel.useMutation({

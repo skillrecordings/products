@@ -19,11 +19,10 @@ export const StripeProvider: StripeProviderFunction = (config) => {
           apiVersion: config.apiVersion,
         })
 
-  const getStripePurchaseInfo = async (checkoutSessionId: string) => {
-    const {getCheckoutSession} = getStripeSdk({ctx: {stripe: stripeClient}})
-
-    const checkoutSession = await getCheckoutSession(checkoutSessionId)
-
+  const {getCheckoutSession} = getStripeSdk({ctx: {stripe: stripeClient}})
+  const getStripePurchaseInfo = async (
+    checkoutSession: Awaited<ReturnType<typeof getCheckoutSession>>,
+  ) => {
     const {customer, line_items, payment_intent, metadata} = checkoutSession
     const {email, name, id: stripeCustomerId} = customer as Stripe.Customer
     const lineItem = first(line_items?.data) as Stripe.LineItem
@@ -68,6 +67,39 @@ export const StripeProvider: StripeProviderFunction = (config) => {
   return {
     name: 'stripe',
     paymentClient: stripeClient,
-    getPurchaseInfo: getStripePurchaseInfo,
+    getPurchaseInfo: async (id) =>
+      getStripePurchaseInfo(await getCheckoutSession(id)),
+    getPaidCheckoutReturn: async (id) => {
+      try {
+        const session = await getCheckoutSession(id)
+        if (
+          session.id !== id ||
+          session.status !== 'complete' ||
+          session.payment_status !== 'paid' ||
+          !(session.expires_at > Date.now() / 1000)
+        ) {
+          return null
+        }
+        // Guest access needs only the verified charge, not purchase metadata.
+        const intent = session.payment_intent
+        const charge = typeof intent === 'object' && first(intent?.charges.data)
+        return charge ? {chargeIdentifier: charge.id} : null
+      } catch (error) {
+        const cause =
+          error instanceof Stripe.errors.StripeAuthenticationError
+            ? 'authentication'
+            : error instanceof Stripe.errors.StripeRateLimitError
+            ? 'rate_limit'
+            : error instanceof Stripe.errors.StripeConnectionError
+            ? 'connection'
+            : error instanceof Stripe.errors.StripeInvalidRequestError
+            ? error.code === 'resource_missing'
+              ? 'resource_missing'
+              : 'invalid_request'
+            : 'lookup_failed'
+        console.warn('checkout_return_stripe_failed', {cause})
+        return null
+      }
+    },
   }
 }

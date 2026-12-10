@@ -1,55 +1,21 @@
 import * as React from 'react'
-import {transferAcceptanceMessage} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
-import {GetServerSideProps} from 'next'
-import {getToken} from 'next-auth/jwt'
-import Layout from '@/components/app/layout'
 import {
-  getSdk,
-  Purchase,
-  PurchaseUserTransfer,
-  User,
-} from '@skillrecordings/database'
-import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
+  transferAcceptanceMessage,
+  transferWrongAccountMessage,
+} from '@skillrecordings/skill-lesson/lib/transfer-acceptance'
+import {getTransferInvitationPage} from '@skillrecordings/skill-lesson/lib/transfer-invitation-page.server'
+import Layout from '@/components/app/layout'
 import {trpc} from '@/trpc/trpc.client'
 import {useRouter} from 'next/router'
 import Link from 'next/link'
 
-export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
-  const purchaseUserTransferId = params?.purchaseUserTransferId as string
-  const token = await getToken({req})
-  const {getPurchaseUserTransferById, getUserById} = getSdk()
-  const purchaseUserTransfer = await getPurchaseUserTransferById({
-    id: purchaseUserTransferId,
-  })
-
-  const user = token?.sub ? await getUserById({where: {id: token.sub}}) : null
-
-  if (!purchaseUserTransfer || !user) {
-    return {
-      notFound: true,
-    }
-  }
-
-  const signedInAsTargetUser = user.id === purchaseUserTransfer.targetUserId
-
-  return {
-    props: {
-      purchaseUserTransfer:
-        convertToSerializeForNextResponse(purchaseUserTransfer),
-      signedInAsTargetUser,
-    },
-  }
-}
+export const getServerSideProps = getTransferInvitationPage
 
 const Welcome = ({
   purchaseUserTransfer,
   signedInAsTargetUser,
 }: {
-  purchaseUserTransfer: PurchaseUserTransfer & {
-    purchase: Purchase
-    sourceUser: User
-    targetUser: User | null
-  }
+  purchaseUserTransfer: {id: string}
   signedInAsTargetUser: boolean
 }) => {
   const utils = trpc.useContext()
@@ -75,6 +41,11 @@ const Welcome = ({
         {acceptTransferMutation.error && (
           <p role="alert" className="mx-auto max-w-xl text-center">
             {transferAcceptanceMessage(acceptTransferMutation.error)}
+          </p>
+        )}
+        {data === null && !acceptTransferMutation.error && (
+          <p role="alert" className="mx-auto max-w-xl text-center">
+            {transferWrongAccountMessage}
           </p>
         )}
         {data?.transferState === 'INITIATED' && (

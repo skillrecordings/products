@@ -34,6 +34,9 @@ import Countdown from 'react-countdown'
 import {snakeCase} from 'lodash'
 import pluralize from 'pluralize'
 import isNumber from 'lodash/isNumber'
+import {formatUsd} from './format-usd'
+
+export {formatUsd} from './format-usd'
 
 const getNumericValue = (
   value: string | number | Decimal | undefined,
@@ -1256,16 +1259,4 @@ export function getFirstPPPCoupon<T extends {type: string | null} | undefined>(
   availableCoupons: T[] = [],
 ) {
   return find<T>(availableCoupons, (coupon) => coupon?.type === 'ppp') || null
-}
-
-export const formatUsd = (amount: number = 0) => {
-  const formatter = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  })
-  const formattedPrice = formatter.format(amount).split('.')
-
-  console.log('formattedPrice', formattedPrice)
-
-  return {dollars: formattedPrice[0], cents: formattedPrice[1]}
 }
