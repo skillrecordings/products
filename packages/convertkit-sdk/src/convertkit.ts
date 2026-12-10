@@ -271,6 +271,27 @@ export const getSubscriberByEmail = async <T = {email: string}>(
   return first<T>(subscribers)
 }
 
+export async function hasActiveConvertkitSubscription(email: string) {
+  const secret = process.env.CONVERTKIT_API_SECRET
+  if (!secret?.trim()) throw new Error('Kit lookup is not configured')
+  const response = await fetch(
+    `${convertkitBaseUrl.replace(/\/$/, '')}/subscribers?${new URLSearchParams({
+      email_address: email,
+      api_secret: secret,
+    })}`,
+  )
+  if (!response.ok) throw new Error('Kit subscriber lookup failed')
+  const {subscribers} = await response.json()
+  if (!Array.isArray(subscribers))
+    throw new Error('Invalid Kit lookup response')
+  return subscribers.some(
+    (subscriber) =>
+      subscriber?.state === 'active' &&
+      typeof subscriber.email_address === 'string' &&
+      subscriber.email_address.toLowerCase() === email.toLowerCase(),
+  )
+}
+
 export async function fetchSubscriber(convertkitId: string | number) {
   if (!process.env.CONVERTKIT_API_SECRET) {
     console.warn('set CONVERTKIT_API_SECRET')

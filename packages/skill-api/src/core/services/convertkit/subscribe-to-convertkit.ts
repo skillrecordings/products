@@ -4,8 +4,52 @@ import {
   fetchSubscriber,
   subscribeToEndpoint,
   createSubscriberCookie,
+  hasActiveConvertkitSubscription,
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
+import {z} from 'zod'
+
+const tutorialAccessInput = z.object({
+  email: z.string().trim().max(254).email(),
+  first_name: z.string().max(100).optional(),
+})
+
+export async function subscribeForTutorialAccess({
+  params,
+}: {
+  params: SkillRecordingsHandlerParams
+}): Promise<OutgoingResponse> {
+  const input = tutorialAccessInput.safeParse(params.req.body)
+  if (!input.success) return {status: 400}
+
+  const cookie = createSubscriberCookie()
+  if (!cookie) return {status: 503}
+
+  try {
+    if (!(await hasActiveConvertkitSubscription(input.data.email))) {
+      const form = process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM
+      if (!form) return {status: 503}
+      const subscriber = await subscribeToEndpoint(
+        `/forms/${form}/subscribe`,
+        input.data,
+      )
+      if (!Number.isSafeInteger(subscriber?.id) || subscriber.id <= 0) {
+        return {status: 503}
+      }
+    }
+
+    // Same public response for returning readers and new signups. No identity,
+    // fields or form/tag/sequence selection from this anonymous form.
+    return {
+      status: 200,
+      headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+      body: {subscribed: true},
+      cookies: [cookie],
+    }
+  } catch {
+    return {status: 503}
+  }
+}
 
 export async function subscribeToConvertkit({
   params,

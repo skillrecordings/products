@@ -78,6 +78,9 @@ export function useConvertkit() {
   return React.useContext(ConvertkitContext)
 }
 
+export const tutorialAccessGrantedToast = () =>
+  toast.success("You're in. Enjoy the lesson.")
+
 export const confirmSubscriptionToast = (email?: string) => {
   return toast(
     () => (

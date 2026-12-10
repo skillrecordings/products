@@ -19,7 +19,7 @@ export function useConvertkitForm({
 }: {
   submitUrl?: string
   formId?: string
-  onSuccess: (subscriber: Subscriber, email?: string) => void
+  onSuccess: (subscriber: Subscriber, email?: string) => void | Promise<void>
   onError: (error?: any) => void
   fields?: any
   validationSchema?: Yup.ObjectSchema<any>
@@ -65,13 +65,14 @@ export function useConvertkitForm({
         }
         return axios
           .post(submitUrl, {email, first_name, form: formId, fields})
-          .then((response: any) => {
+          .then(async (response: any) => {
             const subscriber: Subscriber = response.data
-            onSuccess(subscriber, email)
-            setStatus('success')
             if (!subscriber) {
               setStatus('error')
+              return
             }
+            await onSuccess(subscriber, email)
+            setStatus('success')
           })
           .catch((error: Error) => {
             onError(error)
