@@ -3,6 +3,7 @@ import Layout from '@/components/app/layout'
 import type {GetServerSideProps} from 'next'
 import {signIn} from 'next-auth/react'
 import {useLoginEmailSubmit} from '@skillrecordings/skill-lesson/hooks/use-login-email-submit'
+import {LoginEmailForm} from '@skillrecordings/skill-lesson/templates/login-email-form'
 import {getLoginPageProps} from '@skillrecordings/skill-lesson/lib/login-page-props'
 import {nextAuthOptions} from './api/auth/[...nextauth]'
 import {type LoginTemplateProps} from '@skillrecordings/skill-lesson/templates/login'
@@ -103,7 +104,8 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
             if you need help.
           </p>
         ) : null}
-        <form
+        <LoginEmailForm
+          csrfToken={csrfToken}
           data-form=""
           method="post"
           onSubmit={onSubmit}
@@ -142,11 +144,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
           </div>
           <Button
             className="h-14 w-full bg-gradient-to-tr from-[#4BCCE5] to-[#8AF7F1] text-base font-semibold"
-            disabled={!csrfToken || submitting}
+            disabled={submitting}
           >
             Email me a login link
           </Button>
-        </form>
+        </LoginEmailForm>
         {(githubProvider || discordProvider) && <div data-separator="">or</div>}
         <div data-providers-container="">
           {githubProvider ? (
