@@ -11,10 +11,15 @@ jest.mock(
   {virtual: true},
 )
 
-jest.mock('@skillrecordings/skill-api', () =>
-  jest.requireActual(
+jest.mock('@skillrecordings/skill-api', () => ({
+  ...jest.requireActual(
     '../../../../packages/skill-api/src/core/services/convertkit/verify-public-subscribe',
   ),
+  getSubscribeClientIp: () => '192.0.2.1',
+}))
+jest.mock(
+  '../../../../packages/skill-api/src/core/services/convertkit/subscribe-quota',
+  () => ({reservePublicSubscribe: jest.fn()}),
 )
 
 jest.mock('axios', () => {
@@ -22,6 +27,9 @@ jest.mock('axios', () => {
   return {...client, create: () => client}
 })
 
+const {reservePublicSubscribe} = jest.requireMock(
+  '../../../../packages/skill-api/src/core/services/convertkit/subscribe-quota',
+)
 const secret = 'synthetic-test-secret'
 const human = {
   isHuman: true,
@@ -72,6 +80,23 @@ const req = {
   headers: {},
   body: {email_address: 'reader@example.test'},
 }
+
+it('enforce applies the shared quota to the bridge before Kit', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'enforce'
+  reservePublicSubscribe.mockResolvedValueOnce(90)
+  const res = response()
+  await handler(req, res)
+  expect(res.status).toHaveBeenCalledWith(429)
+  expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '90')
+  expect(res.json).toHaveBeenCalledWith(
+    expect.objectContaining({code: 'rate-limited'}),
+  )
+  expect(reservePublicSubscribe).toHaveBeenCalledWith(
+    '192.0.2.1',
+    'reader@example.test',
+  )
+  expect(axios.post).not.toHaveBeenCalled()
+})
 
 it('issues signed state after the email-course signup succeeds', async () => {
   const originalSecret = process.env.NEXTAUTH_SECRET

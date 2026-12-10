@@ -63,6 +63,9 @@ export async function subscribeToConvertkit({
     params.req.headers,
     {
       site: params.options.subscribeSite ?? 'unconfigured',
+      ...(params.options.limitPublicSubscribe && {
+        quota: {clientIp: params.req.clientIp},
+      }),
       route:
         params.req.providerId === 'convertkit'
           ? '/api/skill/subscribe/convertkit'

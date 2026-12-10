@@ -22,22 +22,40 @@ async function checkWithinDeadline(headers: IncomingHttpHeaders) {
   }
 }
 
-type Refusal = 'invalid-input' | 'not-verified' | 'verification-unavailable'
+type Refusal =
+  | 'invalid-input'
+  | 'not-verified'
+  | 'verification-unavailable'
+  | 'rate-limited'
+  | 'quota-unavailable'
 type SubscribeRoute =
   | '/api/skill/subscribe'
   | '/api/skill/subscribe/convertkit'
   | '/api/subscribe-email-course'
 type Outcome = 'kit_2xx' | 'kit_error' | 'preview_no_send'
 
-function refuse(reason: Refusal, status: number, message: string) {
+function refuse(
+  reason: Refusal,
+  status: number,
+  message: string,
+  retryAfter?: number,
+) {
   console.warn('subscribe_refused', {reason})
   return {
     ok: false as const,
     response: {
       status,
-      headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+      headers: [
+        {key: 'Cache-Control', value: 'private, no-store'},
+        ...(retryAfter
+          ? [{key: 'Retry-After', value: String(retryAfter)}]
+          : []),
+      ],
       body: {
-        code: reason === 'invalid-input' ? reason : 'verification-failed',
+        code:
+          reason === 'invalid-input' || reason === 'rate-limited'
+            ? reason
+            : 'verification-failed',
         message,
       },
     } satisfies OutgoingResponse,
@@ -47,7 +65,7 @@ function refuse(reason: Refusal, status: number, message: string) {
 export async function verifyPublicSubscribe(
   email: unknown,
   headers: IncomingHttpHeaders,
-  context: {site: string; route: SubscribeRoute},
+  context: {site: string; route: SubscribeRoute; quota?: {clientIp?: string}},
 ) {
   const observe = process.env.BOTID_SUBSCRIBE_MODE !== 'enforce'
   let verdict: {
@@ -103,7 +121,8 @@ export async function verifyPublicSubscribe(
   }
 
   // Observe preserves the existing Kit behavior, even for invalid input.
-  if (!observe && !emailAddress.safeParse(email).success) {
+  const parsed = observe ? undefined : emailAddress.safeParse(email)
+  if (parsed && !parsed.success) {
     return refuse('invalid-input', 400, 'Enter a valid email address.')
   }
 
@@ -145,6 +164,24 @@ export async function verifyPublicSubscribe(
           message: 'Signup stopped in this preview.',
         },
       } satisfies OutgoingResponse,
+    }
+  }
+  if (parsed?.success && context.quota) {
+    const {clientIp} = context.quota
+    if (!clientIp) return refuse('quota-unavailable', 503, retry)
+    try {
+      const {reservePublicSubscribe} = await import('./subscribe-quota')
+      const retryAfter = await reservePublicSubscribe(clientIp, parsed.data)
+      if (retryAfter) {
+        return refuse(
+          'rate-limited',
+          429,
+          'Too many signup requests. Try again later.',
+          retryAfter,
+        )
+      }
+    } catch {
+      return refuse('quota-unavailable', 503, retry)
     }
   }
   return {

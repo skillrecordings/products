@@ -9,6 +9,7 @@ jest.mock('@skillrecordings/convertkit-sdk', () => ({
 }))
 jest.mock('@skillrecordings/skill-api', () => ({
   verifyPublicSubscribe: jest.fn(),
+  getSubscribeClientIp: () => '192.0.2.1',
 }))
 jest.mock('axios', () => {
   const client = {post: jest.fn()}
@@ -40,7 +41,11 @@ test('the email course bridge stops before Kit when the shared guard refuses', a
   expect(verifyPublicSubscribe).toHaveBeenCalledWith(
     'reader@example.test',
     headers,
-    {site: 'epic-react-v1', route: '/api/subscribe-email-course'},
+    {
+      site: 'epic-react-v1',
+      route: '/api/subscribe-email-course',
+      quota: {clientIp: '192.0.2.1'},
+    },
   )
   expect(res.setHeader).toHaveBeenCalledWith(
     'Cache-Control',
@@ -56,7 +61,7 @@ test('the bridge records success and preserves the signed cookie from main', asy
   const record = jest.fn()
   verifyPublicSubscribe.mockResolvedValue({
     ok: true,
-    email: 'reader@example.test',
+    mode: 'observe',
     record,
   })
   axios.post.mockResolvedValue({data: {subscription: {subscriber: {id: 1}}}})

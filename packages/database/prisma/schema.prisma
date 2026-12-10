@@ -10,6 +10,14 @@ datasource db {
   relationMode = "prisma"
 }
 
+model SubscribeRateBucket {
+  bucketKey String   @id @db.VarChar(64)
+  count     Int      @default(0)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 model Comment {
   id        String    @id @default(uuid())
   userId    String

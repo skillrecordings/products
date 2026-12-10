@@ -7,6 +7,9 @@ import {
 } from '@skillrecordings/convertkit-sdk'
 import {subscribeToConvertkit} from './subscribe-to-convertkit'
 import {actionRouter} from '../../../router'
+import {reservePublicSubscribe} from './subscribe-quota'
+
+jest.mock('./subscribe-quota', () => ({reservePublicSubscribe: jest.fn()}))
 
 // Stub unrelated integrations so this calls the real subscribe router offline.
 jest.mock('./convertkit-load-subscriber', () => ({}))
@@ -50,7 +53,13 @@ const subscribe = subscribeToEndpoint as jest.Mock
 const fetch = fetchSubscriber as jest.Mock
 const cookie = createSubscriberCookie as jest.Mock
 
-function submit(body: Record<string, unknown>, providerId?: 'convertkit') {
+const reserve = reservePublicSubscribe as jest.Mock
+
+function submit(
+  body: Record<string, unknown>,
+  providerId?: 'convertkit',
+  quota?: {clientIp?: string},
+) {
   return subscribeToConvertkit({
     params: {
       req: {
@@ -60,8 +69,12 @@ function submit(body: Record<string, unknown>, providerId?: 'convertkit') {
         query: {},
         body,
         providerId,
+        clientIp: quota?.clientIp,
       },
-      options: {site: {title: 'Fixture', supportEmail: 'support@example.test'}},
+      options: {
+        site: {title: 'Fixture', supportEmail: 'support@example.test'},
+        limitPublicSubscribe: quota !== undefined,
+      },
       token: null,
     },
   })
@@ -259,9 +272,11 @@ describe.each([
       const result = submit(
         {...body, first_name, form: 'fixture-form'},
         providerId,
+        {clientIp: '192.0.2.1'},
       )
       if (mode === 'verifier timeout') jest.advanceTimersByTime(1500)
       const response = await result
+      expect(reserve).not.toHaveBeenCalled()
       expect(response).toStrictEqual(
         outcome === 'success'
           ? {
@@ -296,6 +311,54 @@ describe.each([
     } finally {
       if (mode === 'verifier timeout') jest.useRealTimers()
     }
+  })
+})
+
+test('enforce returns 429 before Kit if a quota is exhausted', async () => {
+  reserve.mockResolvedValueOnce(90)
+  await expect(
+    submit({email: ' fixture@example.test '}, 'convertkit', {
+      clientIp: '192.0.2.1',
+    }),
+  ).resolves.toStrictEqual({
+    status: 429,
+    headers: [
+      {key: 'Cache-Control', value: 'private, no-store'},
+      {key: 'Retry-After', value: '90'},
+    ],
+    body: {
+      code: 'rate-limited',
+      message: 'Too many signup requests. Try again later.',
+    },
+  })
+  expect(reserve).toHaveBeenCalledWith('192.0.2.1', 'fixture@example.test')
+  expect(subscribe).not.toHaveBeenCalled()
+  expect(cookie).not.toHaveBeenCalled()
+})
+
+test.each([{}, {clientIp: '192.0.2.1'}])(
+  'enforce fails closed if ingress IP or quota storage is unavailable (%j)',
+  async (quota) => {
+    reserve.mockRejectedValueOnce(new Error('synthetic quota failure'))
+    await expect(
+      submit({email: 'fixture@example.test'}, undefined, quota),
+    ).resolves.toMatchObject({status: 503, body: {code: 'verification-failed'}})
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith('subscribe_refused', {
+      reason: 'quota-unavailable',
+    })
+  },
+)
+
+test('enforce preview no-send skips quota storage', async () => {
+  await withPreviewFlag('preview', '1', async () => {
+    await expect(
+      submit({email: 'fixture@example.test'}, 'convertkit', {
+        clientIp: '192.0.2.1',
+      }),
+    ).resolves.toMatchObject({status: 409})
+    expect(reserve).not.toHaveBeenCalled()
+    expect(subscribe).not.toHaveBeenCalled()
   })
 })
 

@@ -27,6 +27,14 @@ function getDeviceToken(req: NextApiRequest) {
   return splitAuthHeader[1]
 }
 
+export function getSubscribeClientIp(req: NextApiRequest) {
+  const source =
+    process.env.VERCEL === '1'
+      ? req.headers['x-vercel-forwarded-for']
+      : req.socket.remoteAddress
+  return typeof source === 'string' && isIP(source) ? source : undefined
+}
+
 async function SkillRecordingsNextHandler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -35,6 +43,7 @@ async function SkillRecordingsNextHandler(
   const {skillRecordings, ...query} = req.query
   const action = skillRecordings?.[0] as SkillRecordingsAction
   const feedback = req.method === 'POST' && action === 'send-feedback'
+  const subscribe = req.method === 'POST' && action === 'subscribe'
 
   // Some session cookies are SameSite=None. Only accept the JSON transport
   // used by the widget; a cross-origin HTML form cannot send it.
@@ -87,6 +96,7 @@ async function SkillRecordingsNextHandler(
     req: {
       host: detectHost(req.headers['x-forwarded-host']),
       ...(feedback && {clientIp}),
+      ...(subscribe && {clientIp: getSubscribeClientIp(req)}),
       body,
       query,
       cookies: req.cookies,
@@ -168,6 +178,7 @@ export interface SkillRecordingsOptions {
   subscribeSite?: string
   slack?: SlackConfig
   allowAnonymousFeedback?: boolean
+  limitPublicSubscribe?: boolean
   nextAuthOptions?: NextAuthOptions
   paymentOptions?: PaymentOptions
   getAbility?: (req: IncomingRequest) => any

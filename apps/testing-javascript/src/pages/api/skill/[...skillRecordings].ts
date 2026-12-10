@@ -15,6 +15,7 @@ export const paymentOptions = defaultPaymentOptions({
 })
 
 export const skillOptions: SkillRecordingsOptions = {
+  limitPublicSubscribe: true,
   allowAnonymousFeedback: true,
   subscribeSite: 'testing-javascript',
   site: {
