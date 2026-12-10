@@ -120,8 +120,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
             Email address
           </Label>
           <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-          {/* prettier-ignore */}
-          <input name="csrfToken" type="hidden" defaultValue={csrfToken ?? ''} />
+          <input
+            name="csrfToken"
+            type="hidden"
+            defaultValue={csrfToken ?? ''}
+          />
           <div data-input-container="">
             <div data-icon="">
               <svg
