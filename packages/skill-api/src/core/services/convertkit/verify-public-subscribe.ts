@@ -27,10 +27,10 @@ type SubscribeRoute =
   | '/api/skill/subscribe'
   | '/api/skill/subscribe/convertkit'
   | '/api/subscribe-email-course'
-type Outcome = 'invalid_input' | 'kit_2xx' | 'kit_error' | 'preview_no_send'
+type Outcome = 'kit_2xx' | 'kit_error' | 'preview_no_send'
 
-function refuse(reason: Refusal, status: number, message: string, log = true) {
-  if (log) console.warn('subscribe_refused', {reason})
+function refuse(reason: Refusal, status: number, message: string) {
+  console.warn('subscribe_refused', {reason})
   return {
     ok: false as const,
     response: {
@@ -102,18 +102,9 @@ export async function verifyPublicSubscribe(
     )
   }
 
-  // The email-course bridge historically forwards arbitrary values to Kit.
-  // Observe keeps that behavior; its validation belongs to enforcement.
-  const validateEmail =
-    !observe || context.route !== '/api/subscribe-email-course'
-  if (validateEmail && !emailAddress.safeParse(email).success) {
-    record('invalid_input')
-    return refuse(
-      'invalid-input',
-      400,
-      'Enter a valid email address.',
-      !observe,
-    )
+  // Observe preserves the existing Kit behavior, even for invalid input.
+  if (!observe && !emailAddress.safeParse(email).success) {
+    return refuse('invalid-input', 400, 'Enter a valid email address.')
   }
 
   try {

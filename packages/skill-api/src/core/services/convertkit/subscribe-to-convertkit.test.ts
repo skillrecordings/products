@@ -50,10 +50,17 @@ const subscribe = subscribeToEndpoint as jest.Mock
 const fetch = fetchSubscriber as jest.Mock
 const cookie = createSubscriberCookie as jest.Mock
 
-function submit(body: Record<string, unknown>) {
+function submit(body: Record<string, unknown>, providerId?: 'convertkit') {
   return subscribeToConvertkit({
     params: {
-      req: {headers, method: 'POST', action: 'subscribe', query: {}, body},
+      req: {
+        headers,
+        method: 'POST',
+        action: 'subscribe',
+        query: {},
+        body,
+        providerId,
+      },
       options: {site: {title: 'Fixture', supportEmail: 'support@example.test'}},
       token: null,
     },
@@ -210,6 +217,88 @@ test.each(['observe', 'enforce'])(
   },
 )
 
+const parityModes = [
+  'observe',
+  'unset',
+  'invalid',
+  'verifier error',
+  'verifier timeout',
+] as const
+const parityInputs = [
+  ['missing', {}],
+  ['malformed', {email: 'not-an-email'}],
+] as const
+const parityOutcomes = ['success', 'missing ID', 'exception'] as const
+
+describe.each([
+  ['/api/skill/subscribe', undefined],
+  ['/api/skill/subscribe/convertkit', 'convertkit'],
+] as const)('main response parity on %s', (route, providerId) => {
+  test.each(
+    parityModes.flatMap((mode) =>
+      parityInputs.flatMap(([input, body]) =>
+        parityOutcomes.map((outcome) => ({mode, input, body, outcome})),
+      ),
+    ),
+  )('$mode, $input email, Kit $outcome', async ({mode, body, outcome}) => {
+    process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+    if (mode === 'unset') delete process.env.BOTID_SUBSCRIBE_MODE
+    if (mode === 'invalid') process.env.BOTID_SUBSCRIBE_MODE = 'invalid'
+    if (mode === 'verifier error')
+      verify.mockRejectedValue(new Error('synthetic verifier error'))
+    if (mode === 'verifier timeout') {
+      jest.useFakeTimers()
+      verify.mockImplementation(() => new Promise(() => {}))
+    }
+    if (outcome === 'missing ID') subscribe.mockResolvedValueOnce({})
+    if (outcome === 'exception')
+      subscribe.mockRejectedValueOnce(new Error('synthetic Kit error'))
+    const email = 'email' in body ? body.email : undefined
+    const first_name = 'Fixture'
+    try {
+      const result = submit(
+        {...body, first_name, form: 'fixture-form'},
+        providerId,
+      )
+      if (mode === 'verifier timeout') jest.advanceTimersByTime(1500)
+      const response = await result
+      expect(response).toStrictEqual(
+        outcome === 'success'
+          ? {
+              status: 200,
+              body: {id: 1, email_address: email, first_name},
+              cookies: [
+                {
+                  name: 'ck-signup',
+                  value: 'signed-fixture',
+                  options: {httpOnly: true},
+                },
+              ],
+            }
+          : {status: 200},
+      )
+      expect(subscribe.mock.calls).toStrictEqual([
+        [
+          '/forms/fixture-form/subscribe',
+          {email, first_name, fields: undefined},
+        ],
+      ])
+      expect(observation()).toMatchObject({
+        route,
+        check:
+          mode === 'verifier timeout'
+            ? 'timeout'
+            : mode === 'verifier error'
+            ? 'error'
+            : 'ok',
+        outcome: outcome === 'success' ? 'kit_2xx' : 'kit_error',
+      })
+    } finally {
+      if (mode === 'verifier timeout') jest.useRealTimers()
+    }
+  })
+})
+
 test('observe preview stops after a bot verdict, before every Kit call', async () => {
   process.env.BOTID_SUBSCRIBE_MODE = 'observe'
   verify.mockResolvedValue({...human, isBot: true, isHuman: false})
@@ -293,11 +382,13 @@ test('the explicit preview stop is reachable only after a human verdict and neve
 })
 
 test.each([
-  ['production', '1'],
-  ['preview', undefined],
+  ['enforce', 'production', '1'],
+  ['observe', 'production', '1'],
+  ['enforce', 'preview', undefined],
 ] as const)(
-  'the no-send stop is inert in %s with flag %s',
-  async (env, flag) => {
+  'the no-send stop is inert in %s on %s with flag %s',
+  async (mode, env, flag) => {
+    process.env.BOTID_SUBSCRIBE_MODE = mode
     await withPreviewFlag(env, flag, async () => {
       await expect(
         submit({email: 'fixture@example.test'}),
