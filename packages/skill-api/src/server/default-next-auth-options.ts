@@ -1,7 +1,9 @@
 import {type CookiesOptions, type NextAuthOptions, type Theme} from 'next-auth'
 import {PrismaAdapter} from './skill-next-auth-prisma-adapter'
 import {sendVerificationRequest} from './send-verification-request'
-import {prisma} from '@skillrecordings/database'
+import {normalizeEmailIdentity, prisma} from '@skillrecordings/database'
+import {getToken} from 'next-auth/jwt'
+import {createOAuthEmailLinkGuard} from './oauth-email-link'
 import EmailProvider from 'next-auth/providers/email'
 import {NextApiRequest, NextApiResponse} from 'next'
 import {Inngest} from 'inngest'
@@ -47,7 +49,7 @@ export const createOptions = (config: {
   req?: NextApiRequest
   res?: NextApiResponse
   theme: Theme
-  providers?: any[]
+  providers?: NextAuthOptions['providers']
   debug?: boolean
   cookies?: Partial<CookiesOptions>
   skillCookieDomain?: string
@@ -60,7 +62,7 @@ export function defaultNextAuthOptions(options: {
   debug?: boolean
   req?: NextApiRequest
   res?: NextApiResponse
-  providers?: any[]
+  providers?: NextAuthOptions['providers']
   cookies?: Partial<CookiesOptions>
   skillCookieDomain?: string
 }): NextAuthOptions {
@@ -73,6 +75,39 @@ export function defaultNextAuthOptions(options: {
     providers = [],
     skillCookieDomain,
   } = options
+  const adapter = PrismaAdapter(prisma)
+  const emailLinkProviders = new Set(
+    providers.flatMap((provider) =>
+      provider.type === 'oauth' &&
+      (provider.options?.allowDangerousEmailAccountLinking ??
+        provider.allowDangerousEmailAccountLinking)
+        ? [provider.options?.id ?? provider.id]
+        : [],
+    ),
+  )
+  const emailLinkGuard = createOAuthEmailLinkGuard({
+    adapter,
+    emailLinkProviders,
+    normalizeEmail: normalizeEmailIdentity,
+    hasSession: async () => {
+      // Do not let getToken fall back to a bearer token: the OAuth callback
+      // decides explicit linking from its session cookie.
+      if (!req || req.headers.authorization) return false
+      const token = await getToken({
+        req,
+        cookieName: cookies?.sessionToken?.name,
+        secureCookie: process.env.NEXTAUTH_URL
+          ? !process.env.NEXTAUTH_URL.startsWith('http:')
+          : Boolean(process.env.VERCEL ?? process.env.AUTH_TRUST_HOST) &&
+            req.headers['x-forwarded-proto'] !== 'http',
+        secret: process.env.NEXTAUTH_SECRET,
+      })
+      return (
+        typeof token?.sub === 'string' &&
+        Boolean(await adapter.getUser(token.sub))
+      )
+    },
+  })
   return {
     secret: process.env.NEXTAUTH_SECRET,
     events: {
@@ -146,7 +181,9 @@ export function defaultNextAuthOptions(options: {
     cookies,
     theme,
     debug,
-    adapter: PrismaAdapter(prisma),
+    adapter: req
+      ? {...adapter, getUserByEmail: emailLinkGuard.getUserByEmail}
+      : adapter,
     jwt: {
       secret: process.env.NEXTAUTH_SECRET,
     },
@@ -166,6 +203,14 @@ export function defaultNextAuthOptions(options: {
       ...providers,
     ],
     callbacks: {
+      // Only the per-request options may enable an OAuth email link.
+      signIn: req
+        ? emailLinkGuard.signIn
+        : async ({account}) =>
+            account?.type === 'oauth' &&
+            emailLinkProviders.has(account.provider)
+              ? '/login?error=Callback'
+              : true,
       async session({session, token}) {
         if (token?.id) {
           const user = await getUser(token.id as string)
