@@ -9,7 +9,8 @@ jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('@skillrecordings/database', () => ({getSdk: jest.fn()}))
 jest.mock('@skillrecordings/skill-api', () => ({sendServerEmail: jest.fn()}))
 jest.mock('@skillrecordings/stripe-sdk', () => ({defaultContext: {stripe: {}}}))
-jest.mock('inngest', () => ({Inngest: jest.fn(() => ({send: jest.fn()}))}))
+const mockSend = jest.fn()
+jest.mock('inngest', () => ({Inngest: jest.fn(() => ({send: mockSend}))}))
 
 const recipient = {
   id: 'recipient',
@@ -36,7 +37,11 @@ function fixture(transferState: State = 'INITIATED') {
     emailVerified: Date | null
   } = {...recipient}
   let purchaseOwner = owner
-  const findUnique = jest.fn(async () => ({...row}))
+  const rows = new Map([[row.id, row]])
+  const findUnique = jest.fn(async ({where}: {where: {id: string}}) => {
+    const transfer = rows.get(where.id)
+    return transfer ? {...transfer} : null
+  })
   const updateMany = jest.fn(
     async ({
       where,
@@ -47,29 +52,43 @@ function fixture(transferState: State = 'INITIATED') {
         sourceUserId?: string
         targetUserId?: string
         transferState: State
+        OR?: Array<{expiresAt: null | {gt: Date}}>
         targetUser?: {is: {email: string; emailVerified: {not: null}}}
       }
       data: {transferState: State; targetUserId?: string}
     }) => {
+      const current = rows.get(where.id)
       if (
-        where.id !== row.id ||
-        where.transferState !== row.transferState ||
-        (where.sourceUserId && where.sourceUserId !== row.sourceUserId) ||
-        (where.targetUserId && where.targetUserId !== row.targetUserId) ||
+        !current ||
+        where.transferState !== current.transferState ||
+        (where.sourceUserId && where.sourceUserId !== current.sourceUserId) ||
+        (where.targetUserId && where.targetUserId !== current.targetUserId) ||
+        (where.OR &&
+          !where.OR.some(
+            ({expiresAt}) =>
+              expiresAt !== null && current.expiresAt > expiresAt.gt,
+          )) ||
         (where.targetUser &&
           (!identity.emailVerified ||
             where.targetUser.is.email !== identity.email))
       ) {
         return {count: 0}
       }
-      Object.assign(row, data)
+      Object.assign(current, data)
       return {count: 1}
     },
   )
-  const create = jest.fn(async ({data}) => ({
-    ...data,
-    id: 'fixture-replacement',
-  }))
+  const create = jest.fn(
+    async ({data}: {data: Omit<typeof row, 'id' | 'targetUserId'>}) => {
+      const replacement = {
+        ...data,
+        id: 'fixture-replacement',
+        targetUserId: null,
+      }
+      rows.set(replacement.id, replacement)
+      return replacement
+    },
+  )
   const findMany = jest.fn(async ({where}) =>
     where.sourceUserId === owner && where.purchaseId === row.purchaseId
       ? [{...row}]
@@ -157,6 +176,36 @@ test('source owner can initiate and the assigned recipient gets the invite', asy
   )
 })
 
+test('owner can cancel and resend after an invite email fails after the write', async () => {
+  const f = fixture('AVAILABLE')
+  const caller = f.caller(owner)
+  jest
+    .mocked(sendServerEmail)
+    .mockRejectedValueOnce(new Error('fixture email unavailable'))
+  await expect(
+    caller.initiate({...input, email: recipient.email}),
+  ).rejects.toThrow('fixture email unavailable')
+  expect(f.row).toMatchObject({
+    transferState: 'INITIATED',
+    targetUserId: recipient.id,
+  })
+  const replacement = await caller.cancel(input)
+  expect(f.row.transferState).toBe('CANCELED')
+  await expect(
+    caller.initiate({
+      purchaseUserTransferId: replacement.id,
+      email: recipient.email,
+    }),
+  ).resolves.toBeUndefined()
+  expect(sendServerEmail).toHaveBeenCalledTimes(2)
+  expect(sendServerEmail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      email: recipient.email,
+      callbackUrl: expect.stringContaining(replacement.id),
+    }),
+  )
+})
+
 test('source owner can cancel and replace the invitation inside one transaction', async () => {
   const f = fixture()
   await expect(f.caller(owner).cancel(input)).resolves.toMatchObject({
@@ -207,6 +256,58 @@ test('wrong recipient cannot accept even with a verified account', async () => {
   })
   expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
   expect(f.models.purchase.update).not.toHaveBeenCalled()
+})
+
+test.each(['expired', 'canceled'] as const)(
+  '%s transfers refuse both acceptance and cancellation',
+  async (scenario) => {
+    const f = fixture(scenario === 'canceled' ? 'CANCELED' : 'INITIATED')
+    if (scenario === 'expired') f.row.expiresAt = new Date(0)
+    await expect(f.caller(recipient.id).accept(input)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    })
+    await expect(f.caller(owner).cancel(input)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    })
+    expect(f.models.purchase.update).not.toHaveBeenCalled()
+    expect(f.models.purchaseUserTransfer.create).not.toHaveBeenCalled()
+    expect(f.purchaseOwner()).toBe(owner)
+  },
+)
+
+test('anonymous acceptance is refused without reading or writing a transfer', async () => {
+  const f = fixture()
+  await expect(f.caller().accept(input)).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  })
+  expect(f.models.purchaseUserTransfer.findUnique).not.toHaveBeenCalled()
+  expect(f.models.purchaseUserTransfer.updateMany).not.toHaveBeenCalled()
+})
+
+test('Inngest failure after commit logs and leaves ownership moved', async () => {
+  const f = fixture()
+  const key = process.env.INNGEST_EVENT_KEY
+  const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+  mockSend.mockImplementationOnce(async () => {
+    expect(f.purchaseOwner()).toBe(recipient.id)
+    expect(f.row.transferState).toBe('COMPLETED')
+    throw new Error('fixture Inngest unavailable')
+  })
+  process.env.INNGEST_EVENT_KEY = 'fixture-key'
+  try {
+    await expect(f.caller(recipient.id).accept(input)).resolves.toMatchObject({
+      completedTransfer: {transferState: 'COMPLETED'},
+    })
+    expect(mockSend).toHaveBeenCalledTimes(1)
+    expect(error).toHaveBeenCalledWith('purchase_transfer_event_failed', {
+      transferId: f.row.id,
+    })
+    expect(f.purchaseOwner()).toBe(recipient.id)
+  } finally {
+    error.mockRestore()
+    if (key === undefined) delete process.env.INNGEST_EVENT_KEY
+    else process.env.INNGEST_EVENT_KEY = key
+  }
 })
 
 test('assigned recipient without a verified email cannot accept', async () => {
