@@ -18,11 +18,8 @@
     "test": "jest"
   },
   "jest": {
-    "roots": ["<rootDir>/src"],
+    "preset": "@skillrecordings/scripts/jest/next",
     "testEnvironment": "node",
-    "transform": {
-      "^.+\\.(js|jsx|ts|tsx)$": ["babel-jest", {"presets": ["next/babel"]}]
-    },
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/src/$1"
     }

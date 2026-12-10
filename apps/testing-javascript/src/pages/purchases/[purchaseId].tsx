@@ -14,6 +14,7 @@ export const getServerSideProps: GetServerSideProps = async ({
   req,
   query,
 }) => {
+  res.setHeader('Cache-Control', 'private, no-store')
   const sessionToken = await getToken({req})
   const {purchaseId, welcome} = query
 
@@ -60,7 +61,6 @@ export const getServerSideProps: GetServerSideProps = async ({
 
       const sanityProduct = await getActiveProduct(purchase?.productId)
 
-      res.setHeader('Cache-Control', 'private, no-store')
       return {
         props: {
           purchase: convertToSerializeForNextResponse(purchase),
