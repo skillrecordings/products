@@ -28,6 +28,7 @@ export async function subscribeToConvertkit({
 
   try {
     const {
+      email,
       first_name,
       fields,
       form = process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM,
@@ -40,7 +41,7 @@ export async function subscribeToConvertkit({
       return `/forms/${form}/subscribe`
     }
     const subscriber = await subscribeToEndpoint(getEndpoint(), {
-      email: verified.email,
+      email,
       first_name,
       fields,
     })
@@ -62,7 +63,7 @@ export async function subscribeToConvertkit({
     verified.record('kit_2xx')
     return {
       status: 200,
-      body: {id: subscriber.id, email_address: verified.email, first_name},
+      body: {id: subscriber.id, email_address: email, first_name},
       cookies: cookie ? [cookie] : [],
     }
   } catch {

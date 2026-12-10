@@ -143,6 +143,97 @@ it('observe verifies the request but the flagged preview never calls Kit', async
   })
 })
 
+const parityModes = [
+  'observe',
+  'unset',
+  'invalid',
+  'verifier error',
+  'verifier timeout',
+]
+const parityInputs = [
+  ['valid', {email_address: ' Reader@example.test '}],
+  ['missing', {}],
+  ['malformed', {email_address: 'not-an-email'}],
+]
+const parityOutcomes = [
+  ['success', 200, {message: 'subscribed to newsletter'}],
+  ['unconfirmed', 502, {message: 'Could not subscribe'}],
+  ['exception', 500, {message: 'synthetic upstream exception'}],
+]
+
+it.each(
+  parityModes.flatMap((mode) =>
+    parityInputs.flatMap(([input, body]) =>
+      parityOutcomes.map(([outcome, status, responseBody]) => [
+        mode,
+        input,
+        outcome,
+        body,
+        status,
+        responseBody,
+      ]),
+    ),
+  ),
+)(
+  'main parity: %s mode, %s email, Kit %s',
+  async (mode, _input, outcome, body, status, responseBody) => {
+    if (mode === 'unset') delete process.env.BOTID_SUBSCRIBE_MODE
+    if (mode === 'invalid') process.env.BOTID_SUBSCRIBE_MODE = 'invalid'
+    if (mode === 'verifier error')
+      checkBotId.mockRejectedValue(new Error('synthetic verifier exception'))
+    if (mode === 'verifier timeout') {
+      jest.useFakeTimers()
+      checkBotId.mockImplementation(() => new Promise(() => {}))
+    }
+    if (outcome === 'success')
+      axios.post.mockResolvedValueOnce({
+        data: {subscription: {subscriber: {id: 42}}},
+      })
+    if (outcome === 'unconfirmed') axios.post.mockResolvedValueOnce({data: {}})
+    if (outcome === 'exception')
+      axios.post.mockRejectedValueOnce(
+        new Error('synthetic upstream exception'),
+      )
+    try {
+      const res = response()
+      const result = handler({...req, body}, res)
+      if (mode === 'verifier timeout') jest.advanceTimersByTime(1500)
+      await result
+      expect(axios.post).toHaveBeenCalledTimes(1)
+      expect(axios.post.mock.calls[0][1].email).toBe(body.email_address)
+      expect(res.status.mock.calls).toEqual([[status]])
+      expect(res.json.mock.calls).toEqual([[responseBody]])
+      expect(observation()).toMatchObject({
+        verdict:
+          mode === 'verifier timeout'
+            ? 'timeout'
+            : mode === 'verifier error'
+            ? 'error'
+            : 'human',
+        outcome: outcome === 'success' ? 'kit_2xx' : 'kit_error',
+      })
+    } finally {
+      if (mode === 'verifier timeout') jest.useRealTimers()
+    }
+  },
+)
+
+it('enforce retains input validation and a private no-store refusal on the bridge', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'enforce'
+  const res = response()
+  await handler({...req, body: {}}, res)
+  expect(checkBotId).not.toHaveBeenCalled()
+  expect(axios.post).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(400)
+  expect(res.json).toHaveBeenCalledWith({
+    code: 'invalid-input',
+    message: 'Enter a valid email address.',
+  })
+  expect(res.setHeader.mock.calls).toEqual([
+    ['Cache-Control', 'private, no-store'],
+  ])
+})
+
 it('does not issue signed state when Kit does not confirm signup', async () => {
   axios.post.mockResolvedValueOnce({data: {}})
   const res = response()

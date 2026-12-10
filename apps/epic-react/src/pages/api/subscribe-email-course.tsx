@@ -30,12 +30,12 @@ export default async function handler(
     headers.forEach(({key, value}) => res.setHeader(key, value))
     return res.status(status).json(body)
   }
-  const {first_name} = req.body
+  const {first_name, email_address} = req.body
   try {
     const subscription = await ckAxios
       .post(`/forms/${ckFormId}/subscribe`, {
         api_key: process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN,
-        email: verified.email,
+        email: email_address,
         first_name,
       })
       .then(({data}) => data.subscription)
@@ -52,11 +52,14 @@ export default async function handler(
         serialize(cookie.name, cookie.value, cookie.options),
       )
     }
-  } catch {
+  } catch (error: any) {
     verified.record('kit_error')
-    return res
-      .status(500)
-      .json({message: 'Signup is temporarily unavailable. Try again.'})
+    return res.status(500).json({
+      message:
+        verified.mode === 'observe'
+          ? error.message
+          : 'Signup is temporarily unavailable. Try again.',
+    })
   }
   verified.record('kit_2xx')
   return res.status(200).json({message: 'subscribed to newsletter'})

@@ -102,7 +102,11 @@ export async function verifyPublicSubscribe(
     )
   }
 
-  if (typeof email !== 'string' || !emailAddress.safeParse(email).success) {
+  // The email-course bridge historically forwards arbitrary values to Kit.
+  // Observe keeps that behavior; its validation belongs to enforcement.
+  const validateEmail =
+    !observe || context.route !== '/api/subscribe-email-course'
+  if (validateEmail && !emailAddress.safeParse(email).success) {
     record('invalid_input')
     return refuse(
       'invalid-input',
@@ -152,7 +156,9 @@ export async function verifyPublicSubscribe(
       } satisfies OutgoingResponse,
     }
   }
-  // Validate a trimmed view without changing the submitted string sent to Kit
-  // or the existing success response's email_address field.
-  return {ok: true as const, email, record}
+  return {
+    ok: true as const,
+    mode: observe ? ('observe' as const) : ('enforce' as const),
+    record,
+  }
 }
