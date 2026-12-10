@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {NextSeo, type NextSeoProps} from '@skillrecordings/next-seo'
 import Navigation from './navigation'
-import {inter} from '@/styles/fonts/inter'
+import {Inter} from 'next/font/google'
 import toast, {Toaster} from 'react-hot-toast'
 
 import type {CommerceProps} from '@skillrecordings/commerce-server/dist/@types'
@@ -13,6 +13,13 @@ import Footer from './footer'
 import config from '@/config'
 import {useTheme} from 'next-themes'
 import {ActivePromotion} from '@/trpc/routers/cta'
+
+const inter = Inter({
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-sans',
+  weight: ['400', '500', '600', '700', '800'],
+})
 
 type LayoutProps = {
   meta?: NextSeoProps & {
