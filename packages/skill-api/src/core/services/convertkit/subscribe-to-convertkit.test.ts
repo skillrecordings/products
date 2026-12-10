@@ -379,18 +379,26 @@ test('an unsuccessful Kit response never creates a signup marker', async () => {
   expect(observation()).toMatchObject({outcome: 'kit_error'})
 })
 
-test('a verified human keeps the existing Kit form data and cookie path', async () => {
+test('observe preserves main’s success JSON byte for byte and the signed-cookie path', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
   const fields = {source: 'fixture'}
-  await expect(
-    submit({
-      email: ' Reader@example.test ',
-      first_name: 'Reader',
-      form: 'fixture-form',
-      fields,
-    }),
-  ).resolves.toStrictEqual({
+  const submitted = {
+    email: ' Reader@example.test ',
+    first_name: 'Reader',
+    form: 'fixture-form',
+    fields,
+  }
+  // main's 200 body is {id: subscriber.id, email_address: email, first_name}.
+  const mainBody = {
+    id: 1,
+    email_address: submitted.email,
+    first_name: submitted.first_name,
+  }
+  const response = await submit(submitted)
+  expect(JSON.stringify(response.body)).toBe(JSON.stringify(mainBody))
+  expect(response).toStrictEqual({
     status: 200,
-    body: {id: 1, email_address: 'Reader@example.test', first_name: 'Reader'},
+    body: mainBody,
     cookies: [
       {name: 'ck-signup', value: 'signed-fixture', options: {httpOnly: true}},
     ],
@@ -402,8 +410,8 @@ test('a verified human keeps the existing Kit form data and cookie path', async 
     subscribe.mock.invocationCallOrder[0],
   )
   expect(subscribe).toHaveBeenCalledWith('/forms/fixture-form/subscribe', {
-    email: 'Reader@example.test',
-    first_name: 'Reader',
+    email: submitted.email,
+    first_name: submitted.first_name,
     fields,
   })
   expect(setConvertkitSubscriberFields).toHaveBeenCalledWith(

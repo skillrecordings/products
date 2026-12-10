@@ -102,8 +102,7 @@ export async function verifyPublicSubscribe(
     )
   }
 
-  const parsed = emailAddress.safeParse(email)
-  if (!parsed.success) {
+  if (typeof email !== 'string' || !emailAddress.safeParse(email).success) {
     record('invalid_input')
     return refuse(
       'invalid-input',
@@ -153,5 +152,7 @@ export async function verifyPublicSubscribe(
       } satisfies OutgoingResponse,
     }
   }
-  return {ok: true as const, email: parsed.data, record}
+  // Validate a trimmed view without changing the submitted string sent to Kit
+  // or the existing success response's email_address field.
+  return {ok: true as const, email, record}
 }
