@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import type {PrismaClient} from '@prisma/client'
+import type {Prisma, PrismaClient} from '@prisma/client'
 import {Inngest} from 'inngest'
 import {defaultContext as stripeContext} from '@skillrecordings/stripe-sdk'
 import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
@@ -37,14 +37,78 @@ for (const status of ['Refunded', 'Disputed'] as const) {
       const purchases =
         scenario === 'shared charge' ? [purchase, secondPurchase] : [purchase]
       const chargeId = 'ch_fixture'
+      const otherChargePurchase = {
+        ...purchase,
+        id: 'third-purchase',
+        status: 'Valid',
+        chargeId: 'ch_unrelated',
+      }
+      const refundedPurchase = {
+        ...purchase,
+        id: 'fourth-purchase',
+        status: 'Refunded',
+        chargeId,
+      }
+      const otherRows = scenario === 'shared charge' ? [refundedPurchase] : []
+      const childParent =
+        scenario === 'shared charge' ? secondPurchase : purchase
+      const bundleChild = {
+        ...purchase,
+        id: `${childParent.id}~child`,
+        status: 'Valid',
+        chargeId: null,
+      }
+      let rows = [
+        ...purchases.map((item) => ({...item, chargeId})),
+        ...otherRows,
+        otherChargePurchase,
+        bundleChild,
+      ]
       let committed = false
-      const findMany = t.mock.fn(async () => purchases)
-      const expectedPurchase =
-        scenario === 'terminal' ? purchase : {...purchase, status}
-      const findUnique = t.mock.fn(async () => expectedPurchase)
-      const updateMany = t.mock.fn(async () => ({
-        count: scenario === 'terminal' ? 0 : 1,
-      }))
+      const findMany = t.mock.fn(
+        async ({where}: {where: {merchantCharge: {identifier: string}}}) =>
+          rows.filter(
+            (row) => row.chargeId === where.merchantCharge.identifier,
+          ),
+      )
+      const expectedPurchase = {
+        ...purchase,
+        chargeId,
+        status: scenario === 'terminal' ? purchase.status : status,
+      }
+      const findUnique = t.mock.fn(async ({where}: {where: {id: string}}) =>
+        rows.find((row) => row.id === where.id),
+      )
+      const updateMany = t.mock.fn(
+        async ({where, data}: Prisma.PurchaseUpdateManyArgs) => {
+          const ids = where?.id
+          const statuses = where?.status
+          let count = 0
+          rows = rows.map((row) => {
+            const matchesId =
+              typeof ids === 'object' &&
+              Array.isArray(ids.in) &&
+              ids.in.includes(row.id)
+            const isChild = where?.OR?.some(
+              ({id}) =>
+                typeof id === 'object' &&
+                typeof id.startsWith === 'string' &&
+                row.id.startsWith(id.startsWith),
+            )
+            if (
+              (!matchesId && !isChild) ||
+              typeof statuses !== 'object' ||
+              !Array.isArray(statuses.in) ||
+              !statuses.in.includes(row.status) ||
+              typeof data.status !== 'string'
+            )
+              return row
+            count++
+            return {...row, status: data.status}
+          })
+          return {count}
+        },
+      )
       const transaction = t.mock.fn(async (writes: Promise<unknown>[]) => {
         assert.equal(
           writes.length,
@@ -87,6 +151,32 @@ for (const status of ['Refunded', 'Disputed'] as const) {
           ),
           expectedPurchase,
         )
+        assert.deepEqual(findMany.mock.calls[0].arguments, [
+          {
+            where: {merchantCharge: {identifier: chargeId}},
+            orderBy: {id: 'asc'},
+          },
+        ])
+        assert.deepEqual(
+          rows.find(({id}) => id === otherChargePurchase.id),
+          otherChargePurchase,
+        )
+        assert.equal(
+          rows.find(({id}) => id === bundleChild.id)?.status,
+          scenario === 'bundle' || scenario === 'shared charge'
+            ? status
+            : 'Valid',
+        )
+        if (scenario === 'shared charge') {
+          assert.deepEqual(
+            rows.find(({id}) => id === refundedPurchase.id),
+            refundedPurchase,
+          )
+          assert.equal(
+            rows.find(({id}) => id === secondPurchase.id)?.status,
+            status,
+          )
+        }
         assert.deepEqual(stripe.mock.calls[0].arguments, [
           chargeId,
           {expand: ['balance_transaction']},
@@ -113,7 +203,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
             [
               {
                 where: {
-                  id: {in: purchases.map(({id}) => id)},
+                  id: {in: [...purchases, ...otherRows].map(({id}) => id)},
                   status: {in: ['Valid', 'Restricted']},
                 },
                 data: {status},
@@ -128,6 +218,19 @@ for (const status of ['Refunded', 'Disputed'] as const) {
             data: {stripeChargeId: chargeId, status},
           },
         ])
+        if (scenario === 'shared charge' && status === 'Disputed') {
+          const afterFirstDelivery = structuredClone(rows)
+          const callIndex = updateMany.mock.calls.length
+          committed = false
+          await getSdk({ctx: {prisma}}).updatePurchaseStatusForCharge(
+            chargeId,
+            status,
+          )
+          assert.deepEqual(rows, afterFirstDelivery)
+          assert.deepEqual(await updateMany.mock.calls[callIndex].result, {
+            count: 0,
+          })
+        }
       } finally {
         if (oldKey === undefined) delete process.env.INNGEST_EVENT_KEY
         else process.env.INNGEST_EVENT_KEY = oldKey
