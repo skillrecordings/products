@@ -39,13 +39,14 @@ beforeEach(() => {
     .mockResolvedValue('NEW_INDIVIDUAL_PURCHASE')
 })
 
-test('a paid and unexpired return loads purchase info for the returned charge', async () => {
+test('a paid and unexpired return projects only the verified charge', async () => {
   getCheckoutSession.mockResolvedValue(complete)
-  await expect(provider().getPaidCheckoutReturn(id)).resolves.toMatchObject({
+  await expect(provider().getPaidCheckoutReturn(id)).resolves.toStrictEqual({
     chargeIdentifier: 'fixture-charge',
   })
   expect(getCheckoutSession).toHaveBeenCalledTimes(1)
   expect(getCheckoutSession).toHaveBeenCalledWith(id)
+  expect(determinePurchaseType).not.toHaveBeenCalled()
 })
 
 test.each([

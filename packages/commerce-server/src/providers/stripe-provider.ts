@@ -80,7 +80,10 @@ export const StripeProvider: StripeProviderFunction = (config) => {
         ) {
           return null
         }
-        return await getStripePurchaseInfo(session)
+        // Guest access needs only the verified charge, not purchase metadata.
+        const intent = session.payment_intent
+        const charge = typeof intent === 'object' && first(intent?.charges.data)
+        return charge ? {chargeIdentifier: charge.id} : null
       } catch (error) {
         const cause =
           error instanceof Stripe.errors.StripeAuthenticationError

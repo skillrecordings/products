@@ -4,7 +4,7 @@ import type {PaymentOptions} from '@skillrecordings/commerce-server'
 type StripeProvider = PaymentOptions['providers']['stripe']
 type CheckoutSdk = Pick<
   ReturnType<typeof getSdk>,
-  'getOwnedCheckoutPurchase' | 'getPurchaseForStripeCharge'
+  'getOwnedCheckoutPurchase' | 'getGuestCheckoutInvoice'
 >
 
 export async function loadCheckoutReturn({
@@ -31,6 +31,7 @@ export async function loadCheckoutReturn({
     : null
   if (subject && reference) {
     const purchase = await sdk.getOwnedCheckoutPurchase(subject, reference)
+    if (purchase && 'kind' in purchase) return {kind: 'owner_fallback' as const}
     if (purchase?.userId === subject) {
       // The DB authorizes the receipt. Stripe can only enrich the owner's view
       // using the recorded session, never a client-supplied override.
@@ -56,38 +57,19 @@ export async function loadCheckoutReturn({
     }
   }
 
-  const verified =
-    provider === undefined || provider === 'stripe'
-      ? await getVerifiedCheckoutReturn(
-          stripe,
-          session,
-          sdk.getPurchaseForStripeCharge,
-        )
-      : null
-  const merchantChargeId = verified?.purchase.merchantChargeId
-  if (merchantChargeId) return {kind: 'guest' as const, merchantChargeId}
+  if (stripe && session && (provider === undefined || provider === 'stripe')) {
+    const verified = await stripe.getPaidCheckoutReturn(session)
+    if (verified) {
+      const merchantChargeId = await sdk.getGuestCheckoutInvoice(
+        verified.chargeIdentifier,
+        session,
+      )
+      if (merchantChargeId) return {kind: 'guest' as const, merchantChargeId}
+    }
+  }
   return subject ? {kind: 'owner_fallback' as const} : null
 }
 
 function singleReference(value: string | string[] | undefined) {
   return typeof value === 'string' && value ? value : undefined
-}
-
-async function getVerifiedCheckoutReturn(
-  stripe: PaymentOptions['providers']['stripe'],
-  sessionId: string | string[] | undefined,
-  getPurchaseForStripeCharge: ReturnType<
-    typeof getSdk
-  >['getPurchaseForStripeCharge'],
-) {
-  if (!stripe || typeof sessionId !== 'string' || !sessionId) return null
-
-  const info = await stripe.getPaidCheckoutReturn(sessionId)
-  if (!info) return null
-
-  const purchase = await getPurchaseForStripeCharge(info.chargeIdentifier)
-  if (!purchase || purchase.merchantSession?.identifier !== sessionId)
-    return null
-
-  return {info, purchase}
 }

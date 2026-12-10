@@ -123,26 +123,55 @@ export function getSdk(
       userId: string,
       reference: {purchaseId: string} | {sessionId: string},
     ) {
-      return await ctx.prisma.purchase.findFirst({
+      const select = {
+        id: true,
+        userId: true,
+        productId: true,
+        totalAmount: true,
+        createdAt: true,
+        merchantChargeId: true,
+        bulkCouponId: true,
+        product: {select: {name: true}},
+        merchantSession: {select: {identifier: true}},
+        merchantCharge: {select: {identifier: true}},
+      } as const
+      if ('purchaseId' in reference) {
+        return await ctx.prisma.purchase.findFirst({
+          where: {userId, id: reference.purchaseId},
+          select,
+        })
+      }
+
+      const matches = await ctx.prisma.purchase.findMany({
+        where: {userId, merchantSession: {identifier: reference.sessionId}},
+        select,
+        take: 2,
+      })
+      if (matches.length > 1) return {kind: 'ambiguous' as const}
+      return matches.length === 1 &&
+        matches[0].merchantSession?.identifier === reference.sessionId
+        ? matches[0]
+        : null
+    },
+    async getGuestCheckoutInvoice(stripeChargeId: string, sessionId: string) {
+      const matches = await ctx.prisma.purchase.findMany({
         where: {
-          userId,
-          ...('purchaseId' in reference
-            ? {id: reference.purchaseId}
-            : {merchantSession: {identifier: reference.sessionId}}),
+          merchantCharge: {identifier: stripeChargeId},
+          merchantSession: {identifier: sessionId},
         },
         select: {
-          id: true,
-          userId: true,
-          productId: true,
-          totalAmount: true,
-          createdAt: true,
           merchantChargeId: true,
-          bulkCouponId: true,
-          product: {select: {name: true}},
-          merchantSession: {select: {identifier: true}},
           merchantCharge: {select: {identifier: true}},
+          merchantSession: {select: {identifier: true}},
         },
+        take: 2,
       })
+      if (matches.length !== 1) return null
+      const purchase = matches[0]
+      return purchase.merchantCharge?.identifier === stripeChargeId &&
+        purchase.merchantSession?.identifier === sessionId
+        ? purchase.merchantChargeId
+        : null
     },
     async getPurchaseForStripeCharge(stripeChargeId: string) {
       return await ctx.prisma.purchase.findFirst({

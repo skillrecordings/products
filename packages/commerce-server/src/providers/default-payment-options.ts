@@ -45,7 +45,7 @@ type StripeProvider = {
   paymentClient: Stripe
   getPaidCheckoutReturn: (
     checkoutSessionId: string,
-  ) => Promise<PurchaseInfo | null>
+  ) => Promise<{chargeIdentifier: string} | null>
 } & PaymentProviderFunctionality
 export type StripeProviderFunction = (
   options: StripeConfig | {defaultStripeClient: Stripe},

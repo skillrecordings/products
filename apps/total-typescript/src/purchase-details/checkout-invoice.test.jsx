@@ -86,7 +86,12 @@ beforeEach(() => {
     privateFixtureField: 'keep-server-side',
   }
   getSdk.mockReturnValue({
-    getPurchaseForStripeCharge: jest.fn().mockResolvedValue(purchase),
+    getGuestCheckoutInvoice: jest.fn(async (charge, session) =>
+      charge === purchase.merchantCharge.identifier &&
+      session === purchase.merchantSession.identifier
+        ? purchase.merchantChargeId
+        : null,
+    ),
     getOwnedCheckoutPurchase: jest.fn(async (subject, reference) =>
       subject === purchase.userId &&
       (reference.purchaseId === purchase.id ||
@@ -134,8 +139,9 @@ test.each([null, {sub: 'other-user'}])(
   async (token) => {
     getToken.mockResolvedValue(token)
     const result = await load()
-    expect(getSdk().getPurchaseForStripeCharge).toHaveBeenCalledWith(
+    expect(getSdk().getGuestCheckoutInvoice).toHaveBeenCalledWith(
       'fixture-charge',
+      'fixture-checkout',
     )
     expect(result).toStrictEqual({
       props: {guestCheckoutReturn: {merchantChargeId: 'fixture-invoice'}},
@@ -165,7 +171,7 @@ test('a declined checkout verification returns no purchase data', async () => {
   getToken.mockResolvedValue(null)
   paymentOptions.providers.stripe.getPaidCheckoutReturn.mockResolvedValue(null)
   await expect(load()).resolves.toStrictEqual({notFound: true})
-  expect(getSdk().getPurchaseForStripeCharge).not.toHaveBeenCalled()
+  expect(getSdk().getGuestCheckoutInvoice).not.toHaveBeenCalled()
 })
 
 test.each([
@@ -201,11 +207,23 @@ test.each([
       const html = renderToStaticMarkup(<ThanksPage {...props} />)
       expect(html).toContain('Thank you for your purchase')
       expect(html).toContain('href="/invoices/fixture-invoice"')
+      expect(html).toContain('>$132.47</span>')
     } finally {
       warn.mockRestore()
     }
   },
 )
+
+test('an ambiguous owner session goes to invoices without trying guest verification', async () => {
+  getToken.mockResolvedValue({sub: 'fixture-owner'})
+  getSdk().getOwnedCheckoutPurchase.mockResolvedValue({kind: 'ambiguous'})
+  await expect(load()).resolves.toStrictEqual({
+    redirect: {destination: '/invoices', permanent: false},
+  })
+  expect(
+    paymentOptions.providers.stripe.getPaidCheckoutReturn,
+  ).not.toHaveBeenCalled()
+})
 
 test('a signed-in visitor cannot use an unowned purchase ID to select a receipt', async () => {
   getToken.mockResolvedValue({sub: 'other-user'})
