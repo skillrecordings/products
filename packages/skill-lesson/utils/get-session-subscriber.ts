@@ -4,8 +4,7 @@ import {prisma} from '@skillrecordings/database'
 import {getSubscriberByEmail} from '@skillrecordings/convertkit-sdk'
 import {SubscriberSchema} from '../schemas/subscriber'
 
-// Kept at the existing import path; the subscriber cookie is not an identity.
-export async function getSubscriberFromCookie(req: NextApiRequest) {
+export async function getSessionSubscriber(req: NextApiRequest) {
   const token = await getToken({req})
   if (!token?.sub) return null
   try {

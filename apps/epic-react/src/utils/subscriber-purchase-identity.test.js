@@ -1,4 +1,5 @@
 import {getUserAndSubscriber} from '@/lib/users'
+import {signSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 import {prisma} from '@skillrecordings/database'
 import {getToken} from 'next-auth/jwt'
 
@@ -24,23 +25,52 @@ const req = {
   },
 }
 
-it('cannot select a purchase owner with a subscriber cookie or query', async () => {
-  getToken.mockResolvedValueOnce(null)
-  await expect(
-    getUserAndSubscriber({req, query: {ck_subscriber_id: '13'}}),
-  ).resolves.toEqual({user: null, subscriber: null})
-  expect(prisma.user.findUnique).not.toHaveBeenCalled()
+const cookieVariants = [
+  ['legacy', req],
+  [
+    'signed',
+    {
+      cookies: {
+        ...req.cookies,
+        ck_subscriber: signSubscriberCookie('synthetic-test-secret'),
+      },
+    },
+  ],
+]
+
+const previousSecret = process.env.NEXTAUTH_SECRET
+beforeEach(() => {
+  jest.clearAllMocks()
+  process.env.NEXTAUTH_SECRET = 'synthetic-test-secret'
+})
+afterEach(() => {
+  if (previousSecret === undefined) delete process.env.NEXTAUTH_SECRET
+  else process.env.NEXTAUTH_SECRET = previousSecret
 })
 
-it('loads purchases for the session owner regardless of subscriber state', async () => {
-  const user = {id: 'session-user', purchases: [{id: 'session-purchase'}]}
-  getToken.mockResolvedValueOnce({sub: user.id})
-  prisma.user.findUnique.mockResolvedValueOnce(user)
-  await expect(getUserAndSubscriber({req})).resolves.toEqual({
-    user,
-    subscriber: null,
-  })
-  expect(prisma.user.findUnique).toHaveBeenCalledWith(
-    expect.objectContaining({where: {id: user.id}}),
-  )
-})
+it.each(cookieVariants)(
+  'cannot select a purchase owner with a %s subscriber cookie or query',
+  async (_kind, req) => {
+    getToken.mockResolvedValueOnce(null)
+    await expect(
+      getUserAndSubscriber({req, query: {ck_subscriber_id: '13'}}),
+    ).resolves.toEqual({user: null, subscriber: null})
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+  },
+)
+
+it.each(cookieVariants)(
+  'loads purchases for the session owner with a %s subscriber cookie',
+  async (_kind, req) => {
+    const user = {id: 'session-user', purchases: [{id: 'session-purchase'}]}
+    getToken.mockResolvedValueOnce({sub: user.id})
+    prisma.user.findUnique.mockResolvedValueOnce(user)
+    await expect(getUserAndSubscriber({req})).resolves.toEqual({
+      user,
+      subscriber: null,
+    })
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({where: {id: user.id}}),
+    )
+  },
+)

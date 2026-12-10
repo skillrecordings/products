@@ -4,6 +4,7 @@ import {
   signSubscriberCookie,
   fetchSubscriber,
   subscribeToEndpoint,
+  setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
 import {prisma, type User} from '@skillrecordings/database'
 import {mock} from 'jest-mock-extended'
@@ -15,6 +16,7 @@ jest.mock('@skillrecordings/convertkit-sdk', () => ({
   getSubscriberByEmail: jest.fn(),
   fetchSubscriber: jest.fn(),
   subscribeToEndpoint: jest.fn(),
+  setConvertkitSubscriberFields: jest.fn(),
 }))
 jest.mock('@skillrecordings/database', () => ({
   prisma: {user: {findUnique: jest.fn()}},
@@ -43,18 +45,20 @@ function load(
   return convertkitLoadSubscriber({params})
 }
 
+const email = 'reader@example.test'
+function signup(body: Record<string, unknown> = {email}) {
+  return subscribeToConvertkit({
+    params: {
+      token: null,
+      req: {action: 'subscribe', body, headers: {}, query: {}},
+      options: {site: {title: 'Test', supportEmail: 'support@example.test'}},
+    },
+  })
+}
+
 it('mints signed state on the server signup path, not through a subsequent ID lookup', async () => {
-  const email = 'reader@example.test'
   jest.mocked(subscribeToEndpoint).mockResolvedValueOnce({id: 42})
-  jest
-    .mocked(fetchSubscriber)
-    .mockResolvedValueOnce({id: 42, fields: {private: 'redacted'}})
-  const params: SkillRecordingsHandlerParams = {
-    token: null,
-    req: {action: 'subscribe', body: {email}, headers: {}, query: {}},
-    options: {site: {title: 'Test', supportEmail: 'support@example.test'}},
-  }
-  const response = await subscribeToConvertkit({params})
+  const response = await signup()
   expect(response.body).toEqual({id: 42, email_address: email})
   const cookies = response.cookies ?? []
   expect(cookies).toHaveLength(1)
@@ -66,6 +70,42 @@ it('mints signed state on the server signup path, not through a subsequent ID lo
   await expect(
     load({ck_subscriber: String(cookie.value)}),
   ).resolves.toMatchObject({body: {subscribed: true}})
+})
+
+it.each([undefined, '', ' \t '])(
+  'does not issue or trust signed state with invalid signing configuration (%p)',
+  async (secret) => {
+    const previouslySigned = signSubscriberCookie()
+    if (!previouslySigned) throw new Error('Expected a valid test cookie')
+    if (secret === undefined) delete process.env.NEXTAUTH_SECRET
+    else process.env.NEXTAUTH_SECRET = secret
+    jest.mocked(subscribeToEndpoint).mockResolvedValueOnce({id: 42})
+    expect((await signup()).cookies).toEqual([])
+    await expect(
+      load({ck_subscriber: previouslySigned}),
+    ).resolves.toMatchObject({
+      body: {subscribed: false},
+    })
+    expect(getSubscriberByEmail).not.toHaveBeenCalled()
+  },
+)
+
+it('keeps the signed marker when the secondary signup enrichment fails', async () => {
+  jest.mocked(subscribeToEndpoint).mockResolvedValueOnce({id: 42})
+  jest.mocked(fetchSubscriber).mockResolvedValueOnce({id: 42, fields: {}})
+  jest
+    .mocked(setConvertkitSubscriberFields)
+    .mockRejectedValueOnce(new Error('Enrichment unavailable'))
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const response = await signup({email, fields: {topic: 'tests'}})
+    expect(response.cookies).toHaveLength(1)
+    await expect(
+      load({ck_subscriber: String(response.cookies?.[0].value)}),
+    ).resolves.toMatchObject({body: {subscribed: true}})
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it('returns no identity and sets no cookie for raw subscriber or learner hints', async () => {

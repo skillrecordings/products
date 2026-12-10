@@ -64,7 +64,10 @@ export async function subscribeToEndpoint(
         process.env.CONVERTKIT_PUBLIC_TOKEN,
     }),
   })
-    .then((res) => res.json())
+    .then((res) => {
+      if (!res.ok) throw new Error('Kit subscribe request failed')
+      return res.json()
+    })
     .then(({subscription}: {subscription: {subscriber: {id: number}}}) => {
       return subscription.subscriber
     })
