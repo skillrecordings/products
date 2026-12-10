@@ -2,6 +2,7 @@ import {inngest} from 'inngest/inngest.server'
 import {CHARGE_REFUNDED_EVENT} from '@skillrecordings/inngest'
 import {prisma} from '@skillrecordings/database'
 import {megaBundleProductId} from './mega-bundle'
+import {syncDiscordRoles} from 'inngest/functions/discord/sync-discord-roles'
 
 export const chargeRefunded = inngest.createFunction(
   {id: 'charge-refunded', name: 'Post-Purchase - Charge Refunded'},
@@ -44,37 +45,34 @@ export const chargeRefunded = inngest.createFunction(
       throw new Error('Purchase not found')
     }
 
-    const product = await step.run('load product', async () => {
-      return await prisma.product.findUnique({
-        where: {
-          id: purchase.productId,
-        },
-        select: {
-          id: true,
-        },
-      })
-    })
-
-    if (product?.id === megaBundleProductId) {
-      const productPurchases = await prisma.purchase.findMany({
-        where: {
-          id: {
-            contains: purchase.id,
+    if (purchase.productId !== megaBundleProductId) return
+    // New webhook runs update children in the same transaction as the parent.
+    // Keep this path for refunds already queued by older webhook deployments.
+    const updated = await step.run(
+      'revoke legacy bundle children',
+      async () => {
+        const parent = await prisma.purchase.findUnique({
+          where: {id: purchase.id},
+          select: {status: true, userId: true},
+        })
+        if (parent?.status !== 'Refunded') return null
+        const {count} = await prisma.purchase.updateMany({
+          where: {
+            id: {startsWith: `${purchase.id}~`},
+            status: {in: ['Valid', 'Restricted']},
           },
-        },
-      })
+          data: {status: 'Refunded'},
+        })
+        return {count, userId: parent.userId}
+      },
+    )
 
-      for (const productPurchase of productPurchases) {
-        await step.run(
-          `update purchase ${productPurchase.id} status to Refunded`,
-          async () => {
-            await prisma.purchase.update({
-              where: {id: productPurchase.id},
-              data: {status: 'Refunded'},
-            })
-          },
-        )
-      }
+    if (updated?.count && updated.userId) {
+      await step.invoke('sync Discord after legacy bundle refund', {
+        function: syncDiscordRoles,
+        data: {stripeChargeId: chargeId, status: 'Refunded'},
+        user: {id: updated.userId},
+      })
     }
   },
 )

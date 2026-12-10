@@ -1,6 +1,6 @@
 import {inngest} from 'inngest/inngest.server'
 import {NEW_PURCHASE_CREATED_EVENT} from '@skillrecordings/inngest'
-import {prisma} from '@skillrecordings/database'
+import {MEGA_BUNDLE_2024_PRODUCT_ID, prisma} from '@skillrecordings/database'
 import {v4} from 'uuid'
 import {
   PIXEL_PERFECT_TAILWIND_PRODUCT_ID,
@@ -14,7 +14,7 @@ import {
   ADVANCED_VITEST_PATTERNS_PRODUCT_ID,
 } from 'utils/mega-bundle-discount-calculator'
 
-export const megaBundleProductId = '4a3706d4-7154-45ad-b9c6-05f25fae51df'
+export const megaBundleProductId = MEGA_BUNDLE_2024_PRODUCT_ID
 
 export const megaBundle = inngest.createFunction(
   {id: 'megabundle-2024-11-27', name: 'Post-Purchase - Mega Bundle 2024'},
