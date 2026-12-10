@@ -45,84 +45,118 @@ export const syncDiscordRoles = inngest.createFunction(
     {event: 'user/created'},
   ],
   async ({event, step}) => {
-    const user = await step.run('get user', async () => {
-      return prisma.user.findUnique({
-        where: {
-          id: event.user.id,
-        },
-        include: {
-          accounts: true,
-          purchases: true,
-        },
-      })
-    })
-
-    if (!user) throw new Error('No user found')
-
-    const discordAccount = await step.run(
-      'check if discord is connected',
+    const users = await step.run(
+      'get users for Discord reconciliation',
       async () => {
-        return prisma.account.findFirst({
-          where: {
-            userId: user.id,
-            provider: 'discord',
+        const userIds =
+          event.name === PURCHASE_STATUS_UPDATED_EVENT
+            ? Array.from(
+                new Set(
+                  (
+                    await prisma.purchase.findMany({
+                      where: {
+                        merchantCharge: {identifier: event.data.stripeChargeId},
+                      },
+                      select: {userId: true},
+                    })
+                  ).flatMap(({userId}) => (userId ? [userId] : [])),
+                ),
+              )
+            : event.user?.id
+            ? [event.user.id]
+            : []
+
+        if (userIds.length === 0) return []
+        return prisma.user.findMany({
+          where: {id: {in: userIds}},
+          select: {
+            id: true,
+            purchases: {select: {productId: true, status: true}},
           },
         })
       },
     )
+    if (users.length === 0) throw new Error('No user found')
 
-    if (discordAccount) {
-      let discordMember = await step.run('get discord member', async () => {
-        return await getDiscordUser(discordAccount.providerAccountId)
-      })
-
-      await step.run('update discord roles for user', async () => {
-        const purchasedProductIds = user.purchases
-          .filter((purchase) =>
-            ['Valid', 'Restricted'].includes(purchase.status),
-          )
-          .map((purchase) => purchase.productId)
-        const productRoles = []
-
-        if (
-          EPIC_WEB_PRODUCT_IDS.some((productId) =>
-            purchasedProductIds.includes(productId),
-          )
-        ) {
-          productRoles.push(process.env.DISCORD_ROLE_EPIC_WEB)
-        }
-
-        if (discordMember && 'user' in discordMember) {
-          const currentRoles = discordMember.roles.filter(
-            (role) => role !== process.env.DISCORD_ROLE_EPIC_WEB,
-          )
-          const roles = Array.from(new Set([...currentRoles, ...productRoles]))
-
-          return await fetchAsDiscordBot(
-            `guilds/${process.env.DISCORD_GUILD_ID}/members/${discordAccount.providerAccountId}`,
-            {
-              method: 'PATCH',
-              body: JSON.stringify({
-                roles,
-              }),
-              headers: {
-                'Content-Type': 'application/json',
+    const results = await Promise.all(
+      users.map(async (user) => {
+        const discordAccount = await step.run(
+          `check if discord is connected for ${user.id}`,
+          async () => {
+            return prisma.account.findFirst({
+              where: {
+                userId: user.id,
+                provider: 'discord',
               },
+            })
+          },
+        )
+
+        if (discordAccount) {
+          let discordMember = await step.run(
+            `get discord member for ${user.id}`,
+            async () => {
+              return await getDiscordUser(discordAccount.providerAccountId)
             },
           )
+
+          await step.run(`update discord roles for ${user.id}`, async () => {
+            const purchasedProductIds = user.purchases
+              .filter((purchase) =>
+                ['Valid', 'Restricted'].includes(purchase.status),
+              )
+              .map((purchase) => purchase.productId)
+            const productRoles = []
+
+            if (
+              EPIC_WEB_PRODUCT_IDS.some((productId) =>
+                purchasedProductIds.includes(productId),
+              )
+            ) {
+              productRoles.push(process.env.DISCORD_ROLE_EPIC_WEB)
+            }
+
+            if (discordMember && 'user' in discordMember) {
+              const currentRoles = discordMember.roles.filter(
+                (role) => role !== process.env.DISCORD_ROLE_EPIC_WEB,
+              )
+              const roles = Array.from(
+                new Set([...currentRoles, ...productRoles]),
+              )
+
+              return await fetchAsDiscordBot(
+                `guilds/${process.env.DISCORD_GUILD_ID}/members/${discordAccount.providerAccountId}`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    roles,
+                  }),
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
+                },
+              )
+            }
+            return null
+          })
+
+          discordMember = await step.run(
+            `reload discord member for ${user.id}`,
+            async () => {
+              return await fetchJsonAsDiscordBot<DiscordMember | DiscordError>(
+                `guilds/${process.env.DISCORD_GUILD_ID}/members/${discordAccount.providerAccountId}`,
+              )
+            },
+          )
+
+          return {discordMember}
         }
-        return null
-      })
 
-      discordMember = await step.run('reload discord member', async () => {
-        return await fetchJsonAsDiscordBot<DiscordMember | DiscordError>(
-          `guilds/${process.env.DISCORD_GUILD_ID}/members/${discordAccount.providerAccountId}`,
-        )
-      })
+        return {discordMember: null, error: 'No discord account found for user'}
+      }),
+    )
 
-      return {discordMember}
-    }
-
-    return {discordMember: null, error: 'No discord account found for user'}
+    // Account-link callers invoke this with one user and consume their member.
+    return results[0]
   },
 )

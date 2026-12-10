@@ -2,9 +2,14 @@ import NextAuth from 'next-auth'
 import handler from '@/pages/api/auth/[...nextauth]'
 
 jest.mock('next-auth', () => ({__esModule: true, default: jest.fn()}))
-jest.mock('@skillrecordings/skill-api', () => ({createOptions: () => ({})}), {
-  virtual: true,
-})
+jest.mock(
+  '@skillrecordings/skill-api',
+  () => ({
+    createOptions: () => ({}),
+    runWithOAuthEmailLinkScope: (callback) => callback(),
+  }),
+  {virtual: true},
+)
 
 it('logs only the callback code and error class, never the raw error', async () => {
   await handler({query: {nextauth: ['callback', 'github']}}, {})

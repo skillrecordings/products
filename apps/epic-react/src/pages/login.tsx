@@ -26,7 +26,12 @@ const signInErrorCodes = new Set([
 ])
 
 function getLoginErrorToast(error: string | string[] | undefined) {
-  if (!error || error === 'Verification' || error === 'OAuthAccountNotLinked') {
+  if (
+    !error ||
+    error === 'Verification' ||
+    error === 'OAuthAccountNotLinked' ||
+    error === 'OAuthEmailNotVerified'
+  ) {
     return null
   }
   const code =

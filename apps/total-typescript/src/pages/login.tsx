@@ -54,6 +54,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
     }
     if (query.error) {
       switch (query.error) {
+        case 'OAuthEmailNotVerified':
+          toast.error(
+            'Verify your email with your sign-in provider or use an email link (code: OAuthEmailNotVerified).',
+          )
+          break
         case 'OAuthAccountNotLinked':
           toast.error(
             'Github account NOT connected. Is it already linked? Try logging out and logging in with Github to check.',
@@ -115,7 +120,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
             Email address
           </Label>
           <input name="callbackUrl" type="hidden" defaultValue={callbackUrl} />
-          <input name="csrfToken" type="hidden" defaultValue={csrfToken ?? ''} />
+          <input
+            name="csrfToken"
+            type="hidden"
+            defaultValue={csrfToken ?? ''}
+          />
           <div data-input-container="">
             <div data-icon="">
               <svg

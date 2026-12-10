@@ -110,6 +110,51 @@ afterAll(() => {
   process.env = ORIGINAL_ENV
 })
 
+describe('charge.dispute.created', () => {
+  it.each(['ch_fixture', {id: 'ch_fixture', object: 'charge'}])(
+    'marks the underlying charge as disputed for charge %j',
+    async (charge) => {
+      const event = {
+        id: 'evt_fixture',
+        type: 'charge.dispute.created',
+        data: {object: {id: 'dp_fixture', object: 'dispute', charge}},
+      }
+
+      await expect(processStripeWebhook(event, options)).resolves.toEqual({
+        status: 200,
+        body: 'success!',
+      })
+      expect(mockUpdatePurchaseStatusForCharge).toHaveBeenCalledWith(
+        'ch_fixture',
+        'Disputed',
+      )
+    },
+  )
+
+  it('acknowledges a dispute without a charge and updates no purchase', async () => {
+    const event = {
+      id: 'evt_fixture',
+      type: 'charge.dispute.created',
+      data: {object: {id: 'dp_fixture', object: 'dispute'}},
+    }
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(processStripeWebhook(event, options)).resolves.toMatchObject(
+        {
+          status: 200,
+        },
+      )
+      expect(warn).toHaveBeenCalledWith('stripe_dispute_missing_charge', {
+        eventId: 'evt_fixture',
+        disputeId: 'dp_fixture',
+      })
+      expect(mockUpdatePurchaseStatusForCharge).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
 describe('isCourseBuilderCheckoutSession', () => {
   it('is false while the variable is unset, even for a marked session', () => {
     expect(
