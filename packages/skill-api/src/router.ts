@@ -2,6 +2,7 @@ import {
   convertkitAnswerQuizQuestion,
   convertkitLoadSubscriber,
   subscribeToConvertkit,
+  subscribeForTutorialAccess,
 } from './core/services/convertkit'
 import {signs3UploadUrl} from './core/services/aws'
 import {sendFeedbackFromUser} from './core/services/send-feedback-from-user'
@@ -33,6 +34,7 @@ export type SkillRecordingsAction =
   | 'subscriber'
   | 'answer'
   | 'subscribe'
+  | 'tutorial-access'
   | 'lookup'
   | 'sign-s3'
   | 'claimed'
@@ -106,6 +108,8 @@ export async function actionRouter({
           params,
           paymentOptions: userOptions.paymentOptions,
         })
+      case 'tutorial-access':
+        return await subscribeForTutorialAccess({params})
       case 'subscribe':
         switch (providerId) {
           case 'convertkit':

@@ -4,9 +4,54 @@ import {
   fetchSubscriber,
   subscribeToEndpoint,
   createSubscriberCookie,
+  hasActiveConvertkitSubscription,
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
+import {z} from 'zod'
 import {verifyPublicSubscribe} from './verify-public-subscribe'
+
+const tutorialAccessInput = z.object({
+  email: z.string().trim().max(254).email(),
+  first_name: z.string().max(100).optional(),
+})
+
+export async function subscribeForTutorialAccess({
+  params,
+}: {
+  params: SkillRecordingsHandlerParams
+}): Promise<OutgoingResponse> {
+  const input = tutorialAccessInput.safeParse(params.req.body)
+  if (!input.success) return {status: 400}
+
+  const cookie = createSubscriberCookie()
+  if (!cookie) return {status: 503}
+
+  try {
+    const active = await hasActiveConvertkitSubscription(input.data.email)
+    if (!active) {
+      const form = process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM
+      if (!form) return {status: 503}
+      const subscriber = await subscribeToEndpoint(
+        `/forms/${form}/subscribe`,
+        input.data,
+      )
+      if (!Number.isSafeInteger(subscriber?.id) || subscriber.id <= 0) {
+        return {status: 503}
+      }
+    }
+
+    // Acknowledging signup is not confirmation. Both paths use the same body;
+    // the lesson rules decide access from the cookie or a verified session.
+    return {
+      status: 200,
+      headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+      body: {received: true},
+      ...(active && {cookies: [cookie]}),
+    }
+  } catch {
+    return {status: 503}
+  }
+}
 
 export async function subscribeToConvertkit({
   params,
