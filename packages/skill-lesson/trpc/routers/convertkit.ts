@@ -1,13 +1,15 @@
 import {z} from 'zod'
+import {serialize} from 'cookie'
 import {answerSurvey, markLessonComplete} from '../../lib/convertkit'
 import {
+  createSubscriberCookie,
   formatDate,
   setConvertkitSubscriberFields,
   subscribeToEndpoint,
   updateSubscriber,
 } from '@skillrecordings/convertkit-sdk'
 import {SubscriberSchema} from '../../schemas/subscriber'
-import {getSubscriberFromCookie} from '../../utils/ck-subscriber-from-cookie'
+import {getSessionSubscriber} from '../../utils/get-session-subscriber'
 import {publicProcedure, router} from '../trpc.server'
 import {isArray, snakeCase} from 'lodash'
 
@@ -25,7 +27,7 @@ export const convertkitRouter = router({
       }),
     )
     .mutation(async ({ctx, input: {first_name, last_name}}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       return updateSubscriber({
         id: subscriber.id,
@@ -36,7 +38,7 @@ export const convertkitRouter = router({
   completeLesson: publicProcedure
     .input(z.object({moduleSlug: z.string(), lessonSlug: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       return markLessonComplete({subscriber, ...input})
     }),
@@ -58,26 +60,41 @@ export const convertkitRouter = router({
       for (const [question, answer] of Object.entries(input.answers)) {
         fields[question] = isArray(answer) ? answer.join(', ') : answer
       }
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (subscriber) return setConvertkitSubscriberFields(subscriber, fields)
       if (!input.email) return missingSubscriber
-      await subscribeToEndpoint(
+      const signup = await subscribeToEndpoint(
         `/forms/${process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM}/subscribe`,
         {email: input.email, fields},
       )
+      if (!Number.isSafeInteger(signup?.id) || signup.id <= 0) {
+        return {success: false}
+      }
+      const cookie = createSubscriberCookie()
+      if (cookie) {
+        const existing = ctx.res.getHeader('Set-Cookie')
+        ctx.res.setHeader('Set-Cookie', [
+          ...(Array.isArray(existing)
+            ? existing
+            : existing
+            ? [String(existing)]
+            : []),
+          serialize(cookie.name, cookie.value, cookie.options),
+        ])
+      }
       return {success: true}
     }),
   answerSurvey: publicProcedure
     .input(z.object({question: z.string(), answer: z.string()}))
     .mutation(async ({ctx, input}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       return answerSurvey({subscriber, ...input})
     }),
   completeModule: publicProcedure
     .input(moduleInput)
     .mutation(async ({ctx, input: {module}}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       await setConvertkitSubscriberFields(subscriber, {
         [`completed_${snakeCase(module.slug)}_${
@@ -88,7 +105,7 @@ export const convertkitRouter = router({
   startModule: publicProcedure
     .input(moduleInput)
     .mutation(async ({ctx, input: {module}}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       await setConvertkitSubscriberFields(subscriber, {
         [`started_${snakeCase(module.slug)}_${
@@ -101,7 +118,7 @@ export const convertkitRouter = router({
       z.object({subscriber: SubscriberSchema, fields: z.record(z.string())}),
     )
     .mutation(async ({ctx, input}) => {
-      const subscriber = await getSubscriberFromCookie(ctx.req)
+      const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return {success: false}
       try {
         await setConvertkitSubscriberFields(

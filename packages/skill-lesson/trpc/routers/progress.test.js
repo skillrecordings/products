@@ -1,7 +1,7 @@
 jest.mock('@skillrecordings/database', () => ({getSdk: jest.fn()}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
-jest.mock('../../lib/lesson-resource', () => ({}))
-jest.mock('../../lib/module-progress', () => ({}))
+jest.mock('../../lib/lesson-resource', () => ({getLesson: jest.fn()}))
+jest.mock('../../lib/module-progress', () => ({getModuleProgress: jest.fn()}))
 jest.mock('inngest', () => ({}))
 jest.mock('../trpc.server', () => {
   const t = jest.requireActual('@trpc/server').initTRPC.create()
@@ -11,6 +11,9 @@ jest.mock('../trpc.server', () => {
 const {getSdk} = require('@skillrecordings/database')
 const {getToken} = require('next-auth/jwt')
 const {progressRouter} = require('./progress')
+const {signSubscriberCookie} = require('@skillrecordings/convertkit-sdk')
+const {getLesson} = require('../../lib/lesson-resource')
+const {getModuleProgress} = require('../../lib/module-progress')
 
 const req = {
   cookies: {
@@ -21,26 +24,95 @@ const req = {
     ck_subscriber_id: '99',
   },
 }
-const caller = () => progressRouter.createCaller({req})
+const signedReq = {
+  cookies: {
+    ...req.cookies,
+    ck_subscriber: signSubscriberCookie('synthetic-test-secret'),
+  },
+}
+const cookieVariants = [
+  ['legacy', req],
+  ['signed', signedReq],
+]
+const caller = (req) => progressRouter.createCaller({req})
 
-beforeEach(() => jest.resetAllMocks())
-
-it('does not read or write progress for unauthenticated cookie holders', async () => {
-  jest.mocked(getToken).mockResolvedValue(null)
-  await expect(caller().get()).resolves.toEqual([])
-  await expect(caller().add({lessonSlug: 'test'})).resolves.toEqual({
-    error: 'sign in to save progress',
-  })
-  await expect(caller().toggle({lessonSlug: 'test'})).rejects.toMatchObject({
-    code: 'UNAUTHORIZED',
-  })
-  expect(getSdk).not.toHaveBeenCalled()
+const previousSecret = process.env.NEXTAUTH_SECRET
+beforeEach(() => {
+  jest.resetAllMocks()
+  process.env.NEXTAUTH_SECRET = 'synthetic-test-secret'
 })
+afterEach(() => {
+  if (previousSecret === undefined) delete process.env.NEXTAUTH_SECRET
+  else process.env.NEXTAUTH_SECRET = previousSecret
+})
+
+it.each(cookieVariants)(
+  'does not read or write progress for unauthenticated %s cookie holders',
+  async (_kind, req) => {
+    jest.mocked(getToken).mockResolvedValue(null)
+    await expect(caller(req).get()).resolves.toEqual([])
+    await expect(caller(req).add({lessonSlug: 'test'})).resolves.toEqual({
+      error: 'sign in to save progress',
+    })
+    await expect(
+      caller(req).toggle({lessonSlug: 'test'}),
+    ).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    })
+    await expect(caller(req).clear({lessons: []})).resolves.toBeUndefined()
+    expect(getSdk).not.toHaveBeenCalled()
+  },
+)
 
 it('reads progress only by the session user ID', async () => {
   jest.mocked(getToken).mockResolvedValue({sub: 'session-user'})
   const getLessonProgressForUser = jest.fn().mockResolvedValue([])
   getSdk.mockReturnValue({getLessonProgressForUser})
-  await expect(caller().get()).resolves.toEqual([])
+  await expect(caller(signedReq).get()).resolves.toEqual([])
   expect(getLessonProgressForUser).toHaveBeenCalledWith('session-user')
+})
+
+it('adds, toggles and clears progress for the authenticated user despite a signed subscriber cookie', async () => {
+  const previousEventKey = process.env.INNGEST_EVENT_KEY
+  delete process.env.INNGEST_EVENT_KEY
+  try {
+    const userId = 'session-user'
+    const lessonId = 'lesson-id'
+    const lessonSlug = 'test'
+    const moduleId = 'module-id'
+    const lessons = [{id: lessonId, slug: lessonSlug}]
+    const progress = {completedAt: null}
+    const moduleProgress = {completedLessons: []}
+    getToken.mockResolvedValue({sub: userId})
+    getLesson.mockResolvedValue({_id: lessonId, slug: lessonSlug})
+    getModuleProgress.mockResolvedValue(moduleProgress)
+    const db = {
+      completeLessonProgressForUser: jest.fn(),
+      toggleLessonProgressForUser: jest.fn().mockResolvedValue(progress),
+      clearLessonProgressForUser: jest.fn(),
+    }
+    getSdk.mockReturnValue(db)
+    await expect(caller(signedReq).add({lessonSlug})).resolves.toBe(true)
+    await expect(
+      caller(signedReq).toggle({lessonSlug, moduleId}),
+    ).resolves.toEqual({progress, moduleProgress})
+    await expect(caller(signedReq).clear({lessons})).resolves.toBeUndefined()
+    expect(db.completeLessonProgressForUser).toHaveBeenCalledWith({
+      userId,
+      lessonId,
+    })
+    expect(db.toggleLessonProgressForUser).toHaveBeenCalledWith({
+      userId,
+      lessonId,
+      moduleId,
+    })
+    expect(db.clearLessonProgressForUser).toHaveBeenCalledWith({
+      userId,
+      lessons,
+    })
+    expect(getModuleProgress).toHaveBeenCalledWith({moduleId, userId})
+  } finally {
+    if (previousEventKey !== undefined)
+      process.env.INNGEST_EVENT_KEY = previousEventKey
+  }
 })
