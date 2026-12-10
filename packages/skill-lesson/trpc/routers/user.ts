@@ -85,6 +85,7 @@ export const userRouter = router({
         data: {
           name: input.name,
         },
+        select: {name: true},
       })
 
       return updatedUser
