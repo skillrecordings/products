@@ -321,6 +321,7 @@ export const purchaseUserTransferRouter = router({
           OR: [{sourceUserId: token.sub}, {targetUserId: token.sub}],
         },
         select: {
+          id: true,
           transferState: true,
           sourceUser: {select: {name: true, email: true}},
           targetUser: {select: {email: true}},
