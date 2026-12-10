@@ -1226,10 +1226,7 @@ const SubscribeForm = ({
               disabled={mutateSubscriberFields.isLoading}
               onClick={async (e) => {
                 if (fields) {
-                  await mutateSubscriberFields.mutateAsync({
-                    subscriber,
-                    fields,
-                  })
+                  await mutateSubscriberFields.mutateAsync({fields})
                   handleOnSubscribeSuccess(subscriber, subscriber.email_address)
                 } else {
                   console.error('No fields provided to subscribe form')
