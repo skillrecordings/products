@@ -1,16 +1,12 @@
 import {hasSignedSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 import axios from 'axios'
+import {checkBotId} from 'botid/server'
 import handler from '@/pages/api/subscribe-email-course'
 
 jest.mock(
   'botid/server',
   () => ({
-    checkBotId: async () => ({
-      isHuman: true,
-      isBot: false,
-      isVerifiedBot: false,
-      bypassed: false,
-    }),
+    checkBotId: jest.fn(),
   }),
   {virtual: true},
 )
@@ -27,6 +23,41 @@ jest.mock('axios', () => {
 })
 
 const secret = 'synthetic-test-secret'
+const human = {
+  isHuman: true,
+  isBot: false,
+  isVerifiedBot: false,
+  bypassed: false,
+}
+const observed = [
+  'BOTID_SUBSCRIBE_MODE',
+  'VERCEL_ENV',
+  'SUBSCRIBE_PREVIEW_NO_SEND',
+]
+const originalEnv = Object.fromEntries(
+  observed.map((key) => [key, process.env[key]]),
+)
+let info
+beforeEach(() => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  delete process.env.SUBSCRIBE_PREVIEW_NO_SEND
+  checkBotId.mockResolvedValue(human)
+  info = jest.spyOn(console, 'info').mockImplementation(() => {})
+})
+afterEach(() => {
+  info.mockRestore()
+  for (const key of observed) {
+    if (originalEnv[key] === undefined) delete process.env[key]
+    else process.env[key] = originalEnv[key]
+  }
+})
+
+function observation() {
+  expect(info).toHaveBeenCalledTimes(1)
+  const line = info.mock.calls[0][0]
+  expect(line).toMatch(/^botid\.subscribe /)
+  return JSON.parse(line.slice('botid.subscribe '.length))
+}
 
 function response() {
   return {
@@ -65,6 +96,51 @@ it('issues signed state after the email-course signup succeeds', async () => {
     if (originalSecret === undefined) delete process.env.NEXTAUTH_SECRET
     else process.env.NEXTAUTH_SECRET = originalSecret
   }
+})
+
+it.each(['bot', 'verifier error'])(
+  'observe sends to mocked Kit despite a %s',
+  async (decision) => {
+    if (decision === 'bot')
+      checkBotId.mockResolvedValue({...human, isBot: true, isHuman: false})
+    else checkBotId.mockRejectedValue(new Error('provider context'))
+    axios.post.mockResolvedValueOnce({
+      data: {subscription: {subscriber: {id: 42}}},
+    })
+    const res = response()
+    await handler(req, res)
+    expect(axios.post).toHaveBeenCalledTimes(1)
+    expect(res.status).toHaveBeenCalledWith(200)
+    expect(observation()).toMatchObject({
+      site: 'epic-react-v1',
+      route: '/api/subscribe-email-course',
+      verdict: decision === 'bot' ? 'bot' : 'error',
+      outcome: 'kit_2xx',
+    })
+  },
+)
+
+it('observe verifies the request but the flagged preview never calls Kit', async () => {
+  process.env.VERCEL_ENV = 'preview'
+  process.env.SUBSCRIBE_PREVIEW_NO_SEND = '1'
+  checkBotId.mockResolvedValue({...human, isBot: true, isHuman: false})
+  const res = response()
+  await handler(req, res)
+  expect(checkBotId).toHaveBeenCalledTimes(1)
+  expect(axios.post).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(409)
+  expect(res.json).toHaveBeenCalledWith({
+    code: 'preview-no-send',
+    message: 'Signup stopped in this preview.',
+  })
+  expect(res.setHeader.mock.calls).toEqual([
+    ['Cache-Control', 'private, no-store'],
+  ])
+  expect(observation()).toMatchObject({
+    route: '/api/subscribe-email-course',
+    verdict: 'bot',
+    outcome: 'preview_no_send',
+  })
 })
 
 it('does not issue signed state when Kit does not confirm signup', async () => {

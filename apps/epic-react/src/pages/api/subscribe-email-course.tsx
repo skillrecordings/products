@@ -42,7 +42,8 @@ export default async function handler(
 
     const id = subscription?.subscriber?.id
     if (!Number.isSafeInteger(id) || id <= 0) {
-      throw new Error('Kit did not return a subscription ID')
+      verified.record('kit_error')
+      return res.status(502).json({message: 'Could not subscribe'})
     }
     const cookie = createSubscriberCookie()
     if (cookie) {
@@ -54,7 +55,7 @@ export default async function handler(
   } catch {
     verified.record('kit_error')
     return res
-      .status(502)
+      .status(500)
       .json({message: 'Signup is temporarily unavailable. Try again.'})
   }
   verified.record('kit_2xx')

@@ -40,7 +40,11 @@ const human = {
   isVerifiedBot: false,
   bypassed: false,
 }
-const headers = {host: 'example.test'}
+const headers = {
+  host: 'example.test',
+  'x-vercel-forwarded-for': '192.0.2.19',
+  'user-agent': 'Mozilla/5.0 (fixture) Chrome/123.0 RawAgentValue',
+}
 const verify = checkBotId as jest.Mock
 const subscribe = subscribeToEndpoint as jest.Mock
 const fetch = fetchSubscriber as jest.Mock
@@ -117,7 +121,7 @@ afterEach(() => {
   else process.env.BOTID_SUBSCRIBE_MODE = originalMode
 })
 
-test.each(['observe', undefined])(
+test.each(['observe', undefined, 'invalid'])(
   'mode %s records a bot but leaves Kit behavior unchanged',
   async (mode) => {
     if (mode === undefined) delete process.env.BOTID_SUBSCRIBE_MODE
@@ -128,6 +132,15 @@ test.each(['observe', undefined])(
     ).resolves.toMatchObject({status: 200})
     expect(subscribe).toHaveBeenCalledTimes(1)
     expect(info).toHaveBeenCalledTimes(1)
+    const line = info.mock.calls[0][0]
+    for (const privateValue of [
+      'private@example.test',
+      headers['x-vercel-forwarded-for'],
+      headers['user-agent'],
+      'RawAgentValue',
+    ]) {
+      expect(line).not.toContain(privateValue)
+    }
     expect(observation()).toStrictEqual({
       event: 'subscribe_botid_observed',
       site: 'unconfigured',
@@ -137,9 +150,10 @@ test.each(['observe', undefined])(
       isVerifiedBot: false,
       bypassed: false,
       check: 'ok',
+      verdict: 'bot',
       outcome: 'kit_2xx',
       country: null,
-      browserLike: false,
+      browserLike: true,
     })
   },
 )
@@ -156,6 +170,45 @@ test('observe records a verifier error without blocking Kit', async () => {
     outcome: 'kit_2xx',
   })
 })
+
+test.each(['observe', 'enforce'])(
+  'a never-settling verifier is bounded in %s',
+  async (mode) => {
+    process.env.BOTID_SUBSCRIBE_MODE = mode
+    jest.useFakeTimers()
+    verify.mockImplementation(() => new Promise(() => {}))
+    try {
+      const result = submit({email: 'fixture@example.test'})
+      jest.advanceTimersByTime(1499)
+      expect(subscribe).not.toHaveBeenCalled()
+      jest.advanceTimersByTime(1)
+      if (mode === 'observe') {
+        await expect(result).resolves.toMatchObject({status: 200})
+        expect(subscribe).toHaveBeenCalledTimes(1)
+        expect(info).toHaveBeenCalledTimes(1)
+        expect(observation()).toMatchObject({
+          check: 'timeout',
+          verdict: 'timeout',
+          isBot: null,
+          outcome: 'kit_2xx',
+        })
+      } else {
+        await expect(result).resolves.toStrictEqual({
+          status: 403,
+          headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+          body: {
+            code: 'verification-failed',
+            message: 'We couldn’t verify your signup. Try again.',
+          },
+        })
+        expect(subscribe).not.toHaveBeenCalled()
+      }
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  },
+)
 
 test('observe preview stops after a bot verdict, before every Kit call', async () => {
   process.env.BOTID_SUBSCRIBE_MODE = 'observe'
@@ -179,8 +232,8 @@ test('observe preview stops after a bot verdict, before every Kit call', async (
 test('observe captures Kit failure with no provider detail', async () => {
   process.env.BOTID_SUBSCRIBE_MODE = 'observe'
   subscribe.mockRejectedValue(new Error('provider data'))
-  await expect(submit({email: 'fixture@example.test'})).resolves.toMatchObject({
-    status: 502,
+  await expect(submit({email: 'fixture@example.test'})).resolves.toStrictEqual({
+    status: 200,
   })
   expect(info).toHaveBeenCalledTimes(1)
   expect(observation()).toMatchObject({
@@ -319,8 +372,8 @@ test('a failed optional Kit field update keeps the signed signup marker', async 
 test('an unsuccessful Kit response never creates a signup marker', async () => {
   process.env.BOTID_SUBSCRIBE_MODE = 'observe'
   subscribe.mockResolvedValue({id: null})
-  await expect(submit({email: 'fixture@example.test'})).resolves.toMatchObject({
-    status: 502,
+  await expect(submit({email: 'fixture@example.test'})).resolves.toStrictEqual({
+    status: 200,
   })
   expect(cookie).not.toHaveBeenCalled()
   expect(observation()).toMatchObject({outcome: 'kit_error'})

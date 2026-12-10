@@ -5,6 +5,22 @@ import type {OutgoingResponse} from '../../index'
 
 const emailAddress = z.string().trim().max(254).email()
 const retry = 'We couldn’t verify your signup. Try again.'
+const deadlineMs = 1500
+const timedOut = Symbol('BotID deadline')
+
+async function checkWithinDeadline(headers: IncomingHttpHeaders) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      checkBotId({advancedOptions: {headers, checkLevel: 'basic'}}),
+      new Promise<typeof timedOut>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), deadlineMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 type Refusal = 'invalid-input' | 'not-verified' | 'verification-unavailable'
 type SubscribeRoute =
@@ -40,7 +56,7 @@ export async function verifyPublicSubscribe(
     isVerifiedBot: boolean
     bypassed: boolean
   } | null = null
-  let check: 'skipped' | 'ok' | 'error' = 'skipped'
+  let check: 'skipped' | 'ok' | 'error' | 'timeout' = 'skipped'
   function record(outcome: Outcome) {
     if (!observe) {
       if (outcome === 'kit_error')
@@ -66,6 +82,16 @@ export async function verifyPublicSubscribe(
           isVerifiedBot: verdict?.isVerifiedBot ?? null,
           bypassed: verdict?.bypassed ?? null,
           check,
+          verdict:
+            check !== 'ok'
+              ? check
+              : verdict?.bypassed
+              ? 'bypassed'
+              : verdict?.isBot || verdict?.isVerifiedBot
+              ? 'bot'
+              : verdict?.isHuman
+              ? 'human'
+              : 'not-human',
           outcome,
           country:
             typeof country === 'string' && /^[A-Z]{2}$/.test(country)
@@ -88,10 +114,13 @@ export async function verifyPublicSubscribe(
   }
 
   try {
-    verdict = await checkBotId({
-      advancedOptions: {headers, checkLevel: 'basic'},
-    })
-    check = 'ok'
+    const result = await checkWithinDeadline(headers)
+    if (result === timedOut) {
+      check = 'timeout'
+    } else {
+      verdict = result
+      check = 'ok'
+    }
   } catch {
     check = 'error'
     if (!observe) return refuse('verification-unavailable', 503, retry)

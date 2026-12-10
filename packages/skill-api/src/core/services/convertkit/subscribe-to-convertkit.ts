@@ -67,10 +67,7 @@ export async function subscribeToConvertkit({
     }
   } catch {
     verified.record('kit_error')
-    return {
-      status: 502,
-      headers: [{key: 'Cache-Control', value: 'private, no-store'}],
-      body: {message: 'Signup is temporarily unavailable. Try again.'},
-    }
+    // Preserve the shared route's existing empty response on Kit failure.
+    return {status: 200}
   }
 }
