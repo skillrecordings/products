@@ -31,8 +31,8 @@ it('does not read or write progress for unauthenticated cookie holders', async (
   await expect(caller().add({lessonSlug: 'test'})).resolves.toEqual({
     error: 'sign in to save progress',
   })
-  await expect(caller().toggle({lessonSlug: 'test'})).resolves.toEqual({
-    error: 'sign in to save progress',
+  await expect(caller().toggle({lessonSlug: 'test'})).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
   })
   expect(getSdk).not.toHaveBeenCalled()
 })

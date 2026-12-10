@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {TRPCError} from '@trpc/server'
 import {getSdk} from '@skillrecordings/database'
 import {publicProcedure, router} from '../trpc.server'
 import {getToken, type JWT} from 'next-auth/jwt'
@@ -71,7 +72,12 @@ export const progressRouter = router({
     .mutation(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
       const userId = sessionUserId(token)
-      if (!token || !userId) return {error: 'sign in to save progress'}
+      if (!token || !userId) {
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'Sign in to save progress.',
+        })
+      }
       try {
         const lesson = await getLesson(input.lessonSlug)
         const progress = await getSdk().toggleLessonProgressForUser({
@@ -91,8 +97,12 @@ export const progressRouter = router({
           })
         }
         return {progress, moduleProgress}
-      } catch (error) {
-        return progressError(error)
+      } catch (cause) {
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Could not save progress.',
+          cause,
+        })
       }
     }),
   get: publicProcedure.query(async ({ctx}) => {
