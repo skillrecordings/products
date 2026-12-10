@@ -16,6 +16,13 @@ export async function subscribeToConvertkit({
   const verified = await verifyPublicSubscribe(
     params.req.body?.email,
     params.req.headers,
+    {
+      site: params.options.subscribeSite ?? 'unconfigured',
+      route:
+        params.req.providerId === 'convertkit'
+          ? '/api/skill/subscribe/convertkit'
+          : '/api/skill/subscribe',
+    },
   )
   if (!verified.ok) return verified.response
 
@@ -49,13 +56,13 @@ export async function subscribeToConvertkit({
       await setConvertkitSubscriberFields(fullSubscriber, fields)
     }
 
-    return {
-      status: 200,
-      body: subscriber,
-      cookies: getConvertkitSubscriberCookie(fullSubscriberWithoutEmptyFields),
-    }
+    const cookies = getConvertkitSubscriberCookie(
+      fullSubscriberWithoutEmptyFields,
+    )
+    verified.record('kit_2xx')
+    return {status: 200, body: subscriber, cookies}
   } catch {
-    console.warn('subscribe_delivery_failed', {reason: 'kit_error'})
+    verified.record('kit_error')
     return {
       status: 502,
       headers: [{key: 'Cache-Control', value: 'private, no-store'}],

@@ -19,6 +19,7 @@ export default async function handler(
     const verified = await verifyPublicSubscribe(
       req.body?.email_address,
       req.headers,
+      {site: 'epic-react-v1', route: '/api/subscribe-email-course'},
     )
     if (!verified.ok) {
       const {status, body, headers} = verified.response
@@ -26,9 +27,8 @@ export default async function handler(
       return res.status(status).json(body)
     }
     const {first_name} = req.body
-    let response = NextResponse.next()
-
     try {
+      const response = NextResponse.next()
       const subscription = await ckAxios
         .post(`/forms/${ckFormId}/subscribe`, {
           api_key: process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN,
@@ -44,9 +44,10 @@ export default async function handler(
         httpOnly: true,
         maxAge: oneYear,
       })
+      verified.record('kit_2xx')
       res.status(200).json({message: `subscribed to newsletter`})
     } catch {
-      console.warn('subscribe_delivery_failed', {reason: 'kit_error'})
+      verified.record('kit_error')
       res
         .status(502)
         .json({message: 'Signup is temporarily unavailable. Try again.'})

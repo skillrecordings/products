@@ -7,9 +7,14 @@ const emailAddress = z.string().trim().max(254).email()
 const retry = 'We couldn’t verify your signup. Try again.'
 
 type Refusal = 'invalid-input' | 'not-verified' | 'verification-unavailable'
+type SubscribeRoute =
+  | '/api/skill/subscribe'
+  | '/api/skill/subscribe/convertkit'
+  | '/api/subscribe-email-course'
+type Outcome = 'invalid_input' | 'kit_2xx' | 'kit_error' | 'preview_no_send'
 
-function refuse(reason: Refusal, status: number, message: string) {
-  console.warn('subscribe_refused', {reason})
+function refuse(reason: Refusal, status: number, message: string, log = true) {
+  if (log) console.warn('subscribe_refused', {reason})
   return {
     ok: false as const,
     response: {
@@ -26,31 +31,87 @@ function refuse(reason: Refusal, status: number, message: string) {
 export async function verifyPublicSubscribe(
   email: unknown,
   headers: IncomingHttpHeaders,
+  context: {site: string; route: SubscribeRoute},
 ) {
+  const observe = process.env.BOTID_SUBSCRIBE_MODE !== 'enforce'
+  let verdict: {
+    isBot: boolean
+    isHuman: boolean
+    isVerifiedBot: boolean
+    bypassed: boolean
+  } | null = null
+  let check: 'skipped' | 'ok' | 'error' = 'skipped'
+  function record(outcome: Outcome) {
+    if (!observe) {
+      if (outcome === 'kit_error')
+        console.warn('subscribe_delivery_failed', {reason: 'kit_error'})
+      return
+    }
+    const country =
+      process.env.VERCEL === '1' ? headers['x-vercel-ip-country'] : null
+    const agent = headers['user-agent']
+    const browserLike =
+      typeof agent === 'string' &&
+      agent.startsWith('Mozilla/5.0 (') &&
+      /\b(?:Firefox|Chrome|Version)\/\d+/.test(agent) &&
+      !/Headless|bot\b/i.test(agent)
+    console.info(
+      'botid.subscribe ' +
+        JSON.stringify({
+          event: 'subscribe_botid_observed',
+          site: context.site,
+          route: context.route,
+          isBot: verdict?.isBot ?? null,
+          isHuman: verdict?.isHuman ?? null,
+          isVerifiedBot: verdict?.isVerifiedBot ?? null,
+          bypassed: verdict?.bypassed ?? null,
+          check,
+          outcome,
+          country:
+            typeof country === 'string' && /^[A-Z]{2}$/.test(country)
+              ? country
+              : null,
+          browserLike,
+        }),
+    )
+  }
+
   const parsed = emailAddress.safeParse(email)
-  if (!parsed.success)
-    return refuse('invalid-input', 400, 'Enter a valid email address.')
+  if (!parsed.success) {
+    record('invalid_input')
+    return refuse(
+      'invalid-input',
+      400,
+      'Enter a valid email address.',
+      !observe,
+    )
+  }
 
   try {
-    const result = await checkBotId({
+    verdict = await checkBotId({
       advancedOptions: {headers, checkLevel: 'basic'},
     })
-    if (
-      !result.isHuman ||
-      result.isBot ||
-      result.isVerifiedBot ||
-      result.bypassed
-    ) {
-      return refuse('not-verified', 403, retry)
-    }
+    check = 'ok'
   } catch {
-    return refuse('verification-unavailable', 503, retry)
+    check = 'error'
+    if (!observe) return refuse('verification-unavailable', 503, retry)
+  }
+  if (
+    !observe &&
+    (!verdict?.isHuman ||
+      verdict.isBot ||
+      verdict.isVerifiedBot ||
+      verdict.bypassed)
+  ) {
+    return refuse('not-verified', 403, retry)
   }
   if (
     process.env.VERCEL_ENV === 'preview' &&
     process.env.SUBSCRIBE_PREVIEW_NO_SEND === '1'
   ) {
-    console.info('subscribe_preview_stopped', {reason: 'verified-human'})
+    record('preview_no_send')
+    if (!observe)
+      console.info('subscribe_preview_stopped', {reason: 'verified-human'})
     return {
       ok: false as const,
       response: {
@@ -63,5 +124,5 @@ export async function verifyPublicSubscribe(
       } satisfies OutgoingResponse,
     }
   }
-  return {ok: true as const, email: parsed.data}
+  return {ok: true as const, email: parsed.data, record}
 }

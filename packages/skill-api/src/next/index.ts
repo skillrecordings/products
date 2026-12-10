@@ -164,6 +164,7 @@ export interface SkillRecordingsOptions {
     supportEmail: string
     title: string
   }
+  subscribeSite?: string
   slack?: SlackConfig
   allowAnonymousFeedback?: boolean
   nextAuthOptions?: NextAuthOptions

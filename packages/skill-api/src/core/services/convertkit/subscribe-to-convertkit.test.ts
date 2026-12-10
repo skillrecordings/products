@@ -89,7 +89,16 @@ test.each(['convertkit', undefined] as const)(
 )
 
 let warn: jest.SpyInstance
+let info: jest.SpyInstance
+function observation() {
+  const line = info.mock.calls[0][0]
+  expect(line).toMatch(/^botid\.subscribe \{[^\n]+\}$/)
+  return JSON.parse(line.slice('botid.subscribe '.length))
+}
+const originalMode = process.env.BOTID_SUBSCRIBE_MODE
 beforeEach(() => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'enforce'
+  info = jest.spyOn(console, 'info').mockImplementation(() => {})
   jest.resetAllMocks()
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
   verify.mockResolvedValue(human)
@@ -97,7 +106,85 @@ beforeEach(() => {
   fetch.mockResolvedValue({id: 1, first_name: null})
   cookie.mockReturnValue([])
 })
-afterEach(() => warn.mockRestore())
+afterEach(() => {
+  warn.mockRestore()
+  info.mockRestore()
+  if (originalMode === undefined) delete process.env.BOTID_SUBSCRIBE_MODE
+  else process.env.BOTID_SUBSCRIBE_MODE = originalMode
+})
+
+test.each(['observe', undefined])(
+  'mode %s records a bot but leaves Kit behavior unchanged',
+  async (mode) => {
+    if (mode === undefined) delete process.env.BOTID_SUBSCRIBE_MODE
+    else process.env.BOTID_SUBSCRIBE_MODE = mode
+    verify.mockResolvedValue({...human, isBot: true, isHuman: false})
+    await expect(
+      submit({email: 'private@example.test'}),
+    ).resolves.toMatchObject({status: 200})
+    expect(subscribe).toHaveBeenCalledTimes(1)
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(observation()).toStrictEqual({
+      event: 'subscribe_botid_observed',
+      site: 'unconfigured',
+      route: '/api/skill/subscribe',
+      isBot: true,
+      isHuman: false,
+      isVerifiedBot: false,
+      bypassed: false,
+      check: 'ok',
+      outcome: 'kit_2xx',
+      country: null,
+      browserLike: false,
+    })
+  },
+)
+
+test('observe records a verifier error without blocking Kit', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  verify.mockRejectedValue(new Error('private context'))
+  await expect(submit({email: 'fixture@example.test'})).resolves.toMatchObject({
+    status: 200,
+  })
+  expect(observation()).toMatchObject({
+    check: 'error',
+    isBot: null,
+    outcome: 'kit_2xx',
+  })
+})
+
+test('observe preview stops after a bot verdict, before every Kit call', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  verify.mockResolvedValue({...human, isBot: true, isHuman: false})
+  await withPreviewFlag('preview', '1', async () => {
+    await expect(
+      submit({email: 'fixture@example.test'}),
+    ).resolves.toMatchObject({status: 409, body: {code: 'preview-no-send'}})
+    expect(info).toHaveBeenCalledTimes(1)
+    expect(observation()).toMatchObject({
+      isBot: true,
+      isHuman: false,
+      outcome: 'preview_no_send',
+    })
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(cookie).not.toHaveBeenCalled()
+  })
+})
+
+test('observe captures Kit failure with no provider detail', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  subscribe.mockRejectedValue(new Error('provider data'))
+  await expect(submit({email: 'fixture@example.test'})).resolves.toMatchObject({
+    status: 502,
+  })
+  expect(info).toHaveBeenCalledTimes(1)
+  expect(observation()).toMatchObject({
+    isBot: false,
+    outcome: 'kit_error',
+  })
+  expect(info.mock.calls[0][0]).not.toContain('provider data')
+})
 
 async function withPreviewFlag(
   env: string,
@@ -121,8 +208,7 @@ async function withPreviewFlag(
 
 test('the explicit preview stop is reachable only after a human verdict and never calls Kit', async () => {
   await withPreviewFlag('preview', '1', async () => {
-    const info = jest.spyOn(console, 'info').mockImplementation(() => {})
-    try {
+    {
       verify.mockResolvedValueOnce({...human, isBot: true})
       await expect(
         submit({email: 'fixture@example.test'}),
@@ -145,8 +231,6 @@ test('the explicit preview stop is reachable only after a human verdict and neve
       expect(subscribe).not.toHaveBeenCalled()
       expect(fetch).not.toHaveBeenCalled()
       expect(cookie).not.toHaveBeenCalled()
-    } finally {
-      info.mockRestore()
     }
   })
 })

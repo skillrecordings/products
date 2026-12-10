@@ -37,6 +37,7 @@ test('the email course bridge stops before Kit when the shared guard refuses', a
   expect(verifyPublicSubscribe).toHaveBeenCalledWith(
     'reader@example.test',
     headers,
+    {site: 'epic-react-v1', route: '/api/subscribe-email-course'},
   )
   expect(res.setHeader).toHaveBeenCalledWith(
     'Cache-Control',
