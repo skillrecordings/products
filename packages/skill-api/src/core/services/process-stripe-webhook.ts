@@ -1,4 +1,5 @@
 import {SkillRecordingsHandlerParams} from '../types'
+import {hasSkillSecret} from './skill-secret'
 import {IncomingRequest, OutgoingResponse} from '../index'
 import {
   FoldedEmailCollisionError,
@@ -75,9 +76,7 @@ export async function receiveInternalStripeWebhooks({
       options: {nextAuthOptions},
     } = params
 
-    const skillSecret = req.headers['x-skill-secret'] as string
-
-    if (skillSecret !== process.env.SKILL_SECRET) {
+    if (!hasSkillSecret(req.headers['x-skill-secret'])) {
       return {
         status: 401,
         body: {

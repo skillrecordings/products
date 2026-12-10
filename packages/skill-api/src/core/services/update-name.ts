@@ -1,5 +1,6 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
+import {hasSkillSecret} from './skill-secret'
 import {prisma} from '@skillrecordings/database'
 import {defaultContext as defaultStripeContext} from '@skillrecordings/stripe-sdk'
 
@@ -12,9 +13,7 @@ export async function updateName({
 }): Promise<OutgoingResponse> {
   try {
     const {req} = params
-    const skillSecret = req.headers['x-skill-secret'] as string
-
-    if (skillSecret !== process.env.SKILL_SECRET) {
+    if (!hasSkillSecret(req.headers['x-skill-secret'])) {
       return {
         status: 401,
         body: {
