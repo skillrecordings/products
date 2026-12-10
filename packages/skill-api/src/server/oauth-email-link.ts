@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks'
 import type {NextAuthOptions} from 'next-auth'
 import type {Adapter, AdapterUser} from 'next-auth/adapters'
 
@@ -7,6 +8,23 @@ const refusal = `/login?error=${unverifiedEmail}`
 type SignIn = NonNullable<NonNullable<NextAuthOptions['callbacks']>['signIn']>
 type Lookup = Required<Pick<Adapter, 'getUserByAccount'>> & {
   getUserByEmail(email: string): Promise<(AdapterUser & {roles: string}) | null>
+}
+
+// NextAuth v4 does not pass callback context to adapter methods. Keep proof
+// in the handler invocation, not in reusable options or on the adapter.
+const callbackScope = new AsyncLocalStorage<{
+  emailProof?: (email: string) => Promise<boolean>
+}>()
+
+export function runWithOAuthEmailLinkScope<T>(callback: () => T): Promise<T> {
+  const scope: NonNullable<ReturnType<typeof callbackScope.getStore>> = {}
+  return callbackScope.run(scope, async () => {
+    try {
+      return await callback()
+    } finally {
+      scope.emailProof = undefined
+    }
+  })
 }
 
 function isNonCustomer(roles: string) {
@@ -19,7 +37,7 @@ export function createOAuthEmailLinkGuard({
   emailLinkProviders,
   hasSession,
   normalizeEmail,
-  fetchEmails = fetch,
+  fetchEmails = (url, init) => fetch(url, init),
 }: {
   adapter: Lookup
   emailLinkProviders: ReadonlySet<string>
@@ -33,11 +51,9 @@ export function createOAuthEmailLinkGuard({
     json(): Promise<unknown>
   }>
 }) {
-  // NextAuth calls signIn before deciding between an existing provider link,
-  // session-based linking, and the email fallback. Keep proof request-local.
-  let emailProof: ((email: string) => Promise<boolean>) | undefined
-
   const signIn: SignIn = async ({user, account, profile}) => {
+    const scope = callbackScope.getStore()
+    if (scope) scope.emailProof = undefined
     if (
       account?.type !== 'oauth' ||
       !emailLinkProviders.has(account.provider)
@@ -49,7 +65,7 @@ export function createOAuthEmailLinkGuard({
     if (!email) return true // NextAuth cannot link by email without one.
 
     let verified: Promise<boolean> | undefined
-    emailProof = async (candidate) => {
+    const emailProof = async (candidate: string) => {
       if (normalizeEmail(candidate) !== email) return false
       return (verified ??= (async () => {
         if (account.provider === 'discord') {
@@ -99,6 +115,7 @@ export function createOAuthEmailLinkGuard({
     }
 
     try {
+      if (scope) scope.emailProof = emailProof
       const linked = await adapter.getUserByAccount({
         provider: account.provider,
         providerAccountId: account.providerAccountId,
@@ -108,14 +125,20 @@ export function createOAuthEmailLinkGuard({
       if (!existing || !isNonCustomer(existing.roles) || (await hasSession())) {
         return true
       }
-      return (await emailProof(email)) ? true : refusal
+      if (await emailProof(email)) return true
+      if (scope) scope.emailProof = undefined
+      return refusal
     } catch {
+      if (scope) scope.emailProof = undefined
       // NextAuth reflects exceptions from signIn in a URL. Never throw raw errors here.
       return '/login?error=Callback'
     }
   }
 
   const getUserByEmail: Lookup['getUserByEmail'] = async (email) => {
+    const scope = callbackScope.getStore()
+    const emailProof = scope?.emailProof
+    if (scope) scope.emailProof = undefined
     const user = await adapter.getUserByEmail(email)
     // Enforce the same requirement at the actual fallback lookup if the user
     // appeared since signIn checked, or the session/account link disappeared.
