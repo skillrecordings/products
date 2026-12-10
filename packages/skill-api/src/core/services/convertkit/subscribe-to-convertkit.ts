@@ -26,7 +26,8 @@ export async function subscribeForTutorialAccess({
   if (!cookie) return {status: 503}
 
   try {
-    if (!(await hasActiveConvertkitSubscription(input.data.email))) {
+    const active = await hasActiveConvertkitSubscription(input.data.email)
+    if (!active) {
       const form = process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM
       if (!form) return {status: 503}
       const subscriber = await subscribeToEndpoint(
@@ -38,13 +39,13 @@ export async function subscribeForTutorialAccess({
       }
     }
 
-    // Same public response for returning readers and new signups. No identity,
-    // fields or form/tag/sequence selection from this anonymous form.
+    // Acknowledging signup is not confirmation. Both paths use the same body;
+    // the lesson rules decide access from the cookie or a verified session.
     return {
       status: 200,
       headers: [{key: 'Cache-Control', value: 'private, no-store'}],
-      body: {subscribed: true},
-      cookies: [cookie],
+      body: {received: true},
+      ...(active && {cookies: [cookie]}),
     }
   } catch {
     return {status: 503}
