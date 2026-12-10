@@ -2,8 +2,11 @@
 import handler from '../pages/api/subscribe-email-course'
 import {verifyPublicSubscribe} from '@skillrecordings/skill-api'
 import axios from 'axios'
+import {createSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 
-jest.mock('next/server', () => ({NextResponse: {next: jest.fn()}}))
+jest.mock('@skillrecordings/convertkit-sdk', () => ({
+  createSubscriberCookie: jest.fn(),
+}))
 jest.mock('@skillrecordings/skill-api', () => ({
   verifyPublicSubscribe: jest.fn(),
   getSubscribeClientIp: () => '192.0.2.1',
@@ -38,7 +41,11 @@ test('the email course bridge stops before Kit when the shared guard refuses', a
   expect(verifyPublicSubscribe).toHaveBeenCalledWith(
     'reader@example.test',
     headers,
-    {clientIp: '192.0.2.1'},
+    {
+      site: 'epic-react-v1',
+      route: '/api/subscribe-email-course',
+      quota: {clientIp: '192.0.2.1'},
+    },
   )
   expect(res.setHeader).toHaveBeenCalledWith(
     'Cache-Control',
@@ -47,4 +54,35 @@ test('the email course bridge stops before Kit when the shared guard refuses', a
   expect(res.status).toHaveBeenCalledWith(403)
   expect(res.json).toHaveBeenCalledWith(body)
   expect(axios.post).not.toHaveBeenCalled()
+  expect(createSubscriberCookie).not.toHaveBeenCalled()
+})
+
+test('the bridge records success and preserves the signed cookie from main', async () => {
+  const record = jest.fn()
+  verifyPublicSubscribe.mockResolvedValue({
+    ok: true,
+    mode: 'observe',
+    record,
+  })
+  axios.post.mockResolvedValue({data: {subscription: {subscriber: {id: 1}}}})
+  createSubscriberCookie.mockReturnValue({
+    name: 'signup',
+    value: 'signed-fixture',
+    options: {httpOnly: true},
+  })
+  const res = {
+    setHeader: jest.fn(),
+    status: jest.fn().mockReturnThis(),
+    json: jest.fn(),
+  }
+  await handler(
+    {method: 'POST', body: {email_address: 'reader@example.test'}, headers: {}},
+    res,
+  )
+  expect(res.setHeader).toHaveBeenCalledWith(
+    'Set-Cookie',
+    'signup=signed-fixture; HttpOnly',
+  )
+  expect(res.status).toHaveBeenCalledWith(200)
+  expect(record.mock.calls).toEqual([['kit_2xx']])
 })

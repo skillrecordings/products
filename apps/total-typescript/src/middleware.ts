@@ -6,6 +6,7 @@ import {
 } from '@/lib/middleware.lib'
 
 const PUBLIC_FILE = /\.(.*)$/
+const TUTORIAL_COMPLETION = /^\/tutorials\/[^/]+\/completed\/?$/
 
 export const config = {
   matcher: [
@@ -17,6 +18,9 @@ export const config = {
 
 export async function middleware(req: NextRequest) {
   const url = req.nextUrl
+
+  // This is a real page with its own session check, not a legacy lesson URL.
+  if (TUTORIAL_COMPLETION.test(url.pathname)) return NextResponse.next()
 
   if (sectionlessPattern.test(url.pathname)) {
     return legacySectionlessRedirect(url)

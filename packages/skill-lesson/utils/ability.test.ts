@@ -55,6 +55,20 @@ test('can view tutorial lesson two if subscriber', () => {
   expect(ability.can('view', 'Content')).toBe(true)
 })
 
+test('signed subscription state can unlock a free tutorial but not a private workshop or profile', () => {
+  const rules = (module: SanityDocument) =>
+    createAppAbility(
+      defineRulesForPurchases({
+        module,
+        lesson: mockExerciseTwo,
+        subscribed: true,
+      }),
+    )
+  expect(rules(mockTutorial).can('view', 'Content')).toBe(true)
+  expect(rules(mockWorkshop).can('view', 'Content')).toBe(false)
+  expect(rules(mockTutorial).can('edit', 'User')).toBe(false)
+})
+
 test('blocked second tutorial lesson if no user or subscriber exists', () => {
   const rules = defineRulesForPurchases({
     module: mockTutorial,

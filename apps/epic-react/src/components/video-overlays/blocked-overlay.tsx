@@ -10,14 +10,7 @@ import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import type {SanityDocument} from '@sanity/client'
 import Image from 'next/image'
 import Balancer from 'react-wrap-balancer'
-import {
-  confirmSubscriptionToast,
-  useConvertkit,
-} from '@skillrecordings/skill-lesson/hooks/use-convertkit'
-import {setUserId} from '@amplitude/analytics-browser'
-import {track} from '@skillrecordings/skill-lesson/utils/analytics'
-import snakeCase from 'lodash/snakeCase'
-import {SubscribeToConvertkitForm} from '@skillrecordings/skill-lesson/convertkit'
+import {TutorialAccessForm} from '@skillrecordings/skill-lesson/video/tutorial-access-form'
 import {usePriceCheck} from '@skillrecordings/skill-lesson/path-to-purchase/pricing-check-context'
 import ReactMarkdown from 'react-markdown'
 import pluralize from 'pluralize'
@@ -83,7 +76,7 @@ const BlockedOverlay: React.FC<{
               <h3 data-subtitle="">
                 Access all lessons in this {module.moduleType}.
               </h3>
-              <Subscribe />
+              <TutorialAccessForm />
               <p data-nospam="">No spam, unsubscribe at any time.</p>
             </div>
           </div>
@@ -323,44 +316,5 @@ const InviteTeam: React.FC<{
         Invite your team
       </Link>
     </div>
-  )
-}
-
-const Subscribe: React.FC<{actionLabel?: string}> = ({
-  actionLabel = 'Continue Watching',
-}) => {
-  const {lesson, module} = useLesson()
-  const {refetch: refetchSubscriber} = useConvertkit()
-  const handleOnSuccess = async (subscriber: any, email?: string) => {
-    if (subscriber) {
-      email && setUserId(email)
-      refetchSubscriber()
-      track('subscribed to email list', {
-        lesson: lesson.slug,
-        module: module.slug.current,
-        location: 'exercise',
-        moduleType: module.moduleType,
-        lessonType: lesson._type,
-      })
-      confirmSubscriptionToast()
-    }
-  }
-
-  const startedLearningField = {
-    // ex: started_zod_tutorial: 2022-09-02
-    [`started_${snakeCase(module.slug.current as string)}_${
-      module.moduleType
-    }`.toLowerCase()]: new Date().toISOString().slice(0, 10),
-  }
-  return (
-    <SubscribeToConvertkitForm
-      successMessage="Thanks! You're being redirected..."
-      subscribeApiURL={process.env.NEXT_PUBLIC_CONVERTKIT_SUBSCRIBE_URL}
-      actionLabel={actionLabel}
-      fields={startedLearningField}
-      onSuccess={(subscriber, email) => {
-        return handleOnSuccess(subscriber, email)
-      }}
-    />
   )
 }

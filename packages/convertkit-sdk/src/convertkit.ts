@@ -1,6 +1,5 @@
 import isEmpty from 'lodash/isEmpty'
 import find from 'lodash/find'
-import {Cookie} from './cookie'
 import fetch from 'node-fetch'
 import {format} from 'date-fns'
 import first from 'lodash/first'
@@ -49,50 +48,6 @@ export async function updateSubscriber(subscriber: {
     .then(({subscriber}) => subscriber)
 }
 
-function deepOmitNull(obj: any): any {
-  if (Array.isArray(obj)) {
-    return obj.map(deepOmitNull).filter((x) => x !== null)
-  }
-
-  if (obj && typeof obj === 'object') {
-    return Object.entries(obj).reduce((acc, [key, value]) => {
-      const cleaned = deepOmitNull(value)
-      if (cleaned !== null) {
-        acc[key] = cleaned
-      }
-      return acc
-    }, {} as Record<string, any>)
-  }
-
-  return obj === null ? undefined : obj
-}
-
-export function getConvertkitSubscriberCookie(subscriber: any): Cookie[] {
-  return [
-    {
-      name: 'ck_subscriber',
-      value: JSON.stringify(deepOmitNull(subscriber)),
-      options: {
-        secure: process.env.NODE_ENV === 'production',
-        httpOnly: true,
-        path: '/',
-        maxAge: oneYear,
-      },
-    },
-    {
-      name:
-        process.env.NEXT_PUBLIC_CONVERTKIT_SUBSCRIBER_KEY || 'ck_subscriber_id',
-      value: subscriber.id,
-      options: {
-        secure: process.env.NODE_ENV === 'production',
-        httpOnly: true,
-        path: '/',
-        maxAge: 31556952,
-      },
-    },
-  ]
-}
-
 export async function subscribeToEndpoint(
   endPoint: string,
   params: Record<string, any>,
@@ -109,7 +64,10 @@ export async function subscribeToEndpoint(
         process.env.CONVERTKIT_PUBLIC_TOKEN,
     }),
   })
-    .then((res) => res.json())
+    .then((res) => {
+      if (!res.ok) throw new Error('Kit subscribe request failed')
+      return res.json()
+    })
     .then(({subscription}: {subscription: {subscriber: {id: number}}}) => {
       return subscription.subscriber
     })
@@ -304,10 +262,34 @@ export const getSubscriberByEmail = async <T = {email: string}>(
   email: string,
 ): Promise<T | undefined> => {
   const {subscribers} = await fetch(
-    `${convertkitBaseUrl}/subscribers?email_address=${email}&api_secret=${process.env.CONVERTKIT_API_SECRET}`,
+    `${convertkitBaseUrl}/subscribers?${new URLSearchParams({
+      email_address: email,
+      api_secret: process.env.CONVERTKIT_API_SECRET ?? '',
+    })}`,
   ).then((response) => response.json())
 
   return first<T>(subscribers)
+}
+
+export async function hasActiveConvertkitSubscription(email: string) {
+  const secret = process.env.CONVERTKIT_API_SECRET
+  if (!secret?.trim()) throw new Error('Kit lookup is not configured')
+  const response = await fetch(
+    `${convertkitBaseUrl.replace(/\/$/, '')}/subscribers?${new URLSearchParams({
+      email_address: email,
+      api_secret: secret,
+    })}`,
+  )
+  if (!response.ok) throw new Error('Kit subscriber lookup failed')
+  const {subscribers} = await response.json()
+  if (!Array.isArray(subscribers))
+    throw new Error('Invalid Kit lookup response')
+  return subscribers.some(
+    (subscriber) =>
+      subscriber?.state === 'active' &&
+      typeof subscriber.email_address === 'string' &&
+      subscriber.email_address.toLowerCase() === email.toLowerCase(),
+  )
 }
 
 export async function fetchSubscriber(convertkitId: string | number) {
