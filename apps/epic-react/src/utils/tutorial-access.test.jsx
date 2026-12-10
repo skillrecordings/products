@@ -5,11 +5,15 @@ import {act, Simulate} from 'react-dom/test-utils'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import fetch from 'node-fetch'
+import {checkBotId} from 'botid/server'
 import {TutorialAccessForm} from '@skillrecordings/skill-lesson/video/tutorial-access-form'
 import {useMuxPlayer} from '@skillrecordings/skill-lesson/hooks/use-mux-player'
 import {defineRulesForPurchases} from '@skillrecordings/skill-lesson/utils/ability'
 import {hasSignedSubscriberCookie} from '@skillrecordings/convertkit-sdk'
 import {subscribeForTutorialAccess} from '../../../../packages/skill-api/src/core/services/convertkit/subscribe-to-convertkit'
+
+jest.mock('botid/server', () => ({checkBotId: jest.fn()}), {virtual: true})
+afterEach(() => expect(checkBotId).not.toHaveBeenCalled())
 
 jest.mock('axios', () => ({post: jest.fn()}))
 jest.mock('node-fetch', () => jest.fn())
