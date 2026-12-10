@@ -11,6 +11,9 @@ import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {defaultContext as stripeContext} from '@skillrecordings/stripe-sdk'
 import Stripe from 'stripe'
 
+export const MEGA_BUNDLE_2024_PRODUCT_ID =
+  '4a3706d4-7154-45ad-b9c6-05f25fae51df'
+
 type SDKOptions = {ctx?: Context}
 
 export function getSdk(
@@ -161,26 +164,37 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
-        await ctx.prisma.merchantCharge.update({
-          where: {
-            identifier: chargeId,
-          },
-          data: {
-            amount: charge.amount,
-            net: charge.balance_transaction.net,
-            fee: charge.balance_transaction.fee,
-            refundAmount: charge.amount_refunded,
-          },
-        })
-
-        const updatedPurchase = await ctx.prisma.purchase.update({
-          where: {
-            id: purchase.id,
-          },
-          data: {
-            status: status,
-          },
-        })
+        const revokeBundleChildren =
+          purchase.productId === MEGA_BUNDLE_2024_PRODUCT_ID &&
+          (status === 'Refunded' || status === 'Disputed')
+        // Publish the status change only after the parent and qualifying
+        // children are revoked, so Discord reconciliation sees both changes.
+        const [, updatedPurchase] = await ctx.prisma.$transaction([
+          ctx.prisma.merchantCharge.update({
+            where: {identifier: chargeId},
+            data: {
+              amount: charge.amount,
+              net: charge.balance_transaction.net,
+              fee: charge.balance_transaction.fee,
+              refundAmount: charge.amount_refunded,
+            },
+          }),
+          ctx.prisma.purchase.update({
+            where: {id: purchase.id},
+            data: {status},
+          }),
+          ...(revokeBundleChildren
+            ? [
+                ctx.prisma.purchase.updateMany({
+                  where: {
+                    id: {startsWith: `${purchase.id}~`},
+                    status: {in: ['Valid', 'Restricted']},
+                  },
+                  data: {status},
+                }),
+              ]
+            : []),
+        ])
         if (process.env.INNGEST_EVENT_KEY) {
           const inngest = new Inngest({
             id:

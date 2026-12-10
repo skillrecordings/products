@@ -511,7 +511,12 @@ export const processStripeWebhook = async (
       body: 'success!',
     }
   } else if (eventType === 'charge.dispute.created') {
-    const chargeId = stripeIdentifier
+    const {charge} = z
+      .object({
+        charge: z.union([z.string().min(1), z.object({id: z.string().min(1)})]),
+      })
+      .parse(eventObject)
+    const chargeId = typeof charge === 'string' ? charge : charge.id
     await updatePurchaseStatusForCharge(chargeId, 'Disputed')
     return {
       status: 200,

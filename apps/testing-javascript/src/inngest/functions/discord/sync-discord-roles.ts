@@ -37,10 +37,21 @@ export const syncDiscordRoles = inngest.createFunction(
   ],
   async ({event, step}) => {
     const user = await step.run('get user', async () => {
+      const userId =
+        event.name === PURCHASE_STATUS_UPDATED_EVENT
+          ? (
+              await prisma.purchase.findFirst({
+                where: {
+                  merchantCharge: {identifier: event.data.stripeChargeId},
+                },
+                select: {userId: true},
+              })
+            )?.userId
+          : event.user?.id
+      if (!userId) return null
+
       return prisma.user.findUnique({
-        where: {
-          id: event.user.id,
-        },
+        where: {id: userId},
         include: {
           accounts: true,
           purchases: true,

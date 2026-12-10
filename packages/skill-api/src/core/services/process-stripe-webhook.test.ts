@@ -110,6 +110,39 @@ afterAll(() => {
   process.env = ORIGINAL_ENV
 })
 
+describe('charge.dispute.created', () => {
+  it.each(['ch_fixture', {id: 'ch_fixture', object: 'charge'}])(
+    'marks the underlying charge as disputed for charge %j',
+    async (charge) => {
+      const event = {
+        id: 'evt_fixture',
+        type: 'charge.dispute.created',
+        data: {object: {id: 'dp_fixture', object: 'dispute', charge}},
+      }
+
+      await expect(processStripeWebhook(event, options)).resolves.toEqual({
+        status: 200,
+        body: 'success!',
+      })
+      expect(mockUpdatePurchaseStatusForCharge).toHaveBeenCalledWith(
+        'ch_fixture',
+        'Disputed',
+      )
+    },
+  )
+
+  it('refuses a dispute without a charge before updating any purchase', async () => {
+    const event = {
+      id: 'evt_fixture',
+      type: 'charge.dispute.created',
+      data: {object: {id: 'dp_fixture', object: 'dispute'}},
+    }
+
+    await expect(processStripeWebhook(event, options)).rejects.toThrow()
+    expect(mockUpdatePurchaseStatusForCharge).not.toHaveBeenCalled()
+  })
+})
+
 describe('isCourseBuilderCheckoutSession', () => {
   it('is false while the variable is unset, even for a marked session', () => {
     expect(
