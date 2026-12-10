@@ -73,10 +73,14 @@ export function useConvertkitForm({
               setStatus('error')
             }
           })
-          .catch((error: Error) => {
+          .catch((error: unknown) => {
             onError(error)
-            setStatus('error')
-            console.log(error)
+            setStatus(
+              axios.isAxiosError(error) &&
+                error.response?.data?.code === 'verification-failed'
+                ? 'verification-error'
+                : 'error',
+            )
           })
       },
     })

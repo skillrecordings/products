@@ -115,6 +115,7 @@
     "@xstate/react": "=1.5.1",
     "aws-sdk": "^2.1486.0",
     "axios": "1.20.0",
+    "botid": "1.5.15",
     "chart.js": "^4.4.0",
     "classnames": "^2.3.1",
     "cloudinary": "^1.35.0",

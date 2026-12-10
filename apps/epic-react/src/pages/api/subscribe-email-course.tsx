@@ -1,6 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next'
 import {NextResponse} from 'next/server'
 import axios from 'axios'
+import {verifyPublicSubscribe} from '@skillrecordings/skill-api'
 
 const ckFormId = process.env.NEXT_PUBLIC_CONVERTKIT_REACT_SIGNUP_FORM
 const ckAxios = axios.create({
@@ -15,14 +16,23 @@ export default async function handler(
   res: NextApiResponse<ResponseData>,
 ) {
   if (req.method === 'POST') {
-    const {first_name, email_address} = req.body
+    const verified = await verifyPublicSubscribe(
+      req.body?.email_address,
+      req.headers,
+    )
+    if (!verified.ok) {
+      const {status, body, headers} = verified.response
+      headers.forEach(({key, value}) => res.setHeader(key, value))
+      return res.status(status).json(body)
+    }
+    const {first_name} = req.body
     let response = NextResponse.next()
 
     try {
       const subscription = await ckAxios
         .post(`/forms/${ckFormId}/subscribe`, {
           api_key: process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN,
-          email: email_address,
+          email: verified.email,
           first_name,
         })
         .then(({data}) => data.subscription)
@@ -35,8 +45,11 @@ export default async function handler(
         maxAge: oneYear,
       })
       res.status(200).json({message: `subscribed to newsletter`})
-    } catch (e: any) {
-      res.status(500).json({message: e.message})
+    } catch {
+      console.warn('subscribe_delivery_failed', {reason: 'kit_error'})
+      res
+        .status(502)
+        .json({message: 'Signup is temporarily unavailable. Try again.'})
     }
   } else {
     res.setHeader('Allow', ['POST'])

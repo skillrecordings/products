@@ -6,15 +6,21 @@ import {
   getConvertkitSubscriberCookie,
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
+import {verifyPublicSubscribe} from './verify-public-subscribe'
 
 export async function subscribeToConvertkit({
   params,
 }: {
   params: SkillRecordingsHandlerParams
 }): Promise<OutgoingResponse> {
+  const verified = await verifyPublicSubscribe(
+    params.req.body?.email,
+    params.req.headers,
+  )
+  if (!verified.ok) return verified.response
+
   try {
     const {
-      email,
       first_name,
       fields,
       form = process.env.NEXT_PUBLIC_CONVERTKIT_SIGNUP_FORM,
@@ -31,7 +37,7 @@ export async function subscribeToConvertkit({
       return `/forms/${form}/subscribe`
     }
     const subscriber = await subscribeToEndpoint(getEndpoint(), {
-      email,
+      email: verified.email,
       first_name,
       fields,
     })
@@ -48,10 +54,12 @@ export async function subscribeToConvertkit({
       body: subscriber,
       cookies: getConvertkitSubscriberCookie(fullSubscriberWithoutEmptyFields),
     }
-  } catch (error) {
-    console.log('CK Error', error)
+  } catch {
+    console.warn('subscribe_delivery_failed', {reason: 'kit_error'})
     return {
-      status: 200,
+      status: 502,
+      headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+      body: {message: 'Signup is temporarily unavailable. Try again.'},
     }
   }
 }
