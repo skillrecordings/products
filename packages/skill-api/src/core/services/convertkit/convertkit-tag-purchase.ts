@@ -1,6 +1,5 @@
 import {format} from 'date-fns'
 import {
-  getConvertkitSubscriberCookie,
   setConvertkitSubscriberFields,
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
@@ -93,7 +92,6 @@ export async function convertkitTagPurchase(email: string, purchase: Purchase) {
         tagged: true,
         details: {
           body: subscriber,
-          cookies: getConvertkitSubscriberCookie(subscriber),
           headers: [{key: 'Cache-Control', value: 'max-age=10'}],
         },
       }

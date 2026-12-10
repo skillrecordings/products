@@ -2,7 +2,6 @@ import * as React from 'react'
 import {isEmpty} from 'lodash'
 import axios from '@skillrecordings/axios'
 import {CK_SUBSCRIBER_KEY} from '@skillrecordings/config'
-import Cookies from 'js-cookie'
 
 type ConvertkitContextType = {
   subscriber?: {
@@ -18,10 +17,12 @@ type ConvertkitContextType = {
       created_at?: Date
     }[]
   }
+  subscribed: boolean
   loadingSubscriber: boolean
 }
 
 const defaultConvertKitContext: ConvertkitContextType = {
+  subscribed: false,
   loadingSubscriber: true,
 }
 
@@ -43,7 +44,9 @@ export const ConvertkitProvider: React.FC<
   getSubscriberApiUrl = process.env.NEXT_PUBLIC_CONVERTKIT_GET_SUBSCRIBER_URL ||
     `/api/subscriber`,
 }) => {
-  const [subscriber, setSubscriber] = React.useState()
+  const [state, setState] = React.useState<
+    Pick<ConvertkitContextType, 'subscriber' | 'subscribed'>
+  >({subscribed: false})
   const [loadingSubscriber, setLoadingSubscriber] = React.useState(true)
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -59,33 +62,21 @@ export const ConvertkitProvider: React.FC<
         )
       }
 
-      try {
-        const subscriber = Cookies.get('ck_subscriber')
-
-        if (subscriber) {
-          setSubscriber(JSON.parse(subscriber))
-          setLoadingSubscriber(false)
-        }
-      } catch (e) {
-        console.debug(`couldn't load ck subscriber cookie`)
-      }
-
-      //get the subscriber (which sets the cookie)
       axios
-        .get(getSubscriberApiUrl, {
-          params: {
-            [CK_SUBSCRIBER_KEY]: ckSubscriberId,
-          },
-        })
-        .then(({data}) => {
-          setSubscriber(data)
-        })
+        .get(getSubscriberApiUrl)
+        .then(({data}) =>
+          setState({
+            subscriber: data?.subscriber,
+            subscribed: data?.subscribed === true,
+          }),
+        )
+        .catch(() => setState({subscribed: false}))
         .finally(() => setLoadingSubscriber(false))
     }
   }, [])
 
   return (
-    <ConvertkitContext.Provider value={{subscriber, loadingSubscriber}}>
+    <ConvertkitContext.Provider value={{...state, loadingSubscriber}}>
       {children}
     </ConvertkitContext.Provider>
   )

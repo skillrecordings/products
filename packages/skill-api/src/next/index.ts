@@ -57,20 +57,21 @@ async function SkillRecordingsNextHandler(
   const body =
     isWebhook || req.method === 'GET' ? req.body : await parseBody(req, '1mb')
 
-  const token = feedback
-    ? await getToken({
-        // NextAuth v4 getToken reads only cookies and headers. Strip Authorization
-        // rather than letting it fall back to a bearer token.
-        req: {
-          cookies: req.cookies,
-          headers: {cookie: req.headers.cookie},
-        } as NextApiRequest,
-        cookieName: options.nextAuthOptions?.cookies?.sessionToken?.name,
-        secureCookie: options.nextAuthOptions?.useSecureCookies,
-        secret: options.nextAuthOptions?.secret,
-        decode: options.nextAuthOptions?.jwt?.decode,
-      })
-    : await getDecodedToken({req}, getDeviceToken(req))
+  const token =
+    feedback || action === 'subscriber' || action === 'answer'
+      ? await getToken({
+          // NextAuth v4 getToken reads only cookies and headers. Strip Authorization
+          // rather than letting it fall back to a bearer token.
+          req: {
+            cookies: req.cookies,
+            headers: {cookie: req.headers.cookie},
+          } as NextApiRequest,
+          cookieName: options.nextAuthOptions?.cookies?.sessionToken?.name,
+          secureCookie: options.nextAuthOptions?.useSecureCookies,
+          secret: options.nextAuthOptions?.secret,
+          decode: options.nextAuthOptions?.jwt?.decode,
+        })
+      : await getDecodedToken({req}, getDeviceToken(req))
 
   // Only trust the platform's authenticated ingress header on Vercel.
   const forwarded =

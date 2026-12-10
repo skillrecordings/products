@@ -50,7 +50,7 @@ const ArticleTemplate: React.FC<ArticlePageProps> = ({
   const pageDescription = summary || ''
   const author = config.author
   const url = `${process.env.NEXT_PUBLIC_URL}/${slug}`
-  const {subscriber, loadingSubscriber} = useConvertkit()
+  const {subscribed, loadingSubscriber} = useConvertkit()
   const allButCurrentArticles = articles.filter(
     (article) => article.slug !== slug,
   )
@@ -115,7 +115,7 @@ const ArticleTemplate: React.FC<ArticlePageProps> = ({
           {/* {children} */}
         </div>
         <Divider />
-        {subscriber ? (
+        {subscribed ? (
           <ShareCta className="mb-0 py-16" title={title} slug={slug} />
         ) : (
           <div className="py-16">

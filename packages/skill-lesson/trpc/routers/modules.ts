@@ -4,7 +4,10 @@ import {getModule} from '../../lib/modules'
 import {getSection} from '../../lib/sections'
 import {getLesson} from '../../lib/lesson-resource'
 import {getToken} from 'next-auth/jwt'
-import {getSubscriberFromCookie} from '../../utils/ck-subscriber-from-cookie'
+import {
+  hasSignedSubscriberCookie,
+  subscriberCookieName,
+} from '@skillrecordings/convertkit-sdk'
 import {defineRulesForPurchases, UserSchema} from '../../utils/ability'
 import {getProducts, getModuleProducts} from '../../lib/products'
 
@@ -26,7 +29,6 @@ export const modulesRouter = router({
         process.env.DEFAULT_COUNTRY ||
         'US'
       const token = await getToken({req: ctx.req})
-      const convertkitSubscriber = await getSubscriberFromCookie(ctx.req)
       const module = input.moduleSlug && (await getModule(input.moduleSlug))
 
       const lesson = input.lessonSlug
@@ -52,9 +54,9 @@ export const modulesRouter = router({
 
       return defineRulesForPurchases({
         ...(user && {user}),
-        ...(convertkitSubscriber && {
-          subscriber: convertkitSubscriber,
-        }),
+        subscribed: hasSignedSubscriberCookie(
+          ctx.req.cookies[subscriberCookieName],
+        ),
         country,
         module,
         lesson,

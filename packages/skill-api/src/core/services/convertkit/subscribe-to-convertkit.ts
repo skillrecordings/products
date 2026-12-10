@@ -3,7 +3,7 @@ import {OutgoingResponse} from '../../index'
 import {
   fetchSubscriber,
   subscribeToEndpoint,
-  getConvertkitSubscriberCookie,
+  createSubscriberCookie,
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
 import {verifyPublicSubscribe} from './verify-public-subscribe'
@@ -35,12 +35,8 @@ export async function subscribeToConvertkit({
       sequence,
     } = params.req.body
     const getEndpoint = () => {
-      if (tag) {
-        return `/tags/${tag}/subscribe`
-      }
-      if (sequence) {
-        return `/sequences/${sequence}/subscribe`
-      }
+      if (tag) return `/tags/${tag}/subscribe`
+      if (sequence) return `/sequences/${sequence}/subscribe`
       return `/forms/${form}/subscribe`
     }
     const subscriber = await subscribeToEndpoint(getEndpoint(), {
@@ -49,18 +45,26 @@ export async function subscribeToConvertkit({
       fields,
     })
 
-    const fullSubscriber = await fetchSubscriber(subscriber.id.toString())
-    const fullSubscriberWithoutEmptyFields = filterNullFields(fullSubscriber)
-
+    if (!Number.isSafeInteger(subscriber?.id) || subscriber.id <= 0) {
+      throw new Error('Kit did not return a subscription ID')
+    }
     if (fields) {
-      await setConvertkitSubscriberFields(fullSubscriber, fields)
+      try {
+        const fullSubscriber = await fetchSubscriber(subscriber.id)
+        await setConvertkitSubscriberFields(fullSubscriber, fields)
+      } catch {
+        // The signup already succeeded; do not lose its signed marker.
+        console.warn('Kit subscriber fields could not be updated after signup')
+      }
     }
 
-    const cookies = getConvertkitSubscriberCookie(
-      fullSubscriberWithoutEmptyFields,
-    )
+    const cookie = createSubscriberCookie()
     verified.record('kit_2xx')
-    return {status: 200, body: subscriber, cookies}
+    return {
+      status: 200,
+      body: {id: subscriber.id, email_address: verified.email, first_name},
+      cookies: cookie ? [cookie] : [],
+    }
   } catch {
     verified.record('kit_error')
     return {
@@ -69,22 +73,4 @@ export async function subscribeToConvertkit({
       body: {message: 'Signup is temporarily unavailable. Try again.'},
     }
   }
-}
-
-type Subscriber = Record<string, any>
-
-function filterNullFields(obj: Subscriber): Subscriber {
-  const filteredObj: Subscriber = {}
-
-  for (const key in obj) {
-    if (obj[key] !== null) {
-      if (typeof obj[key] === 'object' && !Array.isArray(obj[key])) {
-        filteredObj[key] = filterNullFields(obj[key] as Subscriber) // Recursively filter nested objects
-      } else {
-        filteredObj[key] = obj[key]
-      }
-    }
-  }
-
-  return filteredObj
 }

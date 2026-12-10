@@ -1,7 +1,7 @@
 import {checkBotId} from 'botid/server'
 import {
   fetchSubscriber,
-  getConvertkitSubscriberCookie,
+  createSubscriberCookie,
   setConvertkitSubscriberFields,
   subscribeToEndpoint,
 } from '@skillrecordings/convertkit-sdk'
@@ -29,7 +29,7 @@ jest.mock('../send-feedback-from-user', () => ({}))
 jest.mock('botid/server', () => ({checkBotId: jest.fn()}))
 jest.mock('@skillrecordings/convertkit-sdk', () => ({
   fetchSubscriber: jest.fn(),
-  getConvertkitSubscriberCookie: jest.fn(),
+  createSubscriberCookie: jest.fn(),
   setConvertkitSubscriberFields: jest.fn(),
   subscribeToEndpoint: jest.fn(),
 }))
@@ -44,7 +44,7 @@ const headers = {host: 'example.test'}
 const verify = checkBotId as jest.Mock
 const subscribe = subscribeToEndpoint as jest.Mock
 const fetch = fetchSubscriber as jest.Mock
-const cookie = getConvertkitSubscriberCookie as jest.Mock
+const cookie = createSubscriberCookie as jest.Mock
 
 function submit(body: Record<string, unknown>) {
   return subscribeToConvertkit({
@@ -104,7 +104,11 @@ beforeEach(() => {
   verify.mockResolvedValue(human)
   subscribe.mockResolvedValue({id: 1})
   fetch.mockResolvedValue({id: 1, first_name: null})
-  cookie.mockReturnValue([])
+  cookie.mockReturnValue({
+    name: 'ck-signup',
+    value: 'signed-fixture',
+    options: {httpOnly: true},
+  })
 })
 afterEach(() => {
   warn.mockRestore()
@@ -299,6 +303,29 @@ test('a verifier failure is a retryable refusal, never a Kit call', async () => 
   expect(subscribe).not.toHaveBeenCalled()
 })
 
+test('a failed optional Kit field update keeps the signed signup marker', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  fetch.mockRejectedValue(new Error('provider private context'))
+  await expect(
+    submit({email: 'fixture@example.test', fields: {source: 'fixture'}}),
+  ).resolves.toMatchObject({
+    status: 200,
+    body: {id: 1, email_address: 'fixture@example.test'},
+    cookies: [{name: 'ck-signup', value: 'signed-fixture'}],
+  })
+  expect(observation()).toMatchObject({outcome: 'kit_2xx'})
+})
+
+test('an unsuccessful Kit response never creates a signup marker', async () => {
+  process.env.BOTID_SUBSCRIBE_MODE = 'observe'
+  subscribe.mockResolvedValue({id: null})
+  await expect(submit({email: 'fixture@example.test'})).resolves.toMatchObject({
+    status: 502,
+  })
+  expect(cookie).not.toHaveBeenCalled()
+  expect(observation()).toMatchObject({outcome: 'kit_error'})
+})
+
 test('a verified human keeps the existing Kit form data and cookie path', async () => {
   const fields = {source: 'fixture'}
   await expect(
@@ -310,8 +337,10 @@ test('a verified human keeps the existing Kit form data and cookie path', async 
     }),
   ).resolves.toStrictEqual({
     status: 200,
-    body: {id: 1},
-    cookies: [],
+    body: {id: 1, email_address: 'Reader@example.test', first_name: 'Reader'},
+    cookies: [
+      {name: 'ck-signup', value: 'signed-fixture', options: {httpOnly: true}},
+    ],
   })
   expect(verify).toHaveBeenCalledWith({
     advancedOptions: {headers, checkLevel: 'basic'},
@@ -328,6 +357,7 @@ test('a verified human keeps the existing Kit form data and cookie path', async 
     {id: 1, first_name: null},
     fields,
   )
-  expect(cookie).toHaveBeenCalledWith({id: 1})
+  expect(fetch).toHaveBeenCalledWith(1)
+  expect(cookie).toHaveBeenCalledWith()
   expect(warn).not.toHaveBeenCalled()
 })

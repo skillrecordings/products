@@ -55,7 +55,7 @@ const TipTemplate: React.FC<{
   transcript: any[]
 }> = ({tip, tipBodySerialized, tips}) => {
   const muxPlayerRef = React.useRef<MuxPlayerRefAttributes>(null)
-  const {subscriber, loadingSubscriber} = useConvertkit()
+  const {subscribed, loadingSubscriber} = useConvertkit()
   const router = useRouter()
   const {resourceCompleted} = useResourceComplete(tip.slug)
   const {videoResourceId} = useVideoResource()
@@ -145,7 +145,7 @@ const TipTemplate: React.FC<{
                 videoTitle={tip.title}
                 muxPlaybackId={tip.muxPlaybackId}
               />
-              {!subscriber && !loadingSubscriber && (
+              {!subscribed && !loadingSubscriber && (
                 <SubscribeForm handleOnSuccess={handleOnSuccess} />
               )}
             </div>

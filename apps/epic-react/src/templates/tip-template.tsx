@@ -57,7 +57,7 @@ const TipTemplate: React.FC<{
   transcript: any[]
 }> = ({tip, tipBodySerialized, tips}) => {
   const muxPlayerRef = React.useRef<MuxPlayerRefAttributes>(null)
-  const {subscriber, loadingSubscriber} = useConvertkit()
+  const {subscribed, loadingSubscriber} = useConvertkit()
   const router = useRouter()
   const {resourceCompleted} = useResourceComplete(tip.slug)
   const {videoResourceId} = useVideoResource()
@@ -132,7 +132,7 @@ const TipTemplate: React.FC<{
           <div className="relative z-10 flex items-center justify-center">
             <div className="flex w-full max-w-screen-lg flex-col">
               <Video ref={muxPlayerRef} tips={tips} videoTitle={tip.title} />
-              {!subscriber && !loadingSubscriber && (
+              {!subscribed && !loadingSubscriber && (
                 <SubscribeForm handleOnSuccess={handleOnSuccess} />
               )}
             </div>
