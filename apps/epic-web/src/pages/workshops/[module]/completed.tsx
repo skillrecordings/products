@@ -5,14 +5,12 @@ import queryString from 'query-string'
 import toast from 'react-hot-toast'
 import Image from 'next/legacy/image'
 import cx from 'classnames'
-import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
-import {getSdk, User} from '@skillrecordings/database'
-import {SanityDocument} from '@sanity/client'
-import {Subscriber} from '@skillrecordings/skill-lesson/schemas/subscriber'
+import {prisma} from '@skillrecordings/database'
+import type {SanityDocument} from '@sanity/client'
+import {getToken} from 'next-auth/jwt'
 import {getTutorial} from 'lib/tutorials'
 import {GetServerSideProps} from 'next'
-import {get, isEmpty} from 'lodash'
-import {trpc} from 'trpc/trpc.client'
+import {isEmpty} from 'lodash'
 import {
   FieldValues,
   SubmitHandler,
@@ -26,26 +24,24 @@ import {
   Twitter,
 } from '@skillrecordings/react'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
-import {USER_ID_QUERY_PARAM_KEY} from '.'
 
 export const getServerSideProps: GetServerSideProps = async ({
   res,
   params,
   req,
 }) => {
+  // Both the redirect and the rendered certificate depend on the viewer.
+  res.setHeader('Cache-Control', 'private, no-store')
   const tutorial = await getTutorial(params?.module as string)
-  let subscriber = req.cookies['ck_subscriber'] || null
-  subscriber = subscriber && JSON.parse(subscriber)
+  if (!tutorial) return {notFound: true}
 
-  const {getUserByEmail} = getSdk()
-  const user =
-    subscriber && (await getUserByEmail(get(subscriber, 'email_address')))
-
-  if (!tutorial) {
-    return {
-      notFound: true,
-    }
-  }
+  const session = await getToken({req})
+  const user = session?.sub
+    ? await prisma.user.findUnique({
+        where: {id: session.sub},
+        select: {name: true},
+      })
+    : null
 
   if (!user) {
     return {
@@ -56,70 +52,43 @@ export const getServerSideProps: GetServerSideProps = async ({
     }
   }
 
-  res.setHeader('Cache-Control', 's-maxage=1, stale-while-revalidate')
-
-  return {
-    props: {
-      tutorial,
-      subscriber,
-      user: convertToSerializeForNextResponse(user),
-    },
-  }
+  return {props: {tutorial, certificateName: user.name ?? ''}}
 }
 
 type CompletedTutorialProps = {
   tutorial: SanityDocument
-  subscriber: Subscriber
-  user: User
+  certificateName: string
 }
 
-const CompletedTutorialPage: React.FC<CompletedTutorialProps> = ({
-  tutorial,
-  subscriber,
-  user,
-}) => {
-  return tutorial ? (
-    <CompletedTutorialTemplate
-      tutorial={tutorial}
-      subscriber={subscriber}
-      user={user}
-    />
-  ) : null
-}
+const CompletedTutorialPage: React.FC<CompletedTutorialProps> = (props) =>
+  props.tutorial ? <CompletedTutorialTemplate {...props} /> : null
 
 export default CompletedTutorialPage
 
 const CompletedTutorialTemplate: React.FC<CompletedTutorialProps> = ({
   tutorial,
-  subscriber,
-  user,
+  certificateName,
 }) => {
   const {title, image, slug} = tutorial
+  const [firstName = '', ...lastNameParts] = certificateName.trim().split(/\s+/)
+  const [displayName, setDisplayName] = React.useState(certificateName)
   const form = useForm({
     shouldUseNativeValidation: true,
-    defaultValues: {
-      firstName: subscriber?.first_name || '',
-      lastName: subscriber?.fields.last_name || '',
-    },
+    defaultValues: {firstName, lastName: lastNameParts.join(' ')},
   })
-
-  const firstName = form.getValues().firstName
-  const lastName = form.getValues().lastName
   const certificateUrl = queryString.stringifyUrl({
     url: `${process.env.NEXT_PUBLIC_CERTIFICATE_URI}/${encodeURI(
       title,
     )} Tutorial`,
     query: {
-      name: `${firstName} ${lastName}`,
+      name: displayName,
       image,
     },
   })
-  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}?${USER_ID_QUERY_PARAM_KEY}=${user.id}`
+  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}`
 
   const [isCertificateImageLoaded, setCertificateImageLoaded] =
     React.useState(false)
-
-  const subscriberName = `${firstName} ${lastName}`
 
   return (
     <Layout className="bg-black/30">
@@ -129,38 +98,34 @@ const CompletedTutorialTemplate: React.FC<CompletedTutorialProps> = ({
           isCertificateImageLoaded={isCertificateImageLoaded}
           setCertificateImageLoaded={setCertificateImageLoaded}
           certificateUrl={certificateUrl}
-          name={subscriberName}
+          name={displayName}
         />
-        {!isEmpty(user) && <CertificateShare shareUrl={shareUrl} />}
-        <UpdateSubscriberNameForm
+        <CertificateShare shareUrl={shareUrl} />
+        <UpdateCertificateNameForm
           form={form}
           tutorial={tutorial}
-          setCertificateImageLoaded={setCertificateImageLoaded}
+          onChange={(name) => {
+            if (name !== displayName) {
+              setDisplayName(name)
+              setCertificateImageLoaded(false)
+            }
+          }}
         />
       </main>
     </Layout>
   )
 }
 
-const UpdateSubscriberNameForm: React.FC<{
+const UpdateCertificateNameForm: React.FC<{
   tutorial: SanityDocument
   form: UseFormReturn<{firstName: string; lastName: string}, any>
-  setCertificateImageLoaded: React.Dispatch<boolean>
-}> = ({form, setCertificateImageLoaded, tutorial}) => {
-  const ckNameMutation = trpc.convertkit.updateName.useMutation()
-
-  const processForm: SubmitHandler<FieldValues> = async ({
-    firstName,
-    lastName,
-  }) => {
+  onChange: (name: string) => void
+}> = ({form, onChange, tutorial}) => {
+  const processForm: SubmitHandler<FieldValues> = ({firstName, lastName}) => {
     track('clicked update name on certificate', {
       module: tutorial.slug.current,
     })
-    ckNameMutation.mutate({
-      first_name: firstName,
-      last_name: lastName,
-    })
-    setCertificateImageLoaded(false)
+    onChange(`${firstName} ${lastName}`.trim())
   }
   const {register, handleSubmit} = form
 
@@ -169,6 +134,9 @@ const UpdateSubscriberNameForm: React.FC<{
       <h3 className="px-5 py-6 text-xl font-medium tracking-tight sm:text-2xl">
         Update your name on the certificate
       </h3>
+      <p id="certificate-name-note" className="mb-4 text-sm text-gray-300">
+        Changes only this certificate.
+      </p>
       <form
         onSubmit={handleSubmit(processForm)}
         className="flex w-full max-w-2xl flex-col items-center gap-2 px-5 md:flex-row md:items-end"
@@ -180,6 +148,7 @@ const UpdateSubscriberNameForm: React.FC<{
             className="h-14 rounded-md border border-gray-600 bg-gray-800/50 px-4 py-3 text-lg font-medium"
             type="text"
             name="firstName"
+            aria-describedby="certificate-name-note"
           />
         </label>
         <label className="flex w-full flex-col">
@@ -189,6 +158,7 @@ const UpdateSubscriberNameForm: React.FC<{
             className="h-14 rounded-md border border-gray-600 bg-gray-800/50 px-4 py-3 text-lg font-medium"
             type="text"
             name="lastName"
+            aria-describedby="certificate-name-note"
           />
         </label>
 
@@ -196,12 +166,9 @@ const UpdateSubscriberNameForm: React.FC<{
           type="submit"
           className="mt-5 inline-flex h-14 flex-shrink-0 items-center justify-center rounded-md border-2 border-cyan-300/80 bg-cyan-400/10 px-8 py-3 font-semibold text-cyan-300 transition hover:bg-cyan-400/20 sm:mt-0"
         >
-          {ckNameMutation.isLoading ? 'Submitting...' : 'Update name'}
+          Update name
         </button>
       </form>
-      {ckNameMutation.isError && (
-        <p className="pt-5 text-center">Something went wrong.</p>
-      )}
     </>
   )
 }
