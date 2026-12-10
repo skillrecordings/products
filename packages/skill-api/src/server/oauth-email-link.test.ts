@@ -36,15 +36,15 @@ function setup({linked = false, signedIn = false, roles = user.roles} = {}) {
     fetchEmails,
   })
 
-  const discord = (verified: unknown) =>
+  const discord = (verified: unknown, identity = user) =>
     guarded.signIn({
-      user,
+      user: identity,
       account: {
         provider: 'discord',
-        providerAccountId: 'test-discord',
+        providerAccountId: `discord-${identity.id}`,
         type: 'oauth',
       },
-      profile: {...{email: user.email, verified}},
+      profile: {...{email: identity.email, verified}},
     })
   const github = (accessToken: string | null = 'test-token') =>
     guarded.signIn({
@@ -67,7 +67,7 @@ it.each([false, undefined, 'true'])(
   },
 )
 
-it.each(['User', 'user', 'Customer'])(
+it.each(['User', 'user', 'Customer', '', ' \t'])(
   'preserves existing customer linking for the %s role',
   async (roles) => {
     const discordRequest = setup({roles})
@@ -164,6 +164,46 @@ it('isolates overlapping callback scopes on reused options', async () => {
       'OAuthEmailNotVerified',
     )
   })
+})
+
+it('keeps independent, interleaved staff and customer callbacks separate', async () => {
+  const {discord, guarded, adapter} = setup()
+  const customer = {
+    ...user,
+    id: 'customer',
+    email: 'customer@example.test',
+    roles: 'User',
+  }
+  let releaseStaff = () => {}
+  let markStaffWaiting = () => {}
+  const staffWaiting = new Promise<void>((resolve) => {
+    markStaffWaiting = resolve
+  })
+  const customerFinished = new Promise<void>((resolve) => {
+    releaseStaff = resolve
+  })
+  adapter.getUserByEmail.mockImplementation(async (email) => {
+    if (email === customer.email) return customer
+    markStaffWaiting()
+    await customerFinished
+    return user
+  })
+
+  const staffCallback = runWithOAuthEmailLinkScope(() => discord(false))
+  const customerCallback = runWithOAuthEmailLinkScope(async () => {
+    try {
+      await staffWaiting
+      const result = await discord(false, customer)
+      const linkedUser = await guarded.getUserByEmail(customer.email)
+      return {result, linkedUser}
+    } finally {
+      releaseStaff()
+    }
+  })
+
+  await expect(Promise.all([staffCallback, customerCallback])).resolves.toEqual(
+    [refusal, {result: true, linkedUser: customer}],
+  )
 })
 
 it.each([
