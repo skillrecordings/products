@@ -134,6 +134,9 @@ const UpdateCertificateNameForm: React.FC<{
       <h3 className="px-5 py-6 text-xl font-medium tracking-tight sm:text-2xl">
         Update your name on the certificate
       </h3>
+      <p id="certificate-name-note" className="mb-4 text-sm text-gray-300">
+        Changes only this certificate.
+      </p>
       <form
         onSubmit={handleSubmit(processForm)}
         className="flex w-full max-w-2xl flex-col items-center gap-2 px-5 md:flex-row md:items-end"
@@ -145,6 +148,7 @@ const UpdateCertificateNameForm: React.FC<{
             className="h-14 rounded-md border border-gray-600 bg-gray-800/50 px-4 py-3 text-lg font-medium"
             type="text"
             name="firstName"
+            aria-describedby="certificate-name-note"
           />
         </label>
         <label className="flex w-full flex-col">
@@ -154,6 +158,7 @@ const UpdateCertificateNameForm: React.FC<{
             className="h-14 rounded-md border border-gray-600 bg-gray-800/50 px-4 py-3 text-lg font-medium"
             type="text"
             name="lastName"
+            aria-describedby="certificate-name-note"
           />
         </label>
 

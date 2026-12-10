@@ -50,7 +50,9 @@ jest.mock('@skillrecordings/react', () => {
   const Share = ({link, children}) => <a data-share-url={link}>{children}</a>
   return {
     CopyToClipboard: Share,
-    Twitter: Share,
+    Twitter: jest.requireActual(
+      '../../../../packages/react/src/components/share-links',
+    ).Twitter,
     LinkedIn: Share,
     Facebook: Share,
   }
@@ -77,11 +79,16 @@ describe.each([
     getTutorial.mockResolvedValue(tutorial)
   })
 
-  function request() {
+  function request(query = {}) {
     const res = {setHeader: jest.fn()}
     return {
       res,
-      result: load({params: {module: tutorial.slug.current}, req, res}),
+      result: load({
+        params: {module: tutorial.slug.current},
+        query: {module: tutorial.slug.current, ...query},
+        req,
+        res,
+      }),
     }
   }
 
@@ -125,16 +132,83 @@ describe.each([
     process.env.NEXT_PUBLIC_URL = 'https://example.test'
     try {
       const html = renderToStaticMarkup(<Completion {...payload.props} />)
+      expect(html).toContain('Changes only this certificate.')
+      expect(
+        html.match(/aria-describedby="certificate-name-note"/g),
+      ).toHaveLength(2)
       const links = [...html.matchAll(/data-share-url="([^"]+)"/g)].map(
         (match) => match[1],
       )
       expect(links).toEqual(
-        Array(4).fill('https://example.test/tutorials/fixture-tutorial'),
+        Array(3).fill('https://example.test/tutorials/fixture-tutorial'),
+      )
+      const twitterHref = html.match(
+        /href="(https:\/\/twitter\.com\/intent\/tweet\/\?[^"]+)"/,
+      )?.[1]
+      expect(twitterHref).toBeDefined()
+      const twitter = new URL(twitterHref.replaceAll('&amp;', '&'))
+      expect(twitter.searchParams.get('url')).toBe(
+        'https://example.test/tutorials/fixture-tutorial',
       )
     } finally {
       if (oldBase === undefined) delete process.env.NEXT_PUBLIC_URL
       else process.env.NEXT_PUBLIC_URL = oldBase
     }
+  })
+
+  test('ignores conflicting user-selection query fields', async () => {
+    getToken.mockResolvedValue({sub: 'session-user'})
+    prisma.user.findUnique.mockResolvedValue({name: 'Fixture Learner'})
+    const {res, result} = request({
+      userId: 'other-user',
+      email: 'other@example.test',
+      learner: 'legacy-user',
+    })
+    await expect(result).resolves.toStrictEqual({
+      props: {tutorial, certificateName: 'Fixture Learner'},
+    })
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: {id: 'session-user'},
+      select: {name: true},
+    })
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    )
+  })
+
+  test('a token without a subject is treated exactly like signed out', async () => {
+    getToken
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({email: 'other@example.test'})
+    const signedOut = await request().result
+    const {res, result} = request({userId: 'other-user'})
+    await expect(result).resolves.toStrictEqual(signedOut)
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    )
+  })
+
+  test('a verified session for a deleted user returns a redirect and no props', async () => {
+    getToken
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({sub: 'deleted-user'})
+    prisma.user.findUnique.mockResolvedValue(null)
+    const signedOut = await request().result
+    const {res, result} = request()
+    await expect(result).resolves.toStrictEqual(signedOut)
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: {id: 'deleted-user'},
+      select: {name: true},
+    })
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    )
   })
 
   test('missing content is not cacheable either', async () => {

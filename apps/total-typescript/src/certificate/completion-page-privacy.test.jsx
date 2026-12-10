@@ -77,11 +77,16 @@ describe.each([['tutorials', Completion0, load0]])(
       getTutorial.mockResolvedValue(tutorial)
     })
 
-    function request() {
+    function request(query = {}) {
       const res = {setHeader: jest.fn()}
       return {
         res,
-        result: load({params: {module: tutorial.slug.current}, req, res}),
+        result: load({
+          params: {module: tutorial.slug.current},
+          query: {module: tutorial.slug.current, ...query},
+          req,
+          res,
+        }),
       }
     }
 
@@ -128,6 +133,10 @@ describe.each([['tutorials', Completion0, load0]])(
       process.env.NEXT_PUBLIC_URL = 'https://example.test'
       try {
         const html = renderToStaticMarkup(<Completion {...payload.props} />)
+        expect(html).toContain('Changes only this certificate.')
+        expect(
+          html.match(/aria-describedby="certificate-name-note"/g),
+        ).toHaveLength(2)
         const links = [...html.matchAll(/data-share-url="([^"]+)"/g)].map(
           (match) => match[1],
         )
@@ -138,6 +147,61 @@ describe.each([['tutorials', Completion0, load0]])(
         if (oldBase === undefined) delete process.env.NEXT_PUBLIC_URL
         else process.env.NEXT_PUBLIC_URL = oldBase
       }
+    })
+
+    test('ignores conflicting user-selection query fields', async () => {
+      getToken.mockResolvedValue({sub: 'session-user'})
+      prisma.user.findUnique.mockResolvedValue({name: 'Fixture Learner'})
+      const {res, result} = request({
+        userId: 'other-user',
+        email: 'other@example.test',
+        learner: 'legacy-user',
+      })
+      await expect(result).resolves.toStrictEqual({
+        props: {tutorial, certificateName: 'Fixture Learner'},
+      })
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: {id: 'session-user'},
+        select: {name: true},
+      })
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Cache-Control',
+        'private, no-store',
+      )
+    })
+
+    test('a token without a subject is treated exactly like signed out', async () => {
+      getToken
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({email: 'other@example.test'})
+      const signedOut = await request().result
+      const {res, result} = request({userId: 'other-user'})
+      await expect(result).resolves.toStrictEqual(signedOut)
+      expect(prisma.user.findUnique).not.toHaveBeenCalled()
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Cache-Control',
+        'private, no-store',
+      )
+    })
+
+    test('a verified session for a deleted user returns a redirect and no props', async () => {
+      getToken
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({sub: 'deleted-user'})
+      prisma.user.findUnique.mockResolvedValue(null)
+      const signedOut = await request().result
+      const {res, result} = request()
+      await expect(result).resolves.toStrictEqual(signedOut)
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: {id: 'deleted-user'},
+        select: {name: true},
+      })
+      expect(res.setHeader).toHaveBeenCalledWith(
+        'Cache-Control',
+        'private, no-store',
+      )
     })
 
     test('missing content is not cacheable either', async () => {
