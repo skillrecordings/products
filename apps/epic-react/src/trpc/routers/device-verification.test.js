@@ -49,8 +49,8 @@ describe.each([
   ['Epic Web', webRouter, issueWebCode, redeemWebCode],
 ])('%s device approval', (_app, approval, issueCode, redeemCode) => {
   let row
-  const verify = (userCode, headers = approvalHeaders) =>
-    approval.createCaller({req: {method: 'POST', headers}}).verify({userCode})
+  const verify = (userCode, headers = approvalHeaders, method = 'POST') =>
+    approval.createCaller({req: {method, headers}}).verify({userCode})
 
   beforeEach(() => {
     jest.resetAllMocks()
@@ -78,36 +78,57 @@ describe.each([
     })
   })
 
-  it.each([
+  it.each(
     [
-      'cross-site text/plain',
-      {
-        origin: 'https://other.example',
-        'content-type': 'text/plain',
-        'sec-fetch-site': 'cross-site',
-        'sec-fetch-mode': 'no-cors',
-      },
-    ],
-    [
-      'cross-site without Origin',
-      {origin: undefined, 'sec-fetch-site': 'cross-site'},
-    ],
-    ['text/plain even on the same origin', {'content-type': 'text/plain'}],
-    ['no-cors mode even with JSON', {'sec-fetch-mode': 'no-cors'}],
-    ['no origin proof', {origin: undefined, 'sec-fetch-site': undefined}],
-    [
-      'mismatched Origin',
-      {
-        origin: 'https://other.example',
-        'sec-fetch-site': undefined,
-        'x-forwarded-host': 'other.example',
-      },
-    ],
-  ])(
+      [
+        'cross-site text/plain',
+        {
+          origin: 'https://other.example',
+          'content-type': 'text/plain',
+          'sec-fetch-site': 'cross-site',
+          'sec-fetch-mode': 'no-cors',
+        },
+      ],
+      [
+        'cross-site without Origin',
+        {origin: undefined, 'sec-fetch-site': 'cross-site'},
+      ],
+      ['text/plain even on the same origin', {'content-type': 'text/plain'}],
+      [
+        'URL-encoded forms',
+        {'content-type': 'application/x-www-form-urlencoded'},
+      ],
+      [
+        'multipart forms',
+        {'content-type': 'multipart/form-data; boundary=fixture'},
+      ],
+      ['GET', {}, 'GET'],
+      ['PUT', {}, 'PUT'],
+      ['OPTIONS', {}, 'OPTIONS'],
+      ['scheme mismatch', {origin: 'http://course.example'}],
+      ['port mismatch', {origin: 'https://course.example:444'}],
+      ['hostname prefix', {origin: 'https://evil-course.example'}],
+      ['hostname suffix', {origin: 'https://course.example.evil.test'}],
+      [
+        'matching Origin with cross-site fetch metadata',
+        {'sec-fetch-site': 'cross-site'},
+      ],
+      ['no-cors mode even with JSON', {'sec-fetch-mode': 'no-cors'}],
+      ['no origin proof', {origin: undefined, 'sec-fetch-site': undefined}],
+      [
+        'mismatched Origin',
+        {
+          origin: 'https://other.example',
+          'sec-fetch-site': undefined,
+          'x-forwarded-host': 'other.example',
+        },
+      ],
+    ].map(([name, headers, method = 'POST']) => [name, headers, method]),
+  )(
     'refuses %s without reading or writing approval state',
-    async (_name, overrides) => {
+    async (_name, overrides, method) => {
       await expect(
-        verify('synthetic-code', {...approvalHeaders, ...overrides}),
+        verify('synthetic-code', {...approvalHeaders, ...overrides}, method),
       ).rejects.toMatchObject({code: 'FORBIDDEN'})
       expect(getToken).not.toHaveBeenCalled()
       expect(prisma.deviceVerification.findFirst).not.toHaveBeenCalled()
