@@ -150,6 +150,64 @@ test.each([undefined, 'other-user', 'owner'])(
   },
 )
 
+test.each([
+  ['owner', 'recipient', 'INITIATED'],
+  ['recipient', 'recipient', 'INITIATED'],
+  ['owner', null, 'AVAILABLE'],
+  ['recipient', null, 'AVAILABLE'],
+])(
+  'transfer read as %s with target %s and state %s',
+  async (sub, target, transferState) => {
+    jest.mocked(getToken).mockResolvedValue({sub})
+    const transfer = {
+      id: 'team-transfer',
+      transferState,
+      sourceUser: {name: 'Team Buyer', email: 'buyer@example.test'},
+      targetUser: target ? {email: 'recipient@example.test'} : null,
+    }
+    const findFirst = jest.fn(({where}) =>
+      where.id === transfer.id &&
+      where.OR.some(
+        (subject: {sourceUserId?: string; targetUserId?: string}) =>
+          subject.sourceUserId === 'owner' ||
+          (target !== null && subject.targetUserId === target),
+      )
+        ? transfer
+        : null,
+    )
+    const caller = purchaseUserTransferRouter.createCaller({
+      ...baseContext,
+      prisma: {purchaseUserTransfer: {findFirst}},
+    } as unknown as TrpcContext)
+    await expect(caller.byId({id: transfer.id})).resolves.toEqual(
+      sub === 'owner' || sub === target ? transfer : null,
+    )
+  },
+)
+
+test.each([
+  ['team-purchase', 'team-buyer'],
+  ['redeemed-seat', 'seat-holder'],
+])(
+  'details are available to the verified holder of %s',
+  async (purchaseId, sub) => {
+    const details = {purchase: {id: purchaseId}, state: 'SUCCESS'}
+    const getPurchaseDetails = jest.fn().mockResolvedValue(details)
+    jest
+      .mocked(getSdk)
+      .mockReturnValue({getPurchaseDetails} as unknown as ReturnType<
+        typeof getSdk
+      >)
+    jest.mocked(getToken).mockResolvedValue({sub})
+    await expect(
+      purchasesRouter
+        .createCaller(baseContext)
+        .getPurchaseDetailsById({purchaseId}),
+    ).resolves.toEqual(details)
+    expect(getPurchaseDetails).toHaveBeenCalledWith(purchaseId, sub)
+  },
+)
+
 test.each([undefined, 'unrelated'])(
   'transfer reads refuse subject %s',
   async (sub) => {
