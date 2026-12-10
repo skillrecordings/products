@@ -8,6 +8,7 @@ import {
   setConvertkitSubscriberFields,
 } from '@skillrecordings/convertkit-sdk'
 import {z} from 'zod'
+import {verifyPublicSubscribe} from './verify-public-subscribe'
 
 const tutorialAccessInput = z.object({
   email: z.string().trim().max(254).email(),
@@ -57,6 +58,19 @@ export async function subscribeToConvertkit({
 }: {
   params: SkillRecordingsHandlerParams
 }): Promise<OutgoingResponse> {
+  const verified = await verifyPublicSubscribe(
+    params.req.body?.email,
+    params.req.headers,
+    {
+      site: params.options.subscribeSite ?? 'unconfigured',
+      route:
+        params.req.providerId === 'convertkit'
+          ? '/api/skill/subscribe/convertkit'
+          : '/api/skill/subscribe',
+    },
+  )
+  if (!verified.ok) return verified.response
+
   try {
     const {
       email,
@@ -67,12 +81,8 @@ export async function subscribeToConvertkit({
       sequence,
     } = params.req.body
     const getEndpoint = () => {
-      if (tag) {
-        return `/tags/${tag}/subscribe`
-      }
-      if (sequence) {
-        return `/sequences/${sequence}/subscribe`
-      }
+      if (tag) return `/tags/${tag}/subscribe`
+      if (sequence) return `/sequences/${sequence}/subscribe`
       return `/forms/${form}/subscribe`
     }
     const subscriber = await subscribeToEndpoint(getEndpoint(), {
@@ -82,28 +92,28 @@ export async function subscribeToConvertkit({
     })
 
     if (!Number.isSafeInteger(subscriber?.id) || subscriber.id <= 0) {
-      return {status: 200}
+      throw new Error('Kit did not return a subscription ID')
     }
     if (fields) {
       try {
         const fullSubscriber = await fetchSubscriber(subscriber.id)
         await setConvertkitSubscriberFields(fullSubscriber, fields)
       } catch {
-        // The signup already succeeded; do not lose its subscription marker.
+        // The signup already succeeded; do not lose its signed marker.
         console.warn('Kit subscriber fields could not be updated after signup')
       }
     }
 
     const cookie = createSubscriberCookie()
+    verified.record('kit_2xx')
     return {
       status: 200,
       body: {id: subscriber.id, email_address: email, first_name},
       cookies: cookie ? [cookie] : [],
     }
-  } catch (error) {
-    console.log('CK Error', error)
-    return {
-      status: 200,
-    }
+  } catch {
+    verified.record('kit_error')
+    // Preserve the shared route's existing empty response on Kit failure.
+    return {status: 200}
   }
 }

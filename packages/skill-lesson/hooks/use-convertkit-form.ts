@@ -74,10 +74,14 @@ export function useConvertkitForm({
             await onSuccess(subscriber, email)
             setStatus('success')
           })
-          .catch((error: Error) => {
+          .catch((error: unknown) => {
             onError(error)
-            setStatus('error')
-            console.log(error)
+            setStatus(
+              axios.isAxiosError(error) &&
+                error.response?.data?.code === 'verification-failed'
+                ? 'verification-error'
+                : 'error',
+            )
           })
       },
     })

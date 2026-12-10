@@ -117,6 +117,9 @@ export const SubscribeToConvertkitForm: React.FC<
         ) : (
           <p>{successMessage}</p>
         ))}
+      {status === 'verification-error' && (
+        <p role="alert">We couldn’t verify your signup. Try again.</p>
+      )}
       {status === 'error' &&
         (React.isValidElement(errorMessage) ? (
           errorMessage

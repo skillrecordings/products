@@ -8,24 +8,36 @@ const SubscribeToReactEmailCourseCta: React.FC<
   const emailInput = React.useRef<HTMLInputElement | null>(null)
   const nameInput = React.useRef<HTMLInputElement | null>(null)
   const router = useRouter()
+  const [error, setError] = React.useState(false)
+  const [isSubmitting, setSubmitting] = React.useState(false)
 
   return (
     <div className="mx-auto max-w-screen-md">
       {children}
       <form
         method="post"
+        aria-busy={isSubmitting}
         onSubmit={async (event) => {
           event.preventDefault()
-          await fetch('/api/subscribe-email-course', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              first_name: nameInput.current?.value,
-              email_address: emailInput.current?.value,
-            }),
-          }).then(() => router.push('/confirm'))
+          if (isSubmitting) return
+          setError(false)
+          setSubmitting(true)
+          try {
+            const response = await fetch('/api/subscribe-email-course', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                first_name: nameInput.current?.value,
+                email_address: emailInput.current?.value,
+              }),
+            })
+            if (response.ok) await router.push('/confirm')
+            else setError(true)
+          } catch {
+            setError(true)
+          } finally {
+            setSubmitting(false)
+          }
         }}
       >
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -62,6 +74,9 @@ const SubscribeToReactEmailCourseCta: React.FC<
             Join Now
           </FancyButton>
         </div>
+        {error && (
+          <p role="alert">We couldn’t verify your signup. Try again.</p>
+        )}
       </form>
     </div>
   )

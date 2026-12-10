@@ -1,4 +1,5 @@
 export * from './core/types'
+export {verifyPublicSubscribe} from './core/services/convertkit/verify-public-subscribe'
 
 export type {IncomingRequest, OutgoingResponse} from './core'
 

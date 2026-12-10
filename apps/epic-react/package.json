@@ -86,6 +86,7 @@
     "@upstash/redis": "^1.23.3",
     "@vercel/og": "^0.5.4",
     "axios": "1.20.0",
+    "botid": "1.5.15",
     "chart.js": "^4.4.0",
     "class-variance-authority": "^0.6.0",
     "classnames": "^2.3.1",
