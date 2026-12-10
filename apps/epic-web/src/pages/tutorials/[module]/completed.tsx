@@ -26,7 +26,6 @@ import {
   Twitter,
 } from '@skillrecordings/react'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
-import {USER_ID_QUERY_PARAM_KEY} from '.'
 
 export const getServerSideProps: GetServerSideProps = async ({
   res,
@@ -114,7 +113,7 @@ const CompletedTutorialTemplate: React.FC<CompletedTutorialProps> = ({
       image,
     },
   })
-  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}?${USER_ID_QUERY_PARAM_KEY}=${user.id}`
+  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}`
 
   const [isCertificateImageLoaded, setCertificateImageLoaded] =
     React.useState(false)
@@ -166,7 +165,7 @@ const UpdateSubscriberNameForm: React.FC<{
 
   return (
     <>
-      <h3 className="py-6 px-5 text-xl font-medium tracking-tight sm:text-2xl">
+      <h3 className="px-5 py-6 text-xl font-medium tracking-tight sm:text-2xl">
         Update your name on the certificate
       </h3>
       <form

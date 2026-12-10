@@ -26,7 +26,6 @@ import {
   Twitter,
 } from '@skillrecordings/react'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
-import {USER_ID_QUERY_PARAM_KEY} from '.'
 
 export const getServerSideProps: GetServerSideProps = async ({
   res,
@@ -114,7 +113,7 @@ const CompletedTutorialTemplate: React.FC<CompletedTutorialProps> = ({
       image,
     },
   })
-  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}?${USER_ID_QUERY_PARAM_KEY}=${user.id}`
+  const shareUrl = `${process.env.NEXT_PUBLIC_URL}/tutorials/${slug.current}`
 
   const [isCertificateImageLoaded, setCertificateImageLoaded] =
     React.useState(false)
