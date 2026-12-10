@@ -39,14 +39,7 @@ export type PurchaseDetailsProps = {
     createdAt: string
     totalAmount: number
   }
-  sanityProduct: {
-    image: {
-      url: string
-    }
-    slug: string
-    lessons: {_id: string; slug: string}[]
-    sections: Section[]
-  }
+  sanityProduct: {image?: {url?: string | null} | null} | null
   existingPurchase: {id: string; product: {id: string; name: string}}
 }
 
@@ -61,6 +54,7 @@ const PurchaseDetailsTemplate: React.FC<PurchaseDetailsProps> = ({
   const ability = useAbilities()
   const canInviteTeam = ability.can('invite', 'Team')
   const canViewContent = ability.can('view', 'Content')
+  const imageUrl = sanityProduct?.image?.url
   const [personalPurchase, setPersonalPurchase] = React.useState(
     purchase.bulkCoupon ? existingPurchase : purchase,
   )
@@ -70,14 +64,16 @@ const PurchaseDetailsTemplate: React.FC<PurchaseDetailsProps> = ({
       {welcome ? <WelcomeHeader /> : null}
       <div className="mx-auto w-full max-w-3xl py-16" id="purchase-detail">
         <main className="flex flex-col items-start gap-4 bg-gray-50 md:flex-row py-6">
-          <Image
-            src={sanityProduct.image.url}
-            alt=""
-            aria-hidden="true"
-            width={200}
-            height={200}
-            className="flex-shrink-0"
-          />
+          {imageUrl && (
+            <Image
+              src={imageUrl}
+              alt=""
+              aria-hidden="true"
+              width={200}
+              height={200}
+              className="flex-shrink-0"
+            />
+          )}
           <div className="w-full px-6">
             <p className="pb-3 font-heading font-extrabold uppercase text-sky-500">
               Your purchase details for
