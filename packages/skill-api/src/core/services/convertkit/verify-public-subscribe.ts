@@ -46,5 +46,22 @@ export async function verifyPublicSubscribe(
   } catch {
     return refuse('verification-unavailable', 503, retry)
   }
+  if (
+    process.env.VERCEL_ENV === 'preview' &&
+    process.env.SUBSCRIBE_PREVIEW_NO_SEND === '1'
+  ) {
+    console.info('subscribe_preview_stopped', {reason: 'verified-human'})
+    return {
+      ok: false as const,
+      response: {
+        status: 409,
+        headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+        body: {
+          code: 'preview-no-send',
+          message: 'Signup stopped in this preview.',
+        },
+      } satisfies OutgoingResponse,
+    }
+  }
   return {ok: true as const, email: parsed.data}
 }

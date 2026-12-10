@@ -99,6 +99,73 @@ beforeEach(() => {
 })
 afterEach(() => warn.mockRestore())
 
+async function withPreviewFlag(
+  env: string,
+  flag: string | undefined,
+  run: () => Promise<void>,
+) {
+  const originalEnv = process.env.VERCEL_ENV
+  const originalFlag = process.env.SUBSCRIBE_PREVIEW_NO_SEND
+  process.env.VERCEL_ENV = env
+  if (flag === undefined) delete process.env.SUBSCRIBE_PREVIEW_NO_SEND
+  else process.env.SUBSCRIBE_PREVIEW_NO_SEND = flag
+  try {
+    await run()
+  } finally {
+    if (originalEnv === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = originalEnv
+    if (originalFlag === undefined) delete process.env.SUBSCRIBE_PREVIEW_NO_SEND
+    else process.env.SUBSCRIBE_PREVIEW_NO_SEND = originalFlag
+  }
+}
+
+test('the explicit preview stop is reachable only after a human verdict and never calls Kit', async () => {
+  await withPreviewFlag('preview', '1', async () => {
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      verify.mockResolvedValueOnce({...human, isBot: true})
+      await expect(
+        submit({email: 'fixture@example.test'}),
+      ).resolves.toMatchObject({status: 403})
+      expect(info).not.toHaveBeenCalled()
+
+      await expect(
+        submit({email: 'fixture@example.test'}),
+      ).resolves.toStrictEqual({
+        status: 409,
+        headers: [{key: 'Cache-Control', value: 'private, no-store'}],
+        body: {
+          code: 'preview-no-send',
+          message: 'Signup stopped in this preview.',
+        },
+      })
+      expect(info.mock.calls).toEqual([
+        ['subscribe_preview_stopped', {reason: 'verified-human'}],
+      ])
+      expect(subscribe).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+      expect(cookie).not.toHaveBeenCalled()
+    } finally {
+      info.mockRestore()
+    }
+  })
+})
+
+test.each([
+  ['production', '1'],
+  ['preview', undefined],
+] as const)(
+  'the no-send stop is inert in %s with flag %s',
+  async (env, flag) => {
+    await withPreviewFlag(env, flag, async () => {
+      await expect(
+        submit({email: 'fixture@example.test'}),
+      ).resolves.toMatchObject({status: 200})
+      expect(subscribe).toHaveBeenCalledTimes(1)
+    })
+  },
+)
+
 test.each([{}, {email: 'nope'}, {email: ['reader@example.test']}])(
   'invalid input fails before BotID or Kit (%j)',
   async (body) => {
