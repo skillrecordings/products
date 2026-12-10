@@ -3,6 +3,7 @@ import {createOptions} from '@skillrecordings/skill-api'
 import {NextApiRequest, NextApiResponse} from 'next'
 import Github from 'next-auth/providers/github'
 import Discord from 'next-auth/providers/discord'
+import {authErrorLogger} from '@/utils/auth-error-logger.server'
 
 const VERCEL_DEPLOYMENT = !!process.env.VERCEL_URL
 
@@ -65,18 +66,20 @@ export default async function NextAuthEndpoint(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  NextAuth(
+  const route = req.query.nextauth
+  const options = createOptions({
     req,
     res,
-    createOptions({
-      req,
-      res,
-      skillCookieDomain: process.env.NEXT_PUBLIC_COOKIE_DOMAIN,
-      theme: productTheme,
-      cookies,
-      providers,
-    }),
-  )
+    skillCookieDomain: process.env.NEXT_PUBLIC_COOKIE_DOMAIN,
+    theme: productTheme,
+    cookies,
+    providers,
+  })
+  // Keep NextAuth's client _log endpoint disabled: it forwards raw caller input.
+  if (Array.isArray(route) && route[0] !== '_log') {
+    options.logger = authErrorLogger
+  }
+  NextAuth(req, res, options)
 }
 export const config = {
   api: {
