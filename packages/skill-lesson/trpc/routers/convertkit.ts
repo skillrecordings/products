@@ -8,7 +8,6 @@ import {
   subscribeToEndpoint,
   updateSubscriber,
 } from '@skillrecordings/convertkit-sdk'
-import {SubscriberSchema} from '../../schemas/subscriber'
 import {getSessionSubscriber} from '../../utils/get-session-subscriber'
 import {publicProcedure, router} from '../trpc.server'
 import {isArray, snakeCase} from 'lodash'
@@ -114,9 +113,8 @@ export const convertkitRouter = router({
       })
     }),
   addFields: publicProcedure
-    .input(
-      z.object({subscriber: SubscriberSchema, fields: z.record(z.string())}),
-    )
+    // Older clients may still send `subscriber`; Zod strips it. Target the session only.
+    .input(z.object({fields: z.record(z.string())}))
     .mutation(async ({ctx, input}) => {
       const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return {success: false}

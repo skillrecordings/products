@@ -32,11 +32,11 @@ function caller(cookies = {}) {
     getHeader: jest.fn().mockReturnValue(['another-cookie=keep']),
     setHeader: jest.fn(),
   }
-  return {
+  const {answerSurveyMultiple, addFields} = convertkitRouter.createCaller({
+    req: {cookies},
     res,
-    survey: convertkitRouter.createCaller({req: {cookies}, res})
-      .answerSurveyMultiple,
-  }
+  })
+  return {res, survey: answerSurveyMultiple, addFields}
 }
 
 beforeEach(() => {
@@ -103,4 +103,36 @@ it('does not issue state for legacy input or updates to an existing session subs
   )
   expect(subscribeToEndpoint).not.toHaveBeenCalled()
   expect(res.setHeader).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['no subscriber input', {}],
+  [
+    'legacy subscriber input for a different subscriber',
+    {subscriber: {id: 99, fields: {source: 'different'}}},
+  ],
+])(
+  'addFields targets the session subscriber with %s',
+  async (_name, legacy) => {
+    const {addFields} = caller({ck_subscriber_id: '99'})
+    const sessionSubscriber = {id: 12, fields: {source: 'session'}}
+    getSessionSubscriber.mockResolvedValue(sessionSubscriber)
+    const fields = {waitlist: 'yes'}
+    await expect(addFields({fields, ...legacy})).resolves.toEqual({
+      success: true,
+    })
+    expect(setConvertkitSubscriberFields).toHaveBeenCalledTimes(1)
+    expect(setConvertkitSubscriberFields).toHaveBeenCalledWith(
+      sessionSubscriber,
+      fields,
+    )
+  },
+)
+
+it('addFields does not accept subscriber input as a substitute for a session', async () => {
+  const {addFields} = caller()
+  await expect(
+    addFields({fields: {waitlist: 'yes'}, subscriber: {id: 99}}),
+  ).resolves.toEqual({success: false})
+  expect(setConvertkitSubscriberFields).not.toHaveBeenCalled()
 })
