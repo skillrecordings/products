@@ -76,12 +76,6 @@ export const sendVerificationRequest = async (
 
   if (!user) return
 
-  if (process.env.LOG_VERIFICATION_URL) {
-    console.log(`\n👋 MAGIC LINK URL ******************\n`)
-    console.log(url)
-    console.log(`\n************************************\n`)
-  }
-
   if (
     isValidateEmailServerConfig(server) &&
     process.env.SKIP_EMAIL !== 'true'
@@ -110,7 +104,9 @@ export const sendVerificationRequest = async (
 
     if (!res.ok)
       throw new Error('Postmark error: ' + JSON.stringify(await res.json()))
-    console.debug(`📧 Email sent to ${email}! [${res.status}]`)
+    const provider =
+      process.env.LOG_VERIFICATION_URL === 'true' ? ' via Postmark' : ''
+    console.debug(`📧 Email sent${provider} [${res.status}]`)
   } else if (process.env.SKIP_EMAIL === 'true') {
     console.warn(`🚫 email sending is disabled.`)
   } else {
