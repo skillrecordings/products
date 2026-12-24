@@ -484,7 +484,7 @@ const TypeScriptLearningPath = () => {
                 ),
                 topics: [
                   'Deep-dive into 3rd-party libraries',
-                  'Indentity functions',
+                  'Identity functions',
                 ],
               },
               {
@@ -582,7 +582,7 @@ const TypeScriptLearningPath = () => {
             type="workshop"
             title="Advanced React with TypeScript"
             image="https://res.cloudinary.com/total-typescript/image/upload/v1689110162/React_Workshop_2x_jrqlux.png"
-            meta="55 exercises"
+            meta="57 exercises"
             weeks={[
               {
                 index: 24,
