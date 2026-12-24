@@ -37,7 +37,6 @@ import {RxDiscordLogo} from 'react-icons/rx'
 import MuxPlayer from '@mux/mux-player-react'
 import ReactMarkdown from 'react-markdown'
 import {useBonuses} from '@/hooks/use-bonuses'
-import toast from 'react-hot-toast'
 
 const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
   purchases = [],
@@ -370,7 +369,6 @@ export const Bonuses: React.FC<{purchase?: Purchase}> = ({purchase}) => {
                   </ReactMarkdown>
                 )}
               </div>
-              {/* <RedeemBonusButton bonus={bonus} purchaseId={purchase.id} /> */}
             </li>
           )
         })}
@@ -378,52 +376,6 @@ export const Bonuses: React.FC<{purchase?: Purchase}> = ({purchase}) => {
     </>
   )
 }
-
-// const RedeemBonusButton = ({
-//   bonus,
-//   purchaseId,
-// }: {
-//   bonus: {slug: string; title: string}
-//   purchaseId: string
-// }) => {
-//   const {mutate: redeemBonus} = trpc.bonuses.redeemBonus.useMutation({
-//     onSettled: async (result: any) => {
-//       console.log(result)
-//       switch (result?.status) {
-//         case 'claimed':
-//           track('claimed bonus', {bonus: bonus.slug})
-//           toast.success(
-//             `You've successfully claimed ${bonus.title}! Please check your inbox to log in. 🎉`,
-//           )
-//           break
-//         case 'error':
-//           track('claimed bonus failed', {bonus: bonus.slug})
-//           toast.success(
-//             `Please check your inbox to log in to ${bonus.title}. 📧`,
-//           )
-//           break
-//         default:
-//           toast(
-//             `Something went wrong. It's our fault. Please email ${process.env.NEXT_PUBLIC_SUPPORT_EMAIL} if you need support.`,
-//           )
-//       }
-//     },
-//   })
-//   return (
-//     <Button
-//       className="sm:ml-auto"
-//       size="sm"
-//       onClick={() => {
-//         redeemBonus({
-//           bonusSlug: bonus.slug,
-//           purchaseId,
-//         })
-//       }}
-//     >
-//       Redeem
-//     </Button>
-//   )
-// }
 
 const Upgrade: React.FC<{
   purchase: Purchase
