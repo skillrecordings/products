@@ -49,7 +49,9 @@ const BonusesPage: React.FC<{
   }
   const {ability, abilityRulesStatus} = useAbilities()
 
-  const canViewContent = ability.can('view', 'Content')
+  // A request that failed isn't a no, so don't sell to someone who may own this.
+  const canViewContent =
+    ability.can('view', 'Content') || abilityRulesStatus === 'error'
 
   return (
     <Layout

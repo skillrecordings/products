@@ -63,7 +63,10 @@ export const ModuleTemplate: React.FC<{
 
   const {validCoupon} = useCoupon(commerceProps?.couponFromCode)
   const product = module?.product as unknown as SanityProduct
-  const canView = ability.can('view', 'Content')
+  // A request that failed isn't a no, so don't sell to someone who may own
+  // this. The lesson page checks for itself.
+  const canView =
+    ability.can('view', 'Content') || abilityRulesStatus === 'error'
   const purchases = commerceProps?.purchases || []
   const purchasedProductIds = purchases.map((purchase) => purchase.productId)
   const ALLOW_PURCHASE =

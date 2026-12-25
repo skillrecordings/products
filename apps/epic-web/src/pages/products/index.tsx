@@ -167,9 +167,12 @@ const ProductCard: React.FC<{
       status: abilityRulesStatus,
     }
   }
-  const {ability} = useAbilities()
+  const {ability, status: abilityRulesStatus} = useAbilities()
 
   const canView = ability.can('view', 'Content')
+  // A request that failed isn't a no, so don't sell to someone who may own this.
+  const mayAlreadyOwn =
+    isSingleModuleProduct && !canView && abilityRulesStatus === 'error'
 
   return (
     <>
@@ -223,12 +226,16 @@ const ProductCard: React.FC<{
                       <>
                         {product.slug && (
                           <Button size="sm" asChild>
-                            <Link href={buyHref}>Get Access</Link>
+                            <Link href={buyHref}>
+                              {mayAlreadyOwn ? 'View Details' : 'Get Access'}
+                            </Link>
                           </Button>
                         )}
                       </>
                     )}
-                    {purchase || (isSingleModuleProduct && canView) ? null : (
+                    {purchase ||
+                    mayAlreadyOwn ||
+                    (isSingleModuleProduct && canView) ? null : (
                       <div className="flex items-center space-x-3 text-sm text-muted-foreground">
                         <>
                           <PriceDisplay

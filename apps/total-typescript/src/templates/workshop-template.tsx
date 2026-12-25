@@ -90,7 +90,8 @@ const WorkshopTemplate: React.FC<{
       <CourseMeta title={pageTitle} description={description} />
       <Header
         module={workshop}
-        hasPurchased={canView}
+        // A request that failed isn't a no. The lesson page checks for itself.
+        hasPurchased={canView || abilityRulesStatus === 'error'}
         product={product as SanityProduct}
       />
       <main
