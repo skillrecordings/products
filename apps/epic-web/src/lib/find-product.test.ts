@@ -36,6 +36,13 @@ test('asks again before it calls a product unknown', async () => {
   await expect(findProduct('unknown')).resolves.toBeNull()
 })
 
+test("finds a product Sanity's cache keeps saying it does not have", async () => {
+  fetch.mockImplementation(async (_query, _params, options) =>
+    options?.useCdn === false ? product : null,
+  )
+  await expect(findProduct('course')).resolves.toMatchObject(product)
+})
+
 test('fails when a product cannot be read or used', async () => {
   fetch.mockRejectedValueOnce(new Error('no answer'))
   await expect(findProduct('course')).rejects.toThrow('no answer')
