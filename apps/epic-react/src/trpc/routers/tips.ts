@@ -1,4 +1,5 @@
 import {
+  adminProcedure,
   getCurrentAbility,
   publicProcedure,
   router,
@@ -123,7 +124,8 @@ export const tipsRouter = router({
       throw new Error('Unauthorized')
     }),
 
-  all: publicProcedure
+  /** Drafts included, so this and `bySlug` are for the people who make tips. */
+  all: adminProcedure
     .input(
       z
         .object({
@@ -140,7 +142,7 @@ export const tipsRouter = router({
       })
       return tipGroupsArray.reverse()
     }),
-  bySlug: publicProcedure
+  bySlug: adminProcedure
     .input(
       z.object({
         slug: z.string(),
