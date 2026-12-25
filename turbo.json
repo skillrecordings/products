@@ -27,6 +27,15 @@
     "test": {
       "dependsOn": ["^build", "generate"]
     },
+    "@skillrecordings/database#test": {
+      "dependsOn": [
+        "build",
+        "generate",
+        "@skillrecordings/skill-api#build",
+        "@skillrecordings/skill-lesson#build"
+      ],
+      "cache": false
+    },
     "deploy": {
       "dependsOn": ["generate", "build", "test", "lint"]
     },
