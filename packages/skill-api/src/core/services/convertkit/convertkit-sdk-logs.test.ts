@@ -99,3 +99,77 @@ it('logs only the name and code when a field is not created', async () => {
   expect(logged).toContainEqual([{name: 'FetchError', code: 'ECONNRESET'}])
   expect(logged).toContainEqual(['convertkit field not created: town'])
 })
+
+describe('a failed read', () => {
+  const reads: [string, () => Promise<unknown>][] = [
+    ['by email', () => sdk.getSubscriberByEmail('person@example.test')],
+    [
+      'of the active state',
+      () => sdk.hasActiveConvertkitSubscription('person@example.test'),
+    ],
+  ]
+  const failure = async (read: () => Promise<unknown>) => {
+    const error = await read().then(
+      () => undefined,
+      (e) => e,
+    )
+    expect(error).toBeInstanceOf(Error)
+    const text = require('util').inspect(error, {depth: 9, showHidden: true})
+    expect(text).not.toMatch(/made-up|person|127\.0\.0\.1|api_secret/)
+    return error
+  }
+
+  it.each(reads)(
+    '%s keeps the name and code, not the address',
+    async (_, read) => {
+      answer = (_, res) => res.destroy()
+      expect(await failure(read)).toMatchObject({
+        name: 'FetchError',
+        code: 'ECONNRESET',
+        message: 'Kit request failed: ECONNRESET',
+      })
+    },
+  )
+
+  it.each(reads)('%s keeps the status', async (_, read) => {
+    answer = (_, res) => {
+      res.statusCode = 429
+      res.end('Retry Later')
+    }
+    expect((await failure(read)).status).toBe(429)
+  })
+
+  it.each(reads)('%s says when the answer is not JSON', async (_, read) => {
+    answer = (_, res) => res.end('<html>')
+    expect(await failure(read)).toMatchObject({
+      name: 'FetchError',
+      code: 'invalid-json',
+      status: 200,
+    })
+  })
+
+  it('of the tags keeps the key out too', async () => {
+    answer = (req, res) =>
+      req.url?.includes('/tags')
+        ? res.destroy()
+        : json(res, {subscriber: person})
+    await failure(() => sdk.fetchSubscriber(42))
+  })
+})
+
+it('still finds people as before', async () => {
+  answer = (_, res) => json(res, {subscribers: [{...person, state: 'active'}]})
+  await expect(
+    sdk.getSubscriberByEmail('person@example.test'),
+  ).resolves.toMatchObject({id: 42})
+  await expect(
+    sdk.hasActiveConvertkitSubscription('Person@example.test'),
+  ).resolves.toBe(true)
+  answer = (_, res) => json(res, {subscribers: []})
+  await expect(
+    sdk.getSubscriberByEmail('person@example.test'),
+  ).resolves.toBeUndefined()
+  await expect(
+    sdk.hasActiveConvertkitSubscription('person@example.test'),
+  ).resolves.toBe(false)
+})
