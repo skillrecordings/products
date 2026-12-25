@@ -1,4 +1,4 @@
-import {sanityWriteClient} from '@/utils/sanity-server'
+import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import z from 'zod'
 
 export const ConceptSchema = z.object({
@@ -14,7 +14,7 @@ export const ConceptSchema = z.object({
 export type Concept = z.infer<typeof ConceptSchema>
 
 export async function getAllConcepts() {
-  const concepts = await sanityWriteClient.fetch(`*[_type == 'concept']`)
+  const concepts = await sanityClient.fetch(`*[_type == 'concept']`)
   return concepts.map((concept: Concept) => {
     return ConceptSchema.parse({
       ...concept,
@@ -23,7 +23,7 @@ export async function getAllConcepts() {
 }
 
 export async function getConcept(slug?: string) {
-  const postContent = await sanityWriteClient.fetch(
+  const postContent = await sanityClient.fetch(
     `*[_type == "concept" && slug.current == $slug][0]`,
     {slug},
   )

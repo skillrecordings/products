@@ -140,7 +140,10 @@ describe('subtitles', () => {
 
 describe('download addresses', () => {
   beforeEach(() => {
-    fetchContent.mockResolvedValue(['drafts.v1', 'v1', 'v1-copy'])
+    fetchContent.mockResolvedValue({
+      hasContent: true,
+      sanityIds: ['drafts.v1', 'v1', 'v1-copy'],
+    })
     jest.mocked(loadUserForToken).mockResolvedValue(undefined)
   })
 
@@ -200,10 +203,17 @@ describe('download addresses', () => {
   })
 
   test.each([[[]], [['drafts.v1']]])('are not found for %j', async (ids) => {
-    fetchContent.mockResolvedValue(ids)
+    fetchContent.mockResolvedValue({hasContent: true, sanityIds: ids})
     const res = response()
     await download(request({playbackId: 'playback'}), res)
     expect(res.statusCode).toBe(404)
+  })
+
+  test('are an error to retry when Sanity shows nothing at all', async () => {
+    fetchContent.mockResolvedValue({hasContent: false, sanityIds: []})
+    const res = response()
+    await download(request({playbackId: 'playback'}), res)
+    expect(res.statusCode).toBe(500)
   })
 })
 

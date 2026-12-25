@@ -1,5 +1,4 @@
 import * as React from 'react'
-import {type SanityDocument} from '@sanity/client'
 import {motion} from 'framer-motion'
 import {SubscribeToConvertkitForm} from '../convertkit'
 import {TutorialAccessForm} from './tutorial-access-form'
@@ -12,7 +11,6 @@ import {useMuxPlayer} from '../hooks/use-mux-player'
 import {CodeIcon, XIcon, CheckCircleIcon} from '@heroicons/react/solid'
 import {track} from '../utils/analytics'
 import {setUserId} from '@amplitude/analytics-browser'
-import {sanityClient} from '../utils/sanity-client'
 import {PortableText} from '@portabletext/react'
 import {trpcSkillLessons} from '../utils/trpc-skill-lessons'
 import Link from 'next/link'
@@ -20,7 +18,6 @@ import first from 'lodash/first'
 import {useLesson} from '../hooks/use-lesson'
 import {useVideoResource} from '../hooks/use-video-resource'
 import {getBaseUrl} from '../utils/get-base-url'
-import {useQuery} from '@tanstack/react-query'
 import {type Lesson} from '../schemas/lesson'
 import {confirmSubscriptionToast, useConvertkit} from '../hooks/use-convertkit'
 import SelfRedeemButton from '../team/self-redeem-button'
@@ -84,23 +81,13 @@ const ModuleCtaProvider: React.FC<React.PropsWithChildren<any>> = ({
   const emailIsNotRequiredToWatch =
     process.env.NEXT_PUBLIC_TUTORIALS_EMAIL_NOT_REQUIRED === 'true'
   const expiresAt = moduleCta?.expiresAt && new Date(moduleCta.expiresAt)
-  const {data: softBlockCta, status: softBlockCtaStatus} = useQuery(
-    [`exercise-free-tutorial`, lesson.slug, module.slug.current],
-    async () => {
-      return sanityClient
-        .fetch(
-          `
-      *[_type == 'cta' && slug.current == "subscribe"][0]{
-        body
-      }
-    `,
-        )
-        .then((response: SanityDocument) => response.body)
-    },
-    {
-      enabled: emailIsNotRequiredToWatch,
-    },
-  )
+  const {data: softBlockCta, status: softBlockCtaStatus} =
+    trpcSkillLessons.lessons.overlayCta.useQuery(
+      {slug: 'subscribe'},
+      {
+        enabled: emailIsNotRequiredToWatch,
+      },
+    )
 
   if (!moduleCta && !emailIsNotRequiredToWatch) {
     return children
@@ -485,20 +472,10 @@ const BlockedOverlay: React.FC<{
   const {videoResourceId} = useVideoResource()
   const thumbnail = `${getBaseUrl()}/api/video-thumb?videoResourceId=${videoResourceId}`
   const {refetchAbility, ability} = useMuxPlayer()
-  const {data: ctaText} = useQuery(
-    [`exercise-free-tutorial`, lesson.slug, module.slug.current],
-    async () => {
-      return sanityClient
-        .fetch(
-          `
-      *[_type == 'cta' && slug.current == "${
-        module.moduleType === 'tutorial' ? 'free-tutorial' : 'paid-workshop'
-      }"][0]{
-        body
-      }
-    `,
-        )
-        .then((response: SanityDocument) => response.body)
+  const {data: ctaText} = trpcSkillLessons.lessons.overlayCta.useQuery(
+    {
+      slug:
+        module.moduleType === 'tutorial' ? 'free-tutorial' : 'paid-workshop',
     },
     {
       enabled: module.moduleType === 'tutorial',

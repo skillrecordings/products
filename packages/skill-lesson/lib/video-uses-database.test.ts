@@ -117,7 +117,11 @@ const mockSanity = (uses: unknown, video: unknown = null) =>
   jest
     .mocked(sanityClient.fetch as jest.Mock)
     .mockImplementation(async (_query, params) =>
-      params.lessonTypes ? uses : params.playbackId ? [] : video,
+      params.lessonTypes
+        ? uses
+        : params.playbackId
+        ? {hasContent: true, copyIds: []}
+        : video,
     )
 const destroy = jest.fn()
 const savedUrl = process.env.COURSE_BUILDER_DATABASE_URL

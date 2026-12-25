@@ -235,15 +235,21 @@ export function defaultNextAuthOptions(options: {
               paid: z.array(z.string()).default([]),
             })
             .safeParse(
-              await sanityClient.fetch(
-                `{
+              await sanityClient
+                .fetch(
+                  `{
               "free": *[_type == 'module' && moduleType == 'tutorial'].slug.current,
               "paid": array::unique(*[_type == 'product' && productId in $productIds].modules[]->slug.current)
             }`,
-                {
-                  productIds: dbProducts.map((product) => product.id),
-                },
-              ),
+                  {
+                    productIds: dbProducts.map((product) => product.id),
+                  },
+                )
+                .catch((error) => {
+                  // next-auth signs people out if this callback throws. Without
+                  // an answer from Sanity, only the `skill` cookie is skipped.
+                  console.error('Could not load modules for the session', error)
+                }),
             )
 
           if (res && parsedModules.success) {

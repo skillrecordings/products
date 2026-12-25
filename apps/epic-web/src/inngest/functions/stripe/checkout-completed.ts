@@ -145,17 +145,22 @@ export const stripeCheckoutCompleted = inngest.createFunction(
     } else {
       const date = epochToISOString(created)
       const availableBonuses = await step.run('get bonuses', async () => {
-        const query = `*[_type == "bonus" && expiresAt > $date && validFrom < $validFrom]{
-              title,
-              "slug": slug.current,
-              filter,
-              description,
-              expiresAt
+        // In an object, so an empty answer is always checked against the
+        // dataset. An empty list alone can trust a check up to a minute old.
+        const query = `{
+              "bonuses": *[_type == "bonus" && expiresAt > $date && validFrom < $validFrom]{
+                title,
+                "slug": slug.current,
+                filter,
+                description,
+                expiresAt
+              }
             }`
-        return sanityClient.fetch(query, {
+        const {bonuses} = await sanityClient.fetch(query, {
           date,
           validFrom: new Date().toISOString(),
         })
+        return bonuses
       })
 
       if (availableBonuses.length > 0) {

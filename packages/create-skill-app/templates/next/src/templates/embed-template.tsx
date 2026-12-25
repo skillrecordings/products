@@ -188,7 +188,12 @@ const Video: React.FC<
 
     const isLoadingVideo = canShowVideo && videoResourceStatus === 'loading'
 
-    return abilityRulesStatus !== 'success' || isLoadingVideo ? (
+    // Rules are asked for again every few seconds. If that fails, someone who
+    // could watch keeps watching, and nobody is told they have no access.
+    const abilityRulesFailed = abilityRulesStatus === 'error' && !canShowVideo
+    const isLoadingRules = !abilityRules && !abilityRulesFailed
+
+    return isLoadingRules || isLoadingVideo ? (
       <Spinner className="h-8 w-8 sm:h-10 sm:w-10" />
     ) : (
       <>
@@ -202,6 +207,8 @@ const Video: React.FC<
               video_title: lesson.title,
             }}
           />
+        ) : abilityRulesFailed ? (
+          <VideoLoadError onRetry={refetchAbility} />
         ) : canShowVideo && videoResourceStatus === 'error' ? (
           <VideoLoadError onRetry={refetchVideoResource} />
         ) : (

@@ -1,6 +1,7 @@
 import SetLocalDevPrefsDialog from '@/exercise/local-dev-prefs/dialog'
 import type {Book} from '@/lib/book'
 import {createAppAbility} from '@skillrecordings/skill-lesson/utils/ability'
+import {VideoLoadError} from '@skillrecordings/skill-lesson/video/video-load-error'
 import {trpc} from '@/trpc/trpc.client'
 import {Icon} from '@skillrecordings/skill-lesson/icons'
 import {Button, DialogTrigger, Skeleton} from '@skillrecordings/ui'
@@ -56,7 +57,7 @@ export const ExerciseEmbed = ({
     userPrefs?.editorLaunchProtocol.includes('jetbrains')
       ? `jetbrains://web-storm/navigate/reference?project=${book?.github?.repo}&path=${filePath}`
       : `${userPrefs?.editorLaunchProtocol}${userPrefs?.localDirectoryPath}${filePath}`
-  const {ability, abilityRulesStatus} = useAbilities()
+  const {ability, abilityRulesStatus, refetchAbility} = useAbilities()
   const canViewTypeScriptProEssentials = ability.can('view', 'Content')
 
   const WithVideo = () => {
@@ -74,6 +75,11 @@ export const ExerciseEmbed = ({
               <Skeleton className="h-4 w-full bg-white/5" />
             </div>
             <Skeleton className="absolute h-full w-full bg-white/5" />
+          </div>
+        ) : abilityRulesStatus === 'error' &&
+          !canViewTypeScriptProEssentials ? (
+          <div className="flex aspect-video w-full items-center justify-center">
+            <VideoLoadError onRetry={refetchAbility} />
           </div>
         ) : (
           <>
@@ -410,10 +416,17 @@ export const ExerciseEmbed = ({
 }
 
 const useAbilities = () => {
-  const {data: abilityRules, status: abilityRulesStatus} =
-    trpc.modules.rules.useQuery({
-      moduleSlug: 'typescript-pro-essentials',
-      moduleType: 'workshop',
-    })
-  return {ability: createAppAbility(abilityRules || []), abilityRulesStatus}
+  const {
+    data: abilityRules,
+    status: abilityRulesStatus,
+    refetch: refetchAbility,
+  } = trpc.modules.rules.useQuery({
+    moduleSlug: 'typescript-pro-essentials',
+    moduleType: 'workshop',
+  })
+  return {
+    ability: createAppAbility(abilityRules || []),
+    abilityRulesStatus,
+    refetchAbility,
+  }
 }

@@ -5,9 +5,6 @@ import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {useVideoResource} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {getBaseUrl} from '@skillrecordings/skill-lesson/utils/get-base-url'
 import {useMuxPlayer} from '@skillrecordings/skill-lesson/hooks/use-mux-player'
-import {useQuery} from '@tanstack/react-query'
-import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
-import type {SanityDocument} from '@sanity/client'
 import Image from 'next/image'
 import Balancer from 'react-wrap-balancer'
 import {TutorialAccessForm} from '@skillrecordings/skill-lesson/video/tutorial-access-form'
@@ -26,20 +23,10 @@ const BlockedOverlay: React.FC<{
   const {videoResourceId} = useVideoResource()
   const thumbnail = `${getBaseUrl()}/api/video-thumb?videoResourceId=${videoResourceId}`
   const {refetchAbility, ability} = useMuxPlayer()
-  const {data: ctaText} = useQuery(
-    [`exercise-free-tutorial`, lesson.slug, module.slug.current],
-    async () => {
-      return sanityClient
-        .fetch(
-          `
-      *[_type == 'cta' && slug.current == "${
-        module.moduleType === 'tutorial' ? 'free-tutorial' : 'paid-workshop'
-      }"][0]{
-        body
-      }
-    `,
-        )
-        .then((response: SanityDocument) => response.body)
+  const {data: ctaText} = trpcSkillLessons.lessons.overlayCta.useQuery(
+    {
+      slug:
+        module.moduleType === 'tutorial' ? 'free-tutorial' : 'paid-workshop',
     },
     {
       enabled: module.moduleType === 'tutorial',

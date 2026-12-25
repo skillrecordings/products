@@ -6,6 +6,7 @@ import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-vid
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
 import {MDXRemoteSerializeResult} from 'next-mdx-remote'
+import {rethrowIfSanityRefused} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   try {
@@ -32,6 +33,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
     }
   } catch (error) {
     console.error(error)
+    rethrowIfSanityRefused(error)
     return {
       notFound: true,
     }

@@ -96,11 +96,22 @@ export const stripeInvoicePaid = inngest.createFunction(
           if (!merchantProduct) return null
           // kcd-products also holds Epic React and Testing JavaScript
           // products; only the ones in Epic Web's catalog are ours.
-          const inEpicWebCatalog = await sanityClient.fetch(
-            groq`count(*[_type == "product" && productId == $productId]) > 0`,
+          const catalog = await sanityClient.fetch<{
+            readable: boolean
+            hasProduct: boolean
+          }>(
+            groq`{
+              "readable": count(*[_type == "product"][0...1]) > 0,
+              "hasProduct": count(*[_type == "product" && productId == $productId]) > 0
+            }`,
             {productId: merchantProduct.productId},
           )
-          return inEpicWebCatalog ? merchantProduct : null
+          // Sanity answers a read it won't allow as if nothing exists. Fail and
+          // retry, or a paid invoice would be ignored as someone else's.
+          if (!catalog?.readable) {
+            throw new Error('Could not read the Epic Web product catalog')
+          }
+          return catalog.hasProduct ? merchantProduct : null
         },
       })
     })

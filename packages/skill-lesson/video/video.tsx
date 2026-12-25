@@ -61,7 +61,20 @@ export const Video: React.FC<
       loadingUserStatus,
       nextSection,
       canShowVideo,
+      abilityRulesFailed,
+      refetchAbility,
     } = useMuxPlayer()
+
+    const loadError = (
+      <OverlayWrapper dismissable={false}>
+        <VideoLoadError
+          onRetry={() => {
+            if (abilityRulesFailed) refetchAbility()
+            if (videoResourceFailed) refetchVideoResource()
+          }}
+        />
+      </OverlayWrapper>
+    )
 
     return (
       <>
@@ -77,6 +90,8 @@ export const Video: React.FC<
                       {isExercise
                         ? canShowVideo
                           ? exerciseOverlayRenderer()
+                          : abilityRulesFailed
+                          ? loadError
                           : blockedOverlayRenderer()
                         : defaultOverlayRenderer()}
                     </>
@@ -110,10 +125,9 @@ export const Video: React.FC<
                 <>
                   {loadingUserStatus || loadingVideoResource ? (
                     <LoadingOverlay loadingIndicator={loadingIndicator} />
-                  ) : canShowVideo && videoResourceFailed ? (
-                    <OverlayWrapper dismissable={false}>
-                      <VideoLoadError onRetry={refetchVideoResource} />
-                    </OverlayWrapper>
+                  ) : abilityRulesFailed ||
+                    (canShowVideo && videoResourceFailed) ? (
+                    loadError
                   ) : (
                     blockedOverlayRenderer()
                   )}

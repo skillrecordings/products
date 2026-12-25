@@ -1,4 +1,4 @@
-import {sanityWriteClient} from '@/utils/sanity-server'
+import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import z from 'zod'
 
 export const EmailSchema = z.object({
@@ -14,7 +14,7 @@ export const EmailSchema = z.object({
 export type Email = z.infer<typeof EmailSchema>
 
 export async function getAllEmails() {
-  const emails = await sanityWriteClient.fetch(`*[_type == 'mail']`)
+  const emails = await sanityClient.fetch(`*[_type == 'mail']`)
   return emails.map((email: Email) => {
     return EmailSchema.parse({
       ...email,
@@ -23,7 +23,7 @@ export async function getAllEmails() {
 }
 
 export async function getEmail(slug?: string) {
-  const emailContent = await sanityWriteClient.fetch(
+  const emailContent = await sanityClient.fetch(
     `*[_type == "mail" && slug.current == $slug][0]`,
     {slug},
   )

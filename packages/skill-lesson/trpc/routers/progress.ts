@@ -1,3 +1,4 @@
+import groq from 'groq'
 import {z} from 'zod'
 import {TRPCError} from '@trpc/server'
 import {getSdk} from '@skillrecordings/database'
@@ -7,6 +8,7 @@ import {getLesson} from '../../lib/lesson-resource'
 import {LESSON_COMPLETED_EVENT} from '../../inngest/events'
 import {Inngest} from 'inngest'
 import {getModuleProgress} from '../../lib/module-progress'
+import {sanityClient} from '../../utils/sanity-client'
 
 async function sendInngestProgressEvent({
   user,
@@ -37,6 +39,17 @@ async function sendInngestProgressEvent({
 function sessionUserId(token: JWT | null) {
   if (typeof token?.id === 'string' && token.id) return token.id
   return token?.sub
+}
+
+async function lessonProgressForSession(token: JWT | null) {
+  const userId = sessionUserId(token)
+  if (!userId) return []
+  try {
+    return (await getSdk().getLessonProgressForUser(userId)) || []
+  } catch (error) {
+    console.error(error)
+    return []
+  }
 }
 
 function progressError(error: unknown) {
@@ -105,16 +118,22 @@ export const progressRouter = router({
         })
       }
     }),
-  get: publicProcedure.query(async ({ctx}) => {
-    const userId = sessionUserId(await getToken({req: ctx.req}))
-    if (!userId) return []
-    try {
-      return (await getSdk().getLessonProgressForUser(userId)) || []
-    } catch (error) {
-      console.error(error)
-      return []
-    }
-  }),
+  get: publicProcedure.query(async ({ctx}) =>
+    lessonProgressForSession(await getToken({req: ctx.req})),
+  ),
+  /** Slugs of the lessons in the signed-in person's own progress. */
+  lessonSlugs: publicProcedure.query(
+    async ({ctx}): Promise<{slug: string | null}[]> => {
+      const progress = await lessonProgressForSession(
+        await getToken({req: ctx.req}),
+      )
+      if (progress.length === 0) return []
+      return sanityClient.fetch(
+        groq`*[_id in $lessonIds]{"slug": slug.current}`,
+        {lessonIds: progress.map(({lessonId}) => lessonId)},
+      )
+    },
+  ),
   clear: publicProcedure
     .input(
       z.object({

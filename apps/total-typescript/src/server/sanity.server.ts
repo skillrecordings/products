@@ -1,10 +1,16 @@
 import {Logger} from 'next-axiom'
+import {
+  ANY_DOCUMENT_QUERY,
+  CHECK_TIMEOUT_MS,
+  createDatasetCheck,
+} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 
 type SanityQueryOptions = {
   useCdn?: boolean
   revalidate?: number
   tags?: string[]
   cache?: RequestCache
+  timeout?: number
 }
 
 const defaultSanityQueryOptions = {
@@ -14,6 +20,14 @@ const defaultSanityQueryOptions = {
   cache: 'default' as RequestCache,
 }
 
+const checkDataset = createDatasetCheck(() =>
+  sanityQuery<number>(ANY_DOCUMENT_QUERY, {
+    useCdn: false,
+    cache: 'no-store',
+    timeout: CHECK_TIMEOUT_MS,
+  }),
+)
+
 export async function sanityQuery<T = any>(
   query: string,
   options: SanityQueryOptions = defaultSanityQueryOptions,
@@ -21,7 +35,11 @@ export async function sanityQuery<T = any>(
   const log = new Logger()
 
   const signal =
-    options.cache === 'no-cache' ? new AbortController().signal : undefined
+    options.timeout !== undefined
+      ? AbortSignal.timeout(options.timeout)
+      : options.cache === 'no-cache'
+      ? new AbortController().signal
+      : undefined
 
   return await fetch(
     `https://${process.env.SANITY_STUDIO_PROJECT_ID}.${
@@ -34,7 +52,9 @@ export async function sanityQuery<T = any>(
       cache: options.cache,
       ...(signal && {signal}),
       headers: {
-        Authorization: `Bearer ${process.env.SANITY_API_TOKEN}`,
+        Authorization: `Bearer ${
+          process.env.SANITY_API_READ_TOKEN || process.env.SANITY_API_TOKEN
+        }`,
       },
     },
   )
@@ -47,6 +67,10 @@ export async function sanityQuery<T = any>(
         )
       }
       const {result} = await response.json()
+
+      if (process.env.SANITY_API_READ_TOKEN && query !== ANY_DOCUMENT_QUERY) {
+        await checkDataset(result)
+      }
 
       return result as T
     })
