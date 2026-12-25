@@ -14,8 +14,14 @@ export type ProvenAnswer = {hasContent: boolean; result: unknown}
 export const withContentProof = (query: string) =>
   `{"hasContent": ${ANY_DOCUMENT_QUERY} > 0, "result": ${query}\n}`
 
-/** How long the check below may hold up a read. */
-export const CHECK_TIMEOUT_MS = 2000
+/** How long the check below may hold up a lookup that found an empty list. */
+export const LOOKUP_CHECK_TIMEOUT_MS = 2_000
+
+/**
+ * How long it may take for any other read. It runs the whole query again,
+ * uncached, and the slowest list a site asks for took 1.3 seconds.
+ */
+export const CHECK_TIMEOUT_MS = 10_000
 
 const REMEMBER_GOOD_CHECK_MS = 60_000
 
@@ -52,30 +58,34 @@ const isEmpty = (result: unknown): boolean => {
  * An empty list from a lookup is everyday traffic: no purchases, no search
  * results. A lookup trusts a good answer for a minute. Any other empty result
  * can turn into a cached empty page or a skipped purchase, so it asks again.
+ *
+ * For the same reason, a check that fails stops the read, unless it was a
+ * lookup that found an empty list.
  */
 export const createDatasetCheck = () => {
   let goodUntil = 0
 
   return async <T>(
     result: T,
-    askAgain: () => Promise<ProvenAnswer>,
+    askAgain: (timeout: number) => Promise<ProvenAnswer>,
     isLookup = false,
   ): Promise<T> => {
     if (!isEmpty(result)) return result
-    if (isLookup && Array.isArray(result) && Date.now() < goodUntil) {
-      return result
-    }
+    const isEmptyLookup = isLookup && Array.isArray(result)
+    if (isEmptyLookup && Date.now() < goodUntil) return result
 
     let proven: ProvenAnswer
     try {
-      proven = await askAgain()
+      proven = await askAgain(
+        isEmptyLookup ? LOOKUP_CHECK_TIMEOUT_MS : CHECK_TIMEOUT_MS,
+      )
     } catch (error) {
-      // The check failing says nothing about the read, so let the read stand.
       console.error(
         'Could not check that the Sanity dataset is readable',
         error,
       )
-      return result
+      if (isEmptyLookup) return result
+      throw error
     }
     if (proven.hasContent) {
       goodUntil = Date.now() + REMEMBER_GOOD_CHECK_MS
@@ -89,15 +99,22 @@ export const createDatasetCheck = () => {
 }
 
 /**
- * For a `catch` that answers "not found": pass on the errors that mean the
- * token can't read, so they never turn a real page into a cached 404.
+ * For a `catch` that answers "not found": pass on every error that means the
+ * read itself failed, so none turns a real page into a cached 404. Sanity's
+ * error answers have a `statusCode`. Network and database errors have a `code`,
+ * like `ETIMEDOUT`, or on the edge `isNetworkError`. A missing or malformed
+ * document has none of these.
  */
-export const rethrowIfSanityRefused = (error: unknown) => {
-  const status = (error as {statusCode?: unknown} | null)?.statusCode
+export const rethrowIfReadFailed = (error: unknown) => {
+  const {statusCode, code, isNetworkError} = (error ?? {}) as Record<
+    string,
+    unknown
+  >
   if (
     error instanceof SanityDatasetUnreadableError ||
-    status === 401 ||
-    status === 403
+    typeof statusCode === 'number' ||
+    typeof code === 'string' ||
+    isNetworkError === true
   ) {
     throw error
   }
@@ -154,19 +171,17 @@ export const createSanityReadClient = (config: ClientConfig): SanityClient => {
   // Straight from the API: a cached answer could hide lost or restored access.
   const checker = createSafeClient({
     useCdn: false,
-    timeout: CHECK_TIMEOUT_MS,
     maxRetries: 0,
   })
   const checkDataset = createDatasetCheck()
-  client.fetch = (async (query: string, params?: {}, ...rest: unknown[]) =>
+  client.fetch = (async (query: string, params?: {}, options?: {}) =>
     checkDataset(
-      await safeRead(query, params, ...rest),
-      () =>
-        checker.safeRead(
-          withContentProof(query),
-          params,
-          ...rest,
-        ) as Promise<ProvenAnswer>,
+      await safeRead(query, params, options),
+      (timeout) =>
+        checker.safeRead(withContentProof(query), params, {
+          ...options,
+          timeout,
+        }) as Promise<ProvenAnswer>,
       // Index pages list everything, so their queries take no parameters.
       Object.keys(params ?? {}).length > 0,
     )) as typeof client.fetch

@@ -1,10 +1,11 @@
 import {createServer, type Server} from 'http'
 import {type AddressInfo} from 'net'
 import {createClient, type ClientConfig} from '@sanity/client'
+import {z} from 'zod'
 import {
   createDatasetCheck,
   createSanityReadClient,
-  rethrowIfSanityRefused,
+  rethrowIfReadFailed,
   SanityDatasetUnreadableError,
   withContentProof,
 } from './sanity-read-client'
@@ -26,6 +27,7 @@ let seen: SeenRequest[]
 /** Which tokens this private dataset lets in. */
 let readers: string[]
 let checkStatus: number
+let checkDelay: number
 /** Answers Sanity's CDN still holds. Only the check goes past them. */
 let cached: Record<string, unknown>
 
@@ -65,10 +67,14 @@ beforeAll(async () => {
         : query in cached
         ? cached[query]
         : answer(query)
-      res.writeHead(isCheck ? checkStatus : 200, {
-        'content-type': 'application/json',
-      })
-      res.end(JSON.stringify({result}))
+      const respond = () => {
+        res.writeHead(isCheck ? checkStatus : 200, {
+          'content-type': 'application/json',
+        })
+        res.end(JSON.stringify({result}))
+      }
+      if (isCheck && checkDelay) setTimeout(respond, checkDelay)
+      else respond()
     })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -88,6 +94,7 @@ beforeEach(() => {
   seen = []
   readers = [TOKEN]
   checkStatus = 200
+  checkDelay = 0
   cached = {}
   process.env.SANITY_API_READ_TOKEN = TOKEN
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -249,14 +256,34 @@ it('forgets a good check as soon as one finds nothing', async () => {
 it('checks once, without retries, when Sanity is busy', async () => {
   checkStatus = 503
   const client = createSanityReadClient({...config, maxRetries: 5})
-  await expect(client.fetch('*[_id == "missing"][0]')).resolves.toBeNull()
+  await expect(client.fetch('*[_id == "missing"][0]')).rejects.toThrow()
   expect(seen).toHaveLength(2)
 })
 
-it('lets the read stand when the check itself fails', async () => {
+it('lets only an empty lookup stand when the check itself fails', async () => {
   checkStatus = 400
+  cached = {'*': []}
   const client = createSanityReadClient(config)
-  await expect(client.fetch('*[_id == "missing"][0]')).resolves.toBeNull()
+  await expect(client.fetch('*')).rejects.toThrow()
+  await expect(client.fetch('*[_id == "missing"][0]')).rejects.toThrow()
+  await expect(
+    client.fetch('*[_id == "missing"][0]', {id: 'missing'}),
+  ).rejects.toThrow()
+  await expect(client.fetch('*[_id in $ids]', {ids: []})).resolves.toEqual([])
+})
+
+it('waits for a slow check, but not for long on an empty lookup', async () => {
+  checkDelay = 2_500
+  cached = {'*': []}
+  const client = createSanityReadClient(config)
+  const started = Date.now()
+  const lookup = client
+    .fetch('*[_id in $ids]', {ids: []})
+    .then((result) => ({result, waited: Date.now() - started}))
+  await expect(client.fetch('*')).resolves.toEqual([{_id: 'lesson'}])
+  const {result, waited} = await lookup
+  expect(result).toEqual([])
+  expect(waited).toBeLessThan(2_400)
 })
 
 it('never uses the token in a browser', async () => {
@@ -268,16 +295,34 @@ it('never uses the token in a browser', async () => {
   expect(seen[0].authorization).toBeUndefined()
 })
 
-it('passes on only the errors that mean the token was refused', () => {
-  const refused = [
+it.each([401, 402, 403, 429, 500, 503])(
+  'passes on the error the client throws for a %i',
+  async (status) => {
+    checkStatus = status
+    const failed = await createSanityReadClient(config)
+      .fetch(withContentProof('*'))
+      .catch((error: unknown) => error)
+    expect(() => rethrowIfReadFailed(failed)).toThrow(failed as Error)
+  },
+)
+
+it('passes on failed connections, but not a missing document', async () => {
+  const offline = await createSanityReadClient({
+    ...config,
+    apiHost: 'http://127.0.0.1:1',
+  })
+    .fetch('*')
+    .catch((error: unknown) => error)
+  const failed = [
+    offline as Error,
     new SanityDatasetUnreadableError(),
-    Object.assign(new Error(), {statusCode: 401}),
-    Object.assign(new Error(), {statusCode: 403}),
+    Object.assign(new Error(), {code: 'ETIMEDOUT'}),
   ]
-  for (const error of refused) {
-    expect(() => rethrowIfSanityRefused(error)).toThrow(error)
+  for (const error of failed) {
+    expect(() => rethrowIfReadFailed(error)).toThrow(error)
   }
-  for (const error of [new Error('no such tip'), null, undefined]) {
-    expect(() => rethrowIfSanityRefused(error)).not.toThrow()
+  const missing = z.object({title: z.string()}).safeParse(null).error
+  for (const error of [missing, new Error('no such tip'), null, undefined]) {
+    expect(() => rethrowIfReadFailed(error)).not.toThrow()
   }
 })
