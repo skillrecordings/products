@@ -3,6 +3,7 @@ import {getModule} from '@skillrecordings/skill-lesson/lib/modules'
 import {getSection} from 'lib/sections'
 import {getExercise} from 'lib/exercises'
 import {getProducts} from '@skillrecordings/skill-lesson/lib/products'
+import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
 import {AppAbility, getCurrentAbility} from '@skillrecordings/skill-lesson'
 import {Lesson} from '@skillrecordings/skill-lesson/schemas/lesson'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
@@ -67,6 +68,20 @@ export async function getLessonVideoForDevice({
     })
 
     if (ability.can('view', 'Content')) {
+      // The module, section and lesson come from the URL and need not belong
+      // together, so check the video itself too.
+      if (
+        lesson.videoResourceId &&
+        !(await canViewVideo(
+          {user, subscribed: false, country},
+          lesson.videoResourceId,
+        ))
+      ) {
+        return {
+          error: 'unauthorized-to-view-lesson',
+        }
+      }
+
       const sanityResponse = await sanityClient.fetch(
         groq`*[_type in ['videoResource'] && _id == $id][0]{
       "transcript": transcript.text,

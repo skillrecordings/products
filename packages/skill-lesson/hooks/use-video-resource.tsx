@@ -1,10 +1,12 @@
 import * as React from 'react'
-import {type VideoResource} from '../schemas/video-resource'
+import {type ViewerVideoResource} from '../schemas/video-resource'
 import {trpcSkillLessons} from '../utils/trpc-skill-lessons'
 
 type VideoResourceContextType = {
-  videoResource?: VideoResource
+  videoResource?: ViewerVideoResource
   loadingVideoResource: boolean
+  refetchingVideoResource: boolean
+  refetchVideoResource: () => Promise<unknown>
   videoResourceId: string
 }
 
@@ -21,18 +23,24 @@ export const VideoResourceProvider: React.FC<VideoResourceProviderProps> = ({
   videoResourceId,
   children,
 }) => {
-  const {data: videoResource, status} =
-    trpcSkillLessons.videoResource.byId.useQuery(
-      {id: videoResourceId},
-      {
-        refetchOnWindowFocus: false,
-      },
-    )
+  const {
+    data: videoResource,
+    status,
+    isRefetching,
+    refetch,
+  } = trpcSkillLessons.videoResource.byId.useQuery(
+    {id: videoResourceId},
+    {
+      refetchOnWindowFocus: false,
+    },
+  )
 
   const context = {
     videoResourceId,
     videoResource,
     loadingVideoResource: status === 'loading',
+    refetchingVideoResource: isRefetching,
+    refetchVideoResource: refetch,
   }
   return (
     <VideoResourceContext.Provider value={context}>

@@ -19,7 +19,7 @@ import {cn} from '@skillrecordings/ui/utils/cn'
 export const getStaticProps: GetStaticProps = async () => {
   const lessons =
     await sanityClient.fetch(groq`*[_type == "lesson"] | order(_createdAt asc) {
-    "muxPlaybackId": resources[@->._type == 'videoResource'][0]-> muxAsset.muxPlaybackId,
+    "videoResourceId": resources[@->._type == 'videoResource'][0]->_id,
   }[0...25]`)
 
   return {
@@ -267,7 +267,7 @@ const Thumbnails: React.FC<any> = ({lessons}) => {
       >
         {shuffle(lessons).map((lesson: any, i: number) => (
           <motion.img
-            key={lesson.muxPlaybackId}
+            key={i}
             whileHover={
               !shouldReduceMotion
                 ? {
@@ -276,12 +276,12 @@ const Thumbnails: React.FC<any> = ({lessons}) => {
                   }
                 : {}
             }
-            className="rounded-md shadow-2xl"
+            className="aspect-video rounded-md object-cover shadow-2xl"
             transition={{
               duration: 0.5,
               ease: [0.48, 0.15, 0.25, 0.96],
             }}
-            src={`https://image.mux.com/${lesson.muxPlaybackId}/thumbnail.png?time=0&width=${w}&height=${h}`}
+            src={`/api/video-thumb?videoResourceId=${lesson.videoResourceId}`}
             width={w}
             height={h}
             aria-hidden

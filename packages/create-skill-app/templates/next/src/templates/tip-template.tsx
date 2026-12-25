@@ -212,7 +212,7 @@ const Video: React.FC<any> = React.forwardRef(
           <MuxPlayer
             ref={ref}
             {...(muxPlayerProps as MuxPlayerProps)}
-            playbackId={videoResource?.muxPlaybackId}
+            playbackId={videoResource?.muxPlaybackId ?? undefined}
             metadata={{
               video_title: videoTitle,
             }}

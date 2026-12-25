@@ -94,7 +94,7 @@ export const Video: React.FC<
                 <MuxPlayer
                   ref={ref}
                   {...(muxPlayerProps as MuxPlayerProps)}
-                  playbackId={videoResource?.muxPlaybackId}
+                  playbackId={videoResource?.muxPlaybackId ?? undefined}
                   metadata={{
                     video_title: lesson.title,
                   }}

@@ -3,13 +3,8 @@ import {publicProcedure, router} from '../trpc.server'
 import {getModule} from '../../lib/modules'
 import {getSection} from '../../lib/sections'
 import {getLesson} from '../../lib/lesson-resource'
-import {getToken} from 'next-auth/jwt'
-import {
-  hasSignedSubscriberCookie,
-  subscriberCookieName,
-} from '@skillrecordings/convertkit-sdk'
-import {defineRulesForPurchases, UserSchema} from '../../utils/ability'
-import {getProducts, getModuleProducts} from '../../lib/products'
+import {defineRulesForPurchases} from '../../utils/ability'
+import {getPurchasedModules, getViewer} from '../../lib/viewer'
 
 export const modulesRouter = router({
   rules: publicProcedure
@@ -24,11 +19,7 @@ export const modulesRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      const country =
-        (ctx.req.headers['x-vercel-ip-country'] as string) ||
-        process.env.DEFAULT_COUNTRY ||
-        'US'
-      const token = await getToken({req: ctx.req})
+      const viewer = await getViewer(ctx.req)
       const module = input.moduleSlug && (await getModule(input.moduleSlug))
 
       const lesson = input.lessonSlug
@@ -38,30 +29,12 @@ export const modulesRouter = router({
         ? await getSection(input.sectionSlug)
         : undefined
 
-      let purchasedModules = []
-
-      const parsedUser = UserSchema.safeParse(token)
-
-      let user = parsedUser.success ? parsedUser.data : undefined
-
-      if (user) {
-        const productsPurchased =
-          user.purchases?.map((purchase) => purchase.productId) || []
-        const products = await getProducts(productsPurchased)
-        const moduleProducts = await getModuleProducts(productsPurchased)
-        purchasedModules.push(...products, ...moduleProducts)
-      }
-
       return defineRulesForPurchases({
-        ...(user && {user}),
-        subscribed: hasSignedSubscriberCookie(
-          ctx.req.cookies[subscriberCookieName],
-        ),
-        country,
+        ...viewer,
+        purchasedModules: await getPurchasedModules(viewer.user),
         module,
         lesson,
         section,
-        purchasedModules,
         isSolution: input.isSolution,
       }) as any[]
     }),

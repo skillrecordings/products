@@ -45,7 +45,7 @@ type VideoContextType = {
   path: string
   nextPathBuilder?: NextPathBuilder
   inviteTeamPagePath?: string
-  video?: {muxPlaybackId?: string}
+  video?: {muxPlaybackId?: string | null}
   canShowVideo: boolean
   refetchAbility: () => Promise<{
     data?: Parameters<typeof createAppAbility>[0]
@@ -134,7 +134,12 @@ export const VideoProvider: React.FC<
 
   const {subscriber} = useConvertkit()
 
-  const {videoResource, loadingVideoResource} = useVideoResource()
+  const {
+    videoResource,
+    loadingVideoResource,
+    refetchingVideoResource,
+    refetchVideoResource,
+  } = useVideoResource()
 
   const {lesson, section, module} = useLesson()
 
@@ -173,6 +178,19 @@ export const VideoProvider: React.FC<
 
   const canShowVideo = ability.can('view', 'Content')
 
+  // The video was fetched without a playback id while this viewer had no
+  // access. Fetch it again, once, when they gain it (subscribed, redeemed or
+  // bought in another tab).
+  const videoIsRefused = Boolean(videoResource && !videoResource.muxPlaybackId)
+  const hadNoAccess = React.useRef(false)
+  React.useEffect(() => {
+    if (abilityRulesStatus !== 'success') return
+    if (hadNoAccess.current && canShowVideo && videoIsRefused) {
+      refetchVideoResource()
+    }
+    hadNoAccess.current = !canShowVideo
+  }, [abilityRulesStatus, canShowVideo, videoIsRefused, refetchVideoResource])
+
   const {setPlayerPrefs} = usePlayerPrefs()
 
   const [displayOverlay, setDisplayOverlay] = React.useState(false)
@@ -180,7 +198,9 @@ export const VideoProvider: React.FC<
   const title = get(lesson, 'title') || get(lesson, 'label')
 
   const loadingUserStatus =
-    abilityRulesStatus === 'loading' || loadingVideoResource
+    abilityRulesStatus === 'loading' ||
+    loadingVideoResource ||
+    (canShowVideo && videoIsRefused && refetchingVideoResource)
 
   const handlePlay = React.useCallback(() => {
     const videoElement = document.getElementById(

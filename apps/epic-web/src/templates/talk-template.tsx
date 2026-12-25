@@ -295,7 +295,7 @@ const Video: React.FC<{talks: Talk[]; talk: Talk; ref: any}> = React.forwardRef(
             ref={ref}
             {...(muxPlayerProps as MuxPlayerProps)}
             poster={talk?.videoPosterUrl || undefined}
-            playbackId={videoResource?.muxPlaybackId}
+            playbackId={videoResource?.muxPlaybackId ?? undefined}
             metadata={{
               video_title: talk.title,
             }}

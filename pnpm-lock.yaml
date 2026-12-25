@@ -4325,6 +4325,9 @@ importers:
       '@types/uuid':
         specifier: ^9.0.2
         version: 9.0.8
+      groq-js:
+        specifier: 1.12.0
+        version: 1.12.0
 
   packages/stripe-sdk:
     dependencies:

@@ -2,6 +2,7 @@ import {inngest} from 'inngest/inngest.server'
 import Mux from '@mux/mux-node'
 import {sanityWriteClient} from '@skillrecordings/skill-lesson/utils/sanity-server'
 import {TIP_VIDEO_SRT_READY_EVENT} from 'inngest/events'
+import {signedSrtUrl} from 'lib/srt-url'
 
 const BASE_URL = process.env.NEXT_PUBLIC_URL || 'https://www.epicweb.dev'
 const MAX_RETRY_ATTEMPTS = 10
@@ -69,7 +70,7 @@ export const addSrtToMuxAsset = inngest.createFunction(
       await step.run('Update Mux with SRT', async () => {
         const {Video} = new Mux()
         return await Video.Assets.createTrack(event.data.muxAssetId, {
-          url: `${BASE_URL}/api/videoResource/${event.data.videoResourceId}/srt`,
+          url: signedSrtUrl(BASE_URL, event.data.videoResourceId),
           type: 'text',
           text_type: 'subtitles',
           closed_captions: false,

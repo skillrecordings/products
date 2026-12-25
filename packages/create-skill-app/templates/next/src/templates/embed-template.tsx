@@ -33,7 +33,7 @@ export type VideoEmbedPageProps = {
   login: LoginTemplateProps
   videoResource?: {
     _id?: string
-    muxPlaybackId?: string
+    muxPlaybackId?: string | null
     transcript?: string | null | any
   }
   convertkitSubscriber?: any // Subscriber
@@ -116,7 +116,7 @@ type VideoProps = Pick<VideoEmbedPageProps, 'theme'> & {
   subscriber?: any // Subscriber
   videoResource?: {
     _id?: string
-    muxPlaybackId?: string
+    muxPlaybackId?: string | null
     transcript?: string | null | any
   }
 }
@@ -170,6 +170,7 @@ const Video: React.FC<
     const {
       data: videoResource,
       status: videoResourceStatus,
+      isFetching: isFetchingVideoResource,
       refetch: refetchVideoResource,
     } = trpc.videoResource.byId.useQuery(
       {id: Boolean(canShowVideo) ? videoResourceId : ''},
@@ -185,11 +186,17 @@ const Video: React.FC<
 
     const {data: session} = useSession()
 
-    return abilityRulesStatus !== 'success' ? (
+    const isLoadingVideo =
+      canShowVideo &&
+      !videoResource &&
+      isFetchingVideoResource &&
+      videoResourceStatus !== 'error'
+
+    return abilityRulesStatus !== 'success' || isLoadingVideo ? (
       <Spinner className="h-8 w-8 sm:h-10 sm:w-10" />
     ) : (
       <>
-        {videoResource ? (
+        {canShowVideo && videoResource?.muxPlaybackId ? (
           <MuxPlayer
             ref={ref}
             thumbnailTime={0}
