@@ -16,6 +16,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     module,
     section,
     lesson,
+    solution,
     videoResourceId,
     videoResource,
     theme,
@@ -31,9 +32,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
       module,
       section,
       lesson,
-      ...(isSolution && {
-        solution: lesson.solution,
-      }),
+      ...(isSolution && {solution}),
       product,
       videoResourceId,
       videoResource,

@@ -7,7 +7,6 @@ import {useRouter} from 'next/router'
 import {getBaseUrl} from '@skillrecordings/skill-lesson/utils/get-base-url'
 import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {useVideoResource} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
-import {LessonDescription} from '@skillrecordings/skill-lesson/video/lesson-description'
 import {LessonTitle} from '@skillrecordings/skill-lesson/video/lesson-title'
 import {VideoTranscript} from '@skillrecordings/skill-lesson/video/video-transcript'
 import {MuxPlayerRefAttributes} from '@mux/mux-player-react'
@@ -39,12 +38,14 @@ import {createAppAbility} from '@skillrecordings/skill-lesson/utils/ability'
 import {useGlobalBanner} from 'hooks/use-global-banner'
 import {ResourceCTA} from 'components/cta/resource-cta'
 import type {Workshop} from 'lib/workshops'
+import {LessonBody} from 'components/lesson-body'
 
 const ExerciseTemplate: React.FC<{
   workshopApp?: Workshop['workshopApp']
   transcript: any[]
-  lessonBodySerialized: MDXRemoteSerializeResult
-  lessonBodyPreviewSerialized: MDXRemoteSerializeResult
+  /** Only from a page that shows the text to everyone. */
+  lessonBodySerialized?: MDXRemoteSerializeResult
+  lessonBodyPreviewSerialized: MDXRemoteSerializeResult | null
 }> = ({
   workshopApp,
   transcript,
@@ -208,8 +209,10 @@ const ExerciseTemplate: React.FC<{
                     className="mt-3 rounded-lg border p-5"
                   />
                 )}
-                {(lessonBodySerialized || lessonBodyPreviewSerialized) && (
-                  <LessonDescription
+                {lessonBodyPreviewSerialized && (
+                  <LessonBody
+                    body={lessonBodySerialized}
+                    preview={lessonBodyPreviewSerialized}
                     mdxComponents={{
                       pre: PreWithButtons,
                       Callout: (props) => {
@@ -245,10 +248,6 @@ const ExerciseTemplate: React.FC<{
                         return props.children
                       },
                     }}
-                    lessonMDXBody={lessonBodySerialized}
-                    lessonBodyPreview={lessonBodyPreviewSerialized}
-                    productName={module.title}
-                    loadingIndicator={<Spinner />}
                   />
                 )}
                 {displayLessonCompletionToggle && <LessonCompletionToggle />}
