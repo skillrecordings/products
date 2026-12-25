@@ -2,7 +2,6 @@ import {
   saveSubscriberFields,
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
-import {postToSlack} from '../../../server'
 import {liveSanityClient} from '../../../lib/sanity-client'
 import {convertkitTagPurchase} from './convertkit-tag-purchase'
 
@@ -13,7 +12,6 @@ jest.mock('@skillrecordings/convertkit-sdk', () => ({
 jest.mock('../../../lib/sanity-client', () => ({
   liveSanityClient: {fetch: jest.fn()},
 }))
-jest.mock('../../../server', () => ({postToSlack: jest.fn()}))
 
 const readSanity = liveSanityClient.fetch as unknown as jest.Mock
 const previousEnv = {...process.env}
@@ -106,12 +104,15 @@ it('says why when a product has no tag at all', async () => {
   expect(tagSubscriber).not.toHaveBeenCalled()
 })
 
-it('says so when Slack cannot be told that a product has no tag', async () => {
+it('logs a product that has no tag, and nothing about the buyer', async () => {
   delete process.env.CONVERTKIT_PURCHASED_TAG_ID
-  ;(process.env as any).NODE_ENV = 'production'
-  jest.mocked(postToSlack).mockRejectedValue(new Error('Slack is down'))
+  process.env.INNGEST_APP_NAME = 'shop'
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {})
   await expect(buy({hasContent: true, product: null})).resolves.toMatchObject({
     tagged: false,
   })
-  expect(postToSlack).toHaveBeenCalledTimes(1)
+  expect(log.mock.calls).toEqual([
+    ['kit.purchase_tag.no_tag', {shop: 'shop', productId: 'p'}],
+  ])
+  log.mockRestore()
 })

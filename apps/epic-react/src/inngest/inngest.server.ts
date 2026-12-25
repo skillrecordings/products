@@ -32,10 +32,6 @@ import {
   OauthProviderAccountLinked,
 } from '@/inngest/events'
 import {
-  SYNC_CONVERTKIT_PURCHASE_TAGS_EVENT,
-  SyncConvertkitPurchaseTags,
-} from '@/inngest/functions/sync-convertkit-purchases'
-import {
   SYNC_STRIPE_CHARGES,
   SyncStripeCharges,
 } from './functions/sync-stripe-charge'
@@ -56,7 +52,6 @@ export type IngestEvents = {
   [SANITY_WEBHOOK_EVENT]: SanityWebhookEvent
   [STRIPE_CHECKOUT_COMPLETED_EVENT]: StripeCheckoutCompleted
   [STRIPE_WEBHOOK_RECEIVED_EVENT]: StripeWebhookReceived
-  [SYNC_CONVERTKIT_PURCHASE_TAGS_EVENT]: SyncConvertkitPurchaseTags
   'user/login': {}
   'user/created': {}
   [SYNC_STRIPE_CHARGES]: SyncStripeCharges
