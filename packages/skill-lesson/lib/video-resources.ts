@@ -4,52 +4,49 @@ import {
   VideoResourceSchema,
 } from '../schemas/video-resource'
 import {sanityClient} from '../utils/sanity-client'
-import * as mysql from 'mysql2/promise'
+import {isDraftId} from '../utils/draft-id'
+import {withCourseDatabase} from './course-database'
 
-const access: mysql.ConnectionOptions = {
-  uri: process.env.COURSE_BUILDER_DATABASE_URL,
-}
+const notFound = (id: string) =>
+  new Error(`VideoResource not found with id: ${id}`)
 
+/**
+ * A video by id. The course database ignores letter case and accents in an
+ * id, so use the `_id` this returns to decide anything about the video.
+ */
 export const getVideoResource = async (id: string): Promise<VideoResource> => {
-  if (process.env.COURSE_BUILDER_DATABASE_URL) {
-    let connection: any = null
-    try {
-      connection = await mysql.createConnection(access)
+  if (isDraftId(id)) throw notFound(id)
 
-      const [rows] = await connection.execute(
-        `SELECT * FROM zEW_ContentResource 
+  if (process.env.COURSE_BUILDER_DATABASE_URL) {
+    try {
+      const [row] = await withCourseDatabase((execute) =>
+        execute<{id: string; fields: any}>(
+          `SELECT * FROM zEW_ContentResource 
          WHERE type = 'videoResource'
          AND id = ?
          AND deletedAt IS NULL`,
-        [id],
+          [id],
+        ),
       )
 
-      if (Array.isArray(rows) && rows.length > 0) {
-        const videoRow = rows[0] as any
+      if (row) {
         const fields =
-          typeof videoRow.fields === 'string'
-            ? JSON.parse(videoRow.fields)
-            : videoRow.fields || {}
+          typeof row.fields === 'string'
+            ? JSON.parse(row.fields)
+            : row.fields || {}
 
-        const videoResource = {
-          _id: videoRow.id,
+        return VideoResourceSchema.parse({
+          _id: row.id,
           muxPlaybackId: fields.muxPlaybackId || null,
           transcript:
             fields.transcript?.text || fields.castingwords?.transcript || null,
           poster: fields.poster || null,
           duration: fields.duration || null,
-        }
-
-        const result = VideoResourceSchema.parse(videoResource)
-        await connection.end()
-        connection = null
-        return result
+        })
       }
     } catch (error) {
       console.error('[getVideoResource] Error fetching from database:', error)
       // Fall through to Sanity
-    } finally {
-      if (connection) await connection.end()
     }
   }
 
@@ -65,7 +62,7 @@ export const getVideoResource = async (id: string): Promise<VideoResource> => {
   )
 
   if (!videoResource) {
-    throw new Error(`VideoResource not found with id: ${id}`)
+    throw notFound(id)
   }
 
   return VideoResourceSchema.parse(videoResource)

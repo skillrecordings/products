@@ -15,7 +15,9 @@ import {
   FinishedOverlay,
   LoadingOverlay,
   FinishedSectionOverlay,
+  OverlayWrapper,
 } from './video-overlays'
+import {VideoLoadError} from './video-load-error'
 import {PriceCheckProvider} from '../path-to-purchase/pricing-check-context'
 
 type VideoProps = {
@@ -45,7 +47,12 @@ export const Video: React.FC<
   ) => {
     const {lesson} = useLesson()
     const isExercise = Boolean(lesson._type === 'exercise')
-    const {videoResource, loadingVideoResource} = useVideoResource()
+    const {
+      videoResource,
+      loadingVideoResource,
+      videoResourceFailed,
+      refetchVideoResource,
+    } = useVideoResource()
     const {
       muxPlayerProps,
       displayOverlay,
@@ -103,6 +110,10 @@ export const Video: React.FC<
                 <>
                   {loadingUserStatus || loadingVideoResource ? (
                     <LoadingOverlay loadingIndicator={loadingIndicator} />
+                  ) : canShowVideo && videoResourceFailed ? (
+                    <OverlayWrapper dismissable={false}>
+                      <VideoLoadError onRetry={refetchVideoResource} />
+                    </OverlayWrapper>
                   ) : (
                     blockedOverlayRenderer()
                   )}

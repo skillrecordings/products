@@ -16,11 +16,13 @@ export const videoResourceRouter = router({
       // The answer depends on who asked, so no shared cache may keep it.
       ctx.res.setHeader('Cache-Control', 'private, no-store')
 
-      const [videoResource, canView] = await Promise.all([
+      const [viewer, videoResource] = await Promise.all([
+        getViewer(ctx.req),
         getVideoResource(input.id),
-        getViewer(ctx.req).then((viewer) => canViewVideo(viewer, input.id)),
       ])
 
-      return canView ? videoResource : withoutPlayback(videoResource)
+      return (await canViewVideo(viewer, videoResource))
+        ? videoResource
+        : withoutPlayback(videoResource)
     }),
 })

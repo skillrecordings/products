@@ -1,11 +1,18 @@
 import * as mysql from 'mysql2/promise'
 import {sanityClient} from '../utils/sanity-client'
+import {videoResourceRouter} from '../trpc/routers/video-resource'
 import {canViewVideo} from './video-access'
+import {getVideoResource} from './video-resources'
 import {clearVideoUsesCache, getVideoUses} from './video-uses'
 
 jest.mock('@sindresorhus/slugify', () => (text: string) => text)
 jest.mock('mysql2/promise', () => ({createConnection: jest.fn()}))
 jest.mock('../utils/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
+jest.mock('next-auth/jwt', () => ({getToken: async () => null}))
+jest.mock('../trpc/trpc.server', () => {
+  const t = jest.requireActual('@trpc/server').initTRPC.create()
+  return {router: t.router, publicProcedure: t.procedure}
+})
 
 type Row = {id: string; type: string; fields: Record<string, unknown>}
 const row = (id: string, type: string, fields = {}): Row => ({
@@ -21,6 +28,10 @@ const rows = [
   row('v-workshop', 'videoResource'),
   row('v-tip', 'videoResource'),
   row('v-list', 'videoResource'),
+  row('v-unused', 'videoResource'),
+  row('V-Mixed', 'videoResource'),
+  row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
+  row('v-copy', 'videoResource', {muxPlaybackId: 'playback-v-workshop'}),
   row('tutorial', 'tutorial', {state: 'published'}),
   row('tutorial-section', 'section'),
   row('first', 'lesson', {visibility: 'paid'}),
@@ -40,6 +51,9 @@ const edges = [
   ['first', 'tutorial-section'],
   ['free', 'tutorial-section'],
   ['gated', 'tutorial-section'],
+  // spelled differently from the rows they point at
+  ['mixed-lesson', 'Tutorial-Section'],
+  ['v-mixed', 'MIXED-LESSON'],
   ['gated-solution', 'gated'],
   ['v-first', 'first'],
   ['v-free', 'free'],
@@ -53,47 +67,68 @@ const edges = [
   ['list-post', 'list'],
   ['v-list', 'list-post'],
 ]
-const find = (id: string) => rows.find((r) => r.id === id) as Row
+/** Compares like `utf8mb4_0900_ai_ci`: letter case and accents don't count. */
+const fold = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const same = (a: string, b: string) => fold(a) === fold(b)
+const find = (id: string) => rows.find((r) => same(r.id, id)) as Row
+const childrenOf = (id: string) =>
+  edges.filter(([, parent]) => same(parent, id)).map(([child]) => find(child))
+const stored = (r: Row) => ({
+  ...r,
+  fields: JSON.stringify({muxPlaybackId: `playback-${r.id}`, ...r.fields}),
+})
 
-/** Answers the few statements the lookup and `getModule` send. */
+/** Answers the few statements the lookups send. */
 const execute = async (sql: string, params: string[]) => {
   if (sql.includes('AS childId')) {
     return [
       edges
-        .filter(([child]) => params.includes(child))
-        .map(([childId, parent]) => ({
-          childId,
-          ...find(parent),
-          fields: JSON.stringify(find(parent).fields),
+        .filter(([child]) => params.some((param) => same(param, child)))
+        .map(([child, parent]) => ({
+          ...stored(find(parent)),
+          childId: find(child).id,
         })),
     ]
   }
-  if (sql.includes("type = 'tutorial'")) {
-    return [rows.filter((r) => r.type === 'tutorial' && r.id === params[0])]
+  if (sql.includes('$.muxPlaybackId')) {
+    return [
+      rows
+        .filter((r) => r.type === 'videoResource')
+        .filter((r) => stored(r).fields.includes(`"${params[0]}"`)),
+    ]
   }
-  const children = edges
-    .filter(([, parent]) => parent === params[0])
-    .map(([child]) => find(child))
-  return [
-    children.filter((r) =>
-      sql.includes("resource.type = 'section'")
-        ? r.type === 'section'
-        : r.type !== 'section',
-    ),
-  ]
+  if (sql.includes("type = 'videoResource'")) {
+    const video = find(params[0])
+    return [video?.type === 'videoResource' ? [stored(video)] : []]
+  }
+  if (sql.includes('LIMIT 1')) {
+    return [
+      childrenOf(params[0])
+        .flatMap((r) => childrenOf(r.id))
+        .slice(0, 1),
+    ]
+  }
+  throw new Error(`Unexpected statement: ${sql}`)
 }
 
-const emptySanity = {lessons: [], interviewModules: []}
-const end = jest.fn()
+const emptySanity = {hasContent: true, lessons: [], interviewModules: []}
+const mockSanity = (uses: unknown, video: unknown = null) =>
+  jest
+    .mocked(sanityClient.fetch as jest.Mock)
+    .mockImplementation(async (_query, params) =>
+      params.lessonTypes ? uses : params.playbackId ? [] : video,
+    )
+const destroy = jest.fn()
 const savedUrl = process.env.COURSE_BUILDER_DATABASE_URL
 beforeEach(() => {
   clearVideoUsesCache()
-  end.mockClear()
+  destroy.mockClear()
   process.env.COURSE_BUILDER_DATABASE_URL = 'mysql://made-up'
-  jest.mocked(mysql.createConnection).mockResolvedValue({execute, end} as any)
   jest
-    .mocked(sanityClient.fetch as jest.Mock)
-    .mockResolvedValue(emptySanity as any)
+    .mocked(mysql.createConnection)
+    .mockResolvedValue({execute, destroy} as any)
+  mockSanity(emptySanity)
   jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -101,6 +136,13 @@ afterEach(() => {
   if (savedUrl === undefined) delete process.env.COURSE_BUILDER_DATABASE_URL
   else process.env.COURSE_BUILDER_DATABASE_URL = savedUrl
 })
+
+/** Loads the video first, as every caller does. */
+const canView = async (
+  viewer: Parameters<typeof canViewVideo>[0],
+  id: string,
+) => await canViewVideo(viewer, await getVideoResource(id))
+const usesOf = async (id: string) => getVideoUses(await getVideoResource(id))
 
 const stranger = {subscribed: false, country: 'US'}
 const subscriber = {subscribed: true, country: 'US'}
@@ -116,21 +158,93 @@ test.each([
   ['v-tip', true, true, true],
   ['v-list', true, true, true],
   ['v-unused', true, true, true],
+  ['v-copy', false, false, true],
+  // any spelling of an id finds the same video, and the same answer
+  ['v-mixed', false, true, true],
+  ['V-Mixed', false, true, true],
+  ['V-GATED', false, true, true],
+  ['v-gatéd', false, true, true],
+  ['V-Wörkshop', false, false, true],
 ])('%s: stranger %s, subscriber %s, admin %s', async (id, ...expected) => {
   expect([
-    await canViewVideo(stranger, id),
-    await canViewVideo(subscriber, id),
-    await canViewVideo(admin, id),
+    await canView(stranger, id),
+    await canView(subscriber, id),
+    await canView(admin, id),
   ]).toEqual(expected)
+})
+
+test.each(['V-GATED', 'v-gatéd', 'v-Mixed'])(
+  'a request for %j gets no playback id',
+  async (id) => {
+    const context: any = {
+      req: {headers: {}, cookies: {}},
+      res: {setHeader: jest.fn()},
+    }
+    const {byId} = videoResourceRouter.createCaller(context)
+    expect(await byId({id})).toMatchObject({
+      muxPlaybackId: null,
+      transcript: null,
+    })
+    // even when the id reaches the check as it was typed
+    await expect(canViewVideo(stranger, {_id: id})).resolves.toBe(false)
+  },
+)
+
+test('an id with a space after it is not a video', async () => {
+  await expect(getVideoResource('v-gated ')).rejects.toThrow('not found')
+})
+
+test('gives up on a database that does not answer', async () => {
+  jest.useFakeTimers()
+  try {
+    const slow = {execute: () => new Promise(() => {}), destroy}
+    jest.mocked(mysql.createConnection).mockResolvedValue(slow as any)
+    const check = expect(canViewVideo(stranger, {_id: 'v'})).rejects.toThrow(
+      'Unable to check access',
+    )
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    jest.advanceTimersByTime(3000)
+    await check
+    expect(destroy).toHaveBeenCalled()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('leaves a lesson the course database shows as it was', async () => {
+  // Sanity has it in no module; the course database has it in a list
+  mockSanity({
+    hasContent: true,
+    interviewModules: [],
+    lessons: [
+      {
+        _id: 'stray',
+        _type: 'lesson',
+        isDirect: true,
+        modules: [],
+        sections: [],
+      },
+    ],
+  })
+  await expect(canView(stranger, 'v-list')).resolves.toBe(true)
+  await expect(canView(stranger, 'v-unused')).resolves.toBe(false)
+  await expect(canView(admin, 'v-unused')).resolves.toBe(true)
+
+  // and while the course database can't say, it is an error and not a lock
+  clearVideoUsesCache()
+  jest.mocked(mysql.createConnection).mockRejectedValue(new Error('down'))
+  await expect(canViewVideo(stranger, {_id: 'v-list'})).rejects.toThrow(
+    'Unable to check access',
+  )
 })
 
 test('closes its connection and does not go round a loop', async () => {
   edges.push(['tutorial', 'tutorial-section'])
   try {
-    const {uses, complete} = await getVideoUses('v-gated')
+    const {uses, complete} = await usesOf('v-gated')
     expect(complete).toBe(true)
     expect(uses.map((use) => use.modules[0]._id)).toEqual(['tutorial'])
-    expect(end).toHaveBeenCalled()
+    expect(destroy).toHaveBeenCalled()
   } finally {
     edges.pop()
   }
@@ -141,6 +255,7 @@ describe('when the database is down', () => {
     jest.mocked(mysql.createConnection).mockRejectedValue(new Error('down'))
   })
   const sanityWorkshop = (fields = {}) => ({
+    hasContent: true,
     interviewModules: [],
     lessons: [
       {
@@ -163,25 +278,23 @@ describe('when the database is down', () => {
   })
 
   test('someone Sanity lets in still watches', async () => {
-    jest
-      .mocked(sanityClient.fetch as jest.Mock)
-      .mockResolvedValue(sanityWorkshop({visibility: 'public'}) as any)
-    await expect(canViewVideo(stranger, 'v')).resolves.toBe(true)
+    mockSanity(sanityWorkshop({visibility: 'public'}))
+    await expect(canViewVideo(stranger, {_id: 'v'})).resolves.toBe(true)
   })
 
   test.each([
     ['a video Sanity would refuse', sanityWorkshop()],
     ['a video Sanity knows nothing about', emptySanity],
   ])('%s is an error, not a refusal', async (_name, content) => {
-    jest
-      .mocked(sanityClient.fetch as jest.Mock)
-      .mockResolvedValue(content as any)
-    await expect(canViewVideo(stranger, 'v')).rejects.toThrow(
+    mockSanity(content)
+    await expect(canViewVideo(stranger, {_id: 'v'})).rejects.toThrow(
       'Unable to check access',
     )
     // and it is asked again next time
-    jest.mocked(mysql.createConnection).mockResolvedValue({execute, end} as any)
-    await expect(canViewVideo(admin, 'v')).resolves.toBe(true)
-    expect((await getVideoUses('v')).complete).toBe(true)
+    jest
+      .mocked(mysql.createConnection)
+      .mockResolvedValue({execute, destroy} as any)
+    await expect(canViewVideo(admin, {_id: 'v'})).resolves.toBe(true)
+    expect((await getVideoUses({_id: 'v'})).complete).toBe(true)
   })
 })

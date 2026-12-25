@@ -1,7 +1,7 @@
 import groq from 'groq'
-import * as mysql from 'mysql2/promise'
-import {getModule} from './modules'
 import {sanityClient} from '../utils/sanity-client'
+import {type VideoResource} from '../schemas/video-resource'
+import {type Execute, withCourseDatabase} from './course-database'
 
 /** A module that holds a lesson, in the shape the ability rules read. */
 export type VideoUseModule = {
@@ -26,7 +26,14 @@ export type VideoUse = {
   isSolution: boolean
   solutionVisibility?: string | null
   modules: VideoUseModule[]
+  /** A Sanity lesson that no module lists, so no page leads to it. */
+  isStray?: boolean
+  /** The use belongs to another copy of the same recording. */
+  isCopy?: boolean
 }
+
+/** A stored video, as loaded from Sanity or the course database. */
+export type Video = Pick<VideoResource, '_id'> & {muxPlaybackId?: string | null}
 
 export type VideoUses = {
   uses: VideoUse[]
@@ -49,19 +56,25 @@ const LESSON_TYPES = [
  */
 const INTERVIEWS_MODULE_SLUG = 'expert-interviews-module'
 
+/** Without a module, nothing says who these are for. */
+const STRAY_TYPES = ['lesson', 'exercise', 'explainer']
+
+const isLive = `!(_id in path('drafts.**') || _id in path('versions.**'))`
+
 const moduleFields = `{
   _id,
   moduleType,
   slug,
   state,
   "lessons": resources[@->._type in ['lesson', 'exercise', 'explainer', 'interview']][0...1]->{_id},
-  "sameSlugIds": *[_type == 'module' && !(_id in path('drafts.**')) && slug.current == ^.slug.current && _id != ^._id]._id
+  "sameSlugIds": *[_type == 'module' && ${isLive} && slug.current == ^.slug.current && _id != ^._id]._id
 }`
 
 export const videoUsesQuery = groq`{
+  "hasContent": count(*[_type == 'module' && ${isLive}][0...1]) > 0,
   "lessons": *[
     _type in $lessonTypes
-    && !(_id in path('drafts.**'))
+    && ${isLive}
     && references($id)
   ]{
     _id,
@@ -71,18 +84,18 @@ export const videoUsesQuery = groq`{
     "isDirect": $id in resources[]._ref,
     "solutions": resources[_type == 'solution' && $id in resources[]._ref]{visibility},
     "modules": *[
-      _type == 'module' && !(_id in path('drafts.**')) && references(^._id) && ^._id in resources[]._ref
+      _type == 'module' && ${isLive} && references(^._id) && ^._id in resources[]._ref
     ]${moduleFields},
     "sections": *[
-      _type == 'section' && !(_id in path('drafts.**')) && references(^._id) && ^._id in resources[]._ref
+      _type == 'section' && ${isLive} && references(^._id) && ^._id in resources[]._ref
     ]{
       "modules": *[
-        _type == 'module' && !(_id in path('drafts.**')) && references(^._id) && ^._id in resources[]._ref
+        _type == 'module' && ${isLive} && references(^._id) && ^._id in resources[]._ref
       ]${moduleFields}
     }
   },
   "interviewModules": *[
-    _type == 'module' && !(_id in path('drafts.**')) && slug.current == $interviewsSlug
+    _type == 'module' && ${isLive} && slug.current == $interviewsSlug
   ]${moduleFields}
 }`
 
@@ -101,25 +114,34 @@ const uniqueById = (modules: VideoUseModule[]) =>
   Array.from(new Map(modules.map((module) => [module._id, module])).values())
 
 const getSanityUses = async (id: string): Promise<VideoUse[]> => {
-  const {lessons, interviewModules} = (await sanityClient.fetch(
+  const {hasContent, lessons, interviewModules} = (await sanityClient.fetch(
     videoUsesQuery,
     {
       id,
       lessonTypes: LESSON_TYPES,
       interviewsSlug: INTERVIEWS_MODULE_SLUG,
     },
-  )) as {lessons: SanityLesson[]; interviewModules: VideoUseModule[]}
+  )) as {
+    hasContent: boolean
+    lessons: SanityLesson[]
+    interviewModules: VideoUseModule[]
+  }
+  // A client that may not read a dataset gets empty lists, not an error. Every
+  // site has modules, so seeing none says nothing about this video.
+  if (!hasContent) throw new Error('Sanity returned no content at all')
 
   return lessons.flatMap((lesson) => {
     const {_id, _type, visibility, state} = lesson
-    let modules = uniqueById([
+    const modules = uniqueById([
       ...lesson.modules,
       ...lesson.sections.flatMap((section) => section.modules),
+      ...(_type === 'interview' ? interviewModules : []),
     ])
-    if (_type === 'interview' && modules.length === 0) {
-      modules = interviewModules
+    const use = {
+      lesson: {_id, _type, visibility, state},
+      modules,
+      isStray: modules.length === 0 && STRAY_TYPES.includes(_type),
     }
-    const use = {lesson: {_id, _type, visibility, state}, modules}
 
     return [
       ...(lesson.isDirect ? [{...use, isSolution: false}] : []),
@@ -152,40 +174,65 @@ const parseFields = (fields: unknown) =>
   (typeof fields === 'string' ? JSON.parse(fields) : fields) || {}
 
 /** Every resource above `id`, keyed by the child it holds. */
-const getDatabaseParents = async (id: string) => {
+const getDatabaseParents = async (execute: Execute, id: string) => {
   const parents = new Map<string, DatabaseResource[]>()
-  const connection = await mysql.createConnection({
-    uri: process.env.COURSE_BUILDER_DATABASE_URL,
-  })
-  try {
-    let level = [id]
-    for (let depth = 0; level.length && depth < DATABASE_MAX_DEPTH; depth++) {
-      const [result] = await connection.execute(
-        `SELECT crr.resourceId AS childId, parent.id, parent.type, parent.fields
-         FROM zEW_ContentResourceResource crr
-         JOIN zEW_ContentResource parent ON crr.resourceOfId = parent.id
-         WHERE crr.resourceId IN (${level.map(() => '?').join(', ')})
-         AND crr.deletedAt IS NULL
-         AND parent.deletedAt IS NULL`,
-        level,
-      )
-      const rows = result as (DatabaseResource & {childId: string})[]
-      level.forEach((childId) => parents.set(childId, []))
-      for (const {childId, id, type, fields} of rows) {
-        parents.get(childId)?.push({id, type, fields: parseFields(fields)})
-      }
-      level = Array.from(new Set(rows.map((row) => row.id))).filter(
-        (parentId) => !parents.has(parentId),
-      )
+  let level = [id]
+  for (let depth = 0; level.length && depth < DATABASE_MAX_DEPTH; depth++) {
+    // The database ignores letter case and accents, so other spellings of an
+    // id match here. Name each child as its own row does.
+    const rows = await execute<DatabaseResource & {childId: string}>(
+      `SELECT COALESCE(child.id, crr.resourceId) AS childId,
+         parent.id, parent.type, parent.fields
+       FROM zEW_ContentResourceResource crr
+       JOIN zEW_ContentResource parent ON crr.resourceOfId = parent.id
+       LEFT JOIN zEW_ContentResource child ON crr.resourceId = child.id
+       WHERE crr.resourceId IN (${level.map(() => '?').join(', ')})
+       AND crr.deletedAt IS NULL
+       AND parent.deletedAt IS NULL`,
+      level,
+    )
+    level.forEach((childId) => parents.set(childId, []))
+    for (const {childId, id: parentId, type, fields} of rows) {
+      // Everything the first query finds holds the video we asked about.
+      const key = depth === 0 ? id : childId
+      const parent = {id: parentId, type, fields: parseFields(fields)}
+      parents.set(key, [...(parents.get(key) || []), parent])
     }
-  } finally {
-    await connection.end()
+    level = Array.from(new Set(rows.map((row) => row.id))).filter(
+      (parentId) => !parents.has(parentId),
+    )
   }
   return parents
 }
 
-const getDatabaseUses = async (id: string): Promise<VideoUse[]> => {
-  const parents = await getDatabaseParents(id)
+/** The first lesson of a tutorial, which is free to watch. */
+const getFirstDatabaseLesson = async (execute: Execute, tutorialId: string) => {
+  const rows = await execute<{id: string}>(
+    `SELECT lesson.id
+     FROM zEW_ContentResourceResource sectionLink
+     JOIN zEW_ContentResource section ON sectionLink.resourceId = section.id
+     JOIN zEW_ContentResourceResource lessonLink
+       ON lessonLink.resourceOfId = section.id
+     JOIN zEW_ContentResource lesson ON lessonLink.resourceId = lesson.id
+     WHERE sectionLink.resourceOfId = ?
+     AND section.type = 'section'
+     AND lesson.type IN ('post', 'lesson', 'exercise', 'explainer')
+     AND sectionLink.deletedAt IS NULL
+     AND section.deletedAt IS NULL
+     AND lessonLink.deletedAt IS NULL
+     AND lesson.deletedAt IS NULL
+     ORDER BY sectionLink.position ASC, lessonLink.position ASC
+     LIMIT 1`,
+    [tutorialId],
+  )
+  return rows.map(({id}) => ({_id: id}))
+}
+
+const getDatabaseUses = async (
+  execute: Execute,
+  id: string,
+): Promise<VideoUse[]> => {
+  const parents = await getDatabaseParents(execute, id)
   const parentsOf = (childId: string) => parents.get(childId) || []
 
   const modulesAbove = (
@@ -207,20 +254,14 @@ const getDatabaseUses = async (id: string): Promise<VideoUse[]> => {
     needsLessons: boolean,
   ): Promise<VideoUseModule> => {
     const slug = module.fields.slug || null
-    let lessons: {_id: string}[] | null = null
-    if (needsLessons) {
-      const tutorial = await getModule(slug)
-      if (tutorial?._id !== module.id) {
-        throw new Error('The tutorial for this video could not be read')
-      }
-      lessons = tutorial.lessons
-    }
     return {
       _id: module.id,
       moduleType: module.type,
       slug: slug && {current: slug},
       state: module.fields.state || null,
-      lessons,
+      lessons: needsLessons
+        ? await getFirstDatabaseLesson(execute, module.id)
+        : null,
       sameSlugIds: [],
     }
   }
@@ -272,21 +313,84 @@ const getDatabaseUses = async (id: string): Promise<VideoUse[]> => {
   return uses.flat()
 }
 
-const loadVideoUses = async (id: string): Promise<VideoUses> => {
-  const lookups = await Promise.allSettled([
-    getSanityUses(id),
-    ...(process.env.COURSE_BUILDER_DATABASE_URL ? [getDatabaseUses(id)] : []),
-  ])
-  for (const lookup of lookups) {
-    if (lookup.status === 'rejected') {
-      console.error('[getVideoUses] lookup failed:', lookup.reason)
+/** Every stored video that is this recording. */
+const getSanityCopies = async (playbackId: string): Promise<string[]> =>
+  await sanityClient.fetch(
+    groq`*[_type == 'videoResource' && ${isLive} && muxAsset.muxPlaybackId == $playbackId]._id`,
+    {playbackId},
+  )
+
+const getDatabaseCopies = async (execute: Execute, playbackId: string) => {
+  const rows = await execute<{id: string}>(
+    `SELECT id FROM zEW_ContentResource
+     WHERE type = 'videoResource'
+     AND deletedAt IS NULL
+     AND JSON_EXTRACT(fields, "$.muxPlaybackId") = ?`,
+    [playbackId],
+  )
+  return rows.map(({id}) => id)
+}
+
+const hasDatabase = () => Boolean(process.env.COURSE_BUILDER_DATABASE_URL)
+
+/** What these lookups found together, and whether they all worked. */
+const settle = async <T>(lookups: Promise<T[]>[]) => {
+  const results = await Promise.allSettled(lookups)
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      console.error('[getVideoUses] lookup failed:', result.reason)
     }
   }
   return {
-    uses: lookups.flatMap((lookup) =>
-      lookup.status === 'fulfilled' ? lookup.value : [],
+    found: results.flatMap((result) =>
+      result.status === 'fulfilled' ? result.value : [],
     ),
-    complete: lookups.every((lookup) => lookup.status === 'fulfilled'),
+    complete: results.every((result) => result.status === 'fulfilled'),
+  }
+}
+
+const getUsesOf = (id: string) =>
+  settle([
+    getSanityUses(id),
+    ...(hasDatabase()
+      ? [withCourseDatabase((execute) => getDatabaseUses(execute, id))]
+      : []),
+  ])
+
+const loadVideoUses = async ({
+  _id,
+  muxPlaybackId,
+}: Video): Promise<VideoUses> => {
+  const [own, sanityCopies] = await Promise.all([
+    getUsesOf(_id),
+    settle(muxPlaybackId ? [getSanityCopies(muxPlaybackId)] : []),
+  ])
+  // Finding a recording in the course database reads every video there, so
+  // ask only when no page shows this one.
+  const isShown = own.found.some((use) => !use.isStray)
+  const databaseCopies = await settle(
+    muxPlaybackId && hasDatabase() && !isShown
+      ? [
+          withCourseDatabase((execute) =>
+            getDatabaseCopies(execute, muxPlaybackId),
+          ),
+        ]
+      : [],
+  )
+  const copyIds = new Set([...sanityCopies.found, ...databaseCopies.found])
+  copyIds.delete(_id)
+  const copies = await Promise.all(Array.from(copyIds).map(getUsesOf))
+
+  return {
+    uses: [
+      ...own.found,
+      ...copies.flatMap(({found}) =>
+        found.map((use) => ({...use, isCopy: true})),
+      ),
+    ],
+    complete: [own, sanityCopies, databaseCopies, ...copies].every(
+      (lookup) => lookup.complete,
+    ),
   }
 }
 
@@ -297,22 +401,25 @@ const cache = new Map<string, {expiresAt: number; uses: Promise<VideoUses>}>()
 export const clearVideoUsesCache = () => cache.clear()
 
 /**
- * Every lesson, solution, tip and talk that shows this video. The answer is
- * about the content, not the viewer, so it is safe to remember for a minute.
+ * Every lesson, solution, tip and talk that shows this video or another copy
+ * of it. Pass a video that was loaded, never an id as a caller typed it. The
+ * answer is about the content, not the viewer, so it is safe to remember for
+ * a minute.
  */
-export const getVideoUses = async (id: string): Promise<VideoUses> => {
-  const cached = cache.get(id)
+export const getVideoUses = async (video: Video): Promise<VideoUses> => {
+  const key = `${video._id} ${video.muxPlaybackId}`
+  const cached = cache.get(key)
   if (cached && cached.expiresAt > Date.now()) return await cached.uses
 
-  const uses = loadVideoUses(id)
-  cache.delete(id)
-  cache.set(id, {expiresAt: Date.now() + CACHE_TTL_MS, uses})
+  const uses = loadVideoUses(video)
+  cache.delete(key)
+  cache.set(key, {expiresAt: Date.now() + CACHE_TTL_MS, uses})
   if (cache.size > CACHE_MAX_ENTRIES) {
     cache.delete(cache.keys().next().value as string)
   }
 
   const result = await uses
   // Don't remember a lookup that only half worked.
-  if (!result.complete && cache.get(id)?.uses === uses) cache.delete(id)
+  if (!result.complete && cache.get(key)?.uses === uses) cache.delete(key)
   return result
 }

@@ -61,7 +61,16 @@ describe('subtitles', () => {
   const query = (url: string) =>
     Object.fromEntries(new URL(url).searchParams) as Record<string, string>
   beforeEach(() => {
-    fetchContent.mockResolvedValue({transcript: {srt: 'subtitles'}})
+    // Sanity finds an id only when it is spelled exactly
+    fetchContent.mockImplementation(async (_query, {id}) =>
+      ['v1', 'v2', 'drafts.v1'].includes(id)
+        ? {
+            _id: id,
+            transcript: {srt: 'subtitles'},
+            muxAsset: {muxPlaybackId: `playback-${id}`},
+          }
+        : null,
+    )
   })
 
   test('are refused to a stranger and never cached for others', async () => {
@@ -71,8 +80,23 @@ describe('subtitles', () => {
     expect(res.statusCode).toBe(403)
     expect(res.body).toBeUndefined()
     expect(res.headers['Cache-Control']).toBe('private, no-store')
-    expect(fetchContent).not.toHaveBeenCalled()
+    expect(canViewVideo).toHaveBeenCalledWith(expect.anything(), {
+      _id: 'v1',
+      muxPlaybackId: 'playback-v1',
+    })
   })
+
+  test.each(['V1', 'v1 ', 'drafts.v1', 'versions.r1.v1', 'missing'])(
+    'are not found for %j, whoever asks',
+    async (id) => {
+      jest.mocked(canViewVideo).mockResolvedValue(true)
+      const url = signedSrtUrl('https://example.test', id)
+      const res = response()
+      await srt(request({id, ...query(url)}), res)
+      expect(res.statusCode).toBe(404)
+      expect(res.body).toBeUndefined()
+    },
+  )
 
   test('are given to someone who may watch', async () => {
     jest.mocked(canViewVideo).mockResolvedValue(true)
@@ -116,7 +140,7 @@ describe('subtitles', () => {
 
 describe('download addresses', () => {
   beforeEach(() => {
-    fetchContent.mockResolvedValue(['v1', 'v1-copy'])
+    fetchContent.mockResolvedValue(['drafts.v1', 'v1', 'v1-copy'])
     jest.mocked(loadUserForToken).mockResolvedValue(undefined)
   })
 
@@ -127,10 +151,11 @@ describe('download addresses', () => {
     expect(res.statusCode).toBe(401)
     expect(JSON.stringify(res.body)).not.toContain('stream.mux.com')
     expect(fetchMux).not.toHaveBeenCalled()
-    expect(canViewVideo).toHaveBeenCalledWith(
-      expect.anything(),
-      'v1',
-      'v1-copy',
+    expect(jest.mocked(canViewVideo).mock.calls.map((call) => call[1])).toEqual(
+      [
+        {_id: 'v1', muxPlaybackId: 'playback'},
+        {_id: 'v1-copy', muxPlaybackId: 'playback'},
+      ],
     )
   })
 
@@ -174,8 +199,8 @@ describe('download addresses', () => {
     )
   })
 
-  test('are not found for an unknown playback id', async () => {
-    fetchContent.mockResolvedValue([])
+  test.each([[[]], [['drafts.v1']]])('are not found for %j', async (ids) => {
+    fetchContent.mockResolvedValue(ids)
     const res = response()
     await download(request({playbackId: 'playback'}), res)
     expect(res.statusCode).toBe(404)

@@ -5,7 +5,10 @@ const videoThumb = async (req: NextApiRequest, res: NextApiResponse) => {
   if (req.method === 'GET') {
     const videoResourceId = req.query.videoResourceId as string
     const videoResource = await getVideoResource(videoResourceId)
-    const url = `https://image.mux.com/${videoResource?.muxPlaybackId}/thumbnail.png?width=960&height=768&fit_mode=preserve&time=0`
+    if (!videoResource) {
+      return res.status(404).end()
+    }
+    const url = `https://image.mux.com/${videoResource.muxPlaybackId}/thumbnail.png?width=960&height=768&fit_mode=preserve&time=0`
 
     // load an image binary via fetch
     const response = await fetch(url)

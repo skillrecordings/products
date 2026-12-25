@@ -38,7 +38,14 @@ const sectionsQuery = groq`*[_type == "module" && moduleType == 'section'] | ord
 export const getAllSections = async () =>
   await sanityClient.fetch(sectionsQuery)
 
-export const getSection = async (slug: string) => {
+/**
+ * A section by slug. More than one can have it, so pass the `listedId` that
+ * `findInModule` gives when the module is known.
+ */
+export const getSection = async (slug: string, listedId?: string) =>
+  (listedId && (await findSection(slug, listedId))) || (await findSection(slug))
+
+const findSection = async (slug: string, id: string | null = null) => {
   if (process.env.COURSE_BUILDER_DATABASE_URL) {
     let connection: any = null
     try {
@@ -51,9 +58,9 @@ export const getSection = async (slug: string) => {
          AND deletedAt IS NULL`,
         [slug],
       )
+      const sectionRow = (rows as any[]).find((row) => !id || row.id === id)
 
-      if (Array.isArray(rows) && rows.length > 0) {
-        const sectionRow = rows[0] as any
+      if (sectionRow) {
         const fields =
           typeof sectionRow.fields === 'string'
             ? JSON.parse(sectionRow.fields)
@@ -139,7 +146,7 @@ export const getSection = async (slug: string) => {
   }
 
   return await sanityClient.fetch(
-    groq`*[_type == "section" && slug.current == $slug][0]{
+    groq`*[_type == "section" && slug.current == $slug && _id == coalesce($id, _id)][0]{
         "id": _id,
         _type,
         title,
@@ -180,6 +187,6 @@ export const getSection = async (slug: string) => {
         "resources": resources[@->._type in ['linkResource']]->,
         "image": image.asset->url
     }`,
-    {slug: `${slug}`},
+    {slug: `${slug}`, id},
   )
 }

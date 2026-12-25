@@ -10,7 +10,13 @@ import {
   type Viewer,
   type ViewerRequest,
 } from './viewer'
-import {getVideoUses, type VideoUse, type VideoUseModule} from './video-uses'
+import {isDraftId} from '../utils/draft-id'
+import {
+  getVideoUses,
+  type Video,
+  type VideoUse,
+  type VideoUseModule,
+} from './video-uses'
 
 /** Module types whose lessons are free reading, not something you buy. */
 const OPEN_MODULE_TYPES = ['book', 'chapter']
@@ -24,23 +30,42 @@ const isGated = (module: VideoUseModule) =>
 const isPaid = (module: VideoUseModule) =>
   isGated(module) && module.moduleType !== 'tutorial'
 
+const isBehindModule = (use: VideoUse) => use.modules.some(isGated)
+
+const isTipOrTalk = ({lesson}: VideoUse) =>
+  lesson._type === 'tip' || lesson._type === 'talk'
+
+/** Shown by lessons that no module lists, and by nothing else. */
+const isOnlyStray = (uses: VideoUse[]) =>
+  uses.length > 0 && uses.every((use) => use.isStray)
+
 /**
  * May this viewer watch a video with these uses? Yes if any one use is
- * something they may see, or if no use puts it behind a module at all.
+ * something they may see, or if no use puts it behind a module at all. A
+ * video that only stray lessons show is for staff.
+ *
+ * Another copy's use can let someone in, and can close a video that no page
+ * shows. It never closes one that is shown openly.
  */
 export const canViewVideoUses = (
   uses: VideoUse[],
   viewer: Viewer & {purchasedModules?: any[]},
 ): boolean => {
+  const can = (input: {module?: any; lesson?: any; isSolution?: boolean}) =>
+    getCurrentAbility({...viewer, ...input}).can('view', 'Content')
+
+  const ownUses = uses.filter((use) => !use.isCopy)
+  const isShownOpenly =
+    !ownUses.some(isBehindModule) &&
+    ownUses.some((use) => !use.isStray && !isTipOrTalk(use))
+  if (isShownOpenly) return true
+
   const gatedModules = uses.flatMap((use) => use.modules.filter(isGated))
-  if (gatedModules.length === 0) return true
+  if (gatedModules.length === 0) return !isOnlyStray(uses) || can({})
 
   // A draft tutorial, or a draft with a free first lesson, must not open a
   // video that a published module sells.
   const isSold = gatedModules.some((m) => isPaid(m) && isPublished(m.state))
-
-  const can = (input: {module?: any; lesson?: any; isSolution?: boolean}) =>
-    getCurrentAbility({...viewer, ...input}).can('view', 'Content')
 
   /** Access that comes from a purchase or a role, never from a free rule. */
   const canByPurchase = (_id: string, moduleType: string | null) =>
@@ -51,8 +76,9 @@ export const canViewVideoUses = (
       },
     })
 
-  return uses.some(({lesson, isSolution, solutionVisibility, modules}) => {
-    if (lesson._type === 'tip' || lesson._type === 'talk') {
+  return uses.some((use) => {
+    const {lesson, isSolution, solutionVisibility, modules} = use
+    if (isTipOrTalk(use)) {
       return can({lesson: isPublished(lesson.state) ? lesson : undefined})
     }
 
@@ -77,34 +103,44 @@ export const canViewVideoUses = (
 }
 
 /**
- * Decide from the video's id and the viewer alone. A lesson, module or
- * solution value sent by a caller is never part of the answer. Pass every id
- * when one recording is stored more than once.
+ * Decide from the stored video and the viewer alone. A lesson, module or
+ * solution value sent by a caller is never part of the answer.
  *
  * Throws when the content can't be read: a failed lookup is something to
  * retry, not a reason to tell a buyer they have no access.
  */
 export const canViewVideo = async (
   viewer: Viewer,
-  ...ids: string[]
+  video: Video,
 ): Promise<boolean> => {
-  const lookups = await Promise.all(ids.map(getVideoUses))
-  const uses = lookups.flatMap((lookup) => lookup.uses)
-  const complete = lookups.every((lookup) => lookup.complete)
+  if (isDraftId(video._id)) return false
 
-  const hasGate = uses.some((use) => use.modules.some(isGated))
-  const isTipOrTalk = uses.some(
-    ({lesson}) =>
-      ['tip', 'talk'].includes(lesson._type) && isPublished(lesson.state),
+  const {uses, complete} = await getVideoUses(video)
+  const hasGate = uses.some(isBehindModule)
+  const isPublishedTipOrTalk = uses.some(
+    (use) => isTipOrTalk(use) && isPublished(use.lesson.state),
   )
-  if (!complete && !hasGate && !isTipOrTalk) {
+  if (!complete && !hasGate && !isPublishedTipOrTalk) {
     throw new Error('Unable to check access to this video')
   }
-  const isInNoModule =
-    uses.length > 0 && uses.every((use) => use.modules.length === 0)
-  if (isInNoModule && !isTipOrTalk) {
+
+  if (isOnlyStray(uses)) {
+    const canView = canViewVideoUses(uses, viewer)
+    if (!canView) {
+      console.warn(
+        `[canViewVideo] locked: ${video._id} is only in lessons with no module`,
+      )
+    }
+    return canView
+  }
+  if (uses.length === 0) {
+    console.warn(`[canViewVideo] open: ${video._id} is used by nothing`)
+  } else if (
+    !isPublishedTipOrTalk &&
+    uses.every((use) => use.modules.length === 0)
+  ) {
     console.warn(
-      `[canViewVideo] open: ${ids.join(', ')} is in a lesson with no module`,
+      `[canViewVideo] open: ${video._id} is in a lesson with no module`,
     )
   }
 
@@ -130,8 +166,8 @@ export const getVideoForViewer = async (
   id: string,
 ): Promise<VideoResource | null> => {
   try {
-    const canView = await canViewVideo(await getViewer(req), id)
-    return canView ? await getVideoResource(id) : null
+    const video = await getVideoResource(id)
+    return (await canViewVideo(await getViewer(req), video)) ? video : null
   } catch (error) {
     console.error('[getVideoForViewer] failed:', error)
     return null

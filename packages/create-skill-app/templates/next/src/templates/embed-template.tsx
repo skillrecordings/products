@@ -13,6 +13,7 @@ import MuxPlayer, {
   type MuxPlayerProps,
 } from '@mux/mux-player-react'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
+import {VideoLoadError} from '@skillrecordings/skill-lesson/video/video-load-error'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {useRouter} from 'next/router'
 import pluralize from 'pluralize'
@@ -32,7 +33,7 @@ export type VideoEmbedPageProps = {
   theme: 'light' | 'dark'
   login: LoginTemplateProps
   videoResource?: {
-    _id?: string
+    _id: string
     muxPlaybackId?: string | null
     transcript?: string | null | any
   }
@@ -115,7 +116,7 @@ type VideoProps = Pick<VideoEmbedPageProps, 'theme'> & {
   abilityRules: any
   subscriber?: any // Subscriber
   videoResource?: {
-    _id?: string
+    _id: string
     muxPlaybackId?: string | null
     transcript?: string | null | any
   }
@@ -170,7 +171,6 @@ const Video: React.FC<
     const {
       data: videoResource,
       status: videoResourceStatus,
-      isFetching: isFetchingVideoResource,
       refetch: refetchVideoResource,
     } = trpc.videoResource.byId.useQuery(
       {id: Boolean(canShowVideo) ? videoResourceId : ''},
@@ -178,19 +178,15 @@ const Video: React.FC<
         refetchOnWindowFocus: true,
         staleTime: 5000,
         refetchInterval: 5000,
-        placeholderData: initialVideoResource,
-        initialData: initialVideoResource,
+        // Nothing here means the page couldn't load it, not that it's locked.
+        initialData: initialVideoResource || undefined,
         enabled: canShowVideo,
       },
     )
 
     const {data: session} = useSession()
 
-    const isLoadingVideo =
-      canShowVideo &&
-      !videoResource &&
-      isFetchingVideoResource &&
-      videoResourceStatus !== 'error'
+    const isLoadingVideo = canShowVideo && videoResourceStatus === 'loading'
 
     return abilityRulesStatus !== 'success' || isLoadingVideo ? (
       <Spinner className="h-8 w-8 sm:h-10 sm:w-10" />
@@ -206,6 +202,8 @@ const Video: React.FC<
               video_title: lesson.title,
             }}
           />
+        ) : canShowVideo && videoResourceStatus === 'error' ? (
+          <VideoLoadError onRetry={refetchVideoResource} />
         ) : (
           <div className="flex w-full max-w-lg flex-col px-5">
             <div>

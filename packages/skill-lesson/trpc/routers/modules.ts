@@ -3,6 +3,7 @@ import {publicProcedure, router} from '../trpc.server'
 import {getModule} from '../../lib/modules'
 import {getSection} from '../../lib/sections'
 import {getLesson} from '../../lib/lesson-resource'
+import {findInModule} from '../../utils/find-in-module'
 import {defineRulesForPurchases} from '../../utils/ability'
 import {getPurchasedModules, getViewer} from '../../lib/viewer'
 
@@ -22,11 +23,15 @@ export const modulesRouter = router({
       const viewer = await getViewer(ctx.req)
       const module = input.moduleSlug && (await getModule(input.moduleSlug))
 
+      const {sectionId, lessonId} = findInModule(module, {
+        section: input.sectionSlug,
+        lesson: input.lessonSlug,
+      })
       const lesson = input.lessonSlug
-        ? await getLesson(input.lessonSlug)
+        ? await getLesson(input.lessonSlug, lessonId)
         : undefined
       const section = input.sectionSlug
-        ? await getSection(input.sectionSlug)
+        ? await getSection(input.sectionSlug, sectionId)
         : undefined
 
       return defineRulesForPurchases({
