@@ -8,10 +8,14 @@ import {MDXRemoteProps, MDXRemoteSerializeResult} from 'next-mdx-remote'
 import MDX from '../markdown/mdx'
 import {cn} from '../utils/cn'
 import {Lesson} from '../schemas/lesson'
+import {Button} from '@skillrecordings/ui'
 
 export const LessonDescription: React.FC<{
   lessonMDXBody?: MDXRemoteSerializeResult
   lessonBodyPreview?: MDXRemoteSerializeResult
+  /** For a page that fetches the body. The preview stays up until it's ready. */
+  lessonBodyStatus?: 'loading' | 'failed' | 'ready'
+  onRetryLessonBody?: () => unknown
   productName: string
   loadingIndicator: React.ReactElement
   mdxComponents?: MDXRemoteProps['components']
@@ -42,6 +46,8 @@ export const LessonDescription: React.FC<{
   },
   lessonMDXBody,
   lessonBodyPreview,
+  lessonBodyStatus = 'ready',
+  onRetryLessonBody,
   mdxComponents = {},
   className,
 }) => {
@@ -49,17 +55,24 @@ export const LessonDescription: React.FC<{
   const {lesson, module} = useLesson()
   const {body} = lesson
 
-  const displayedBody = canShowVideo ? body : take(body, 3)
-  const mdx = canShowVideo ? lessonMDXBody : lessonBodyPreview
+  const isReady = lessonBodyStatus === 'ready'
+  const isFailed = lessonBodyStatus === 'failed'
+  const isLoading =
+    lessonBodyStatus === 'loading' ||
+    (!canShowVideo && loadingUserStatus && !isFailed)
+
+  const canShowBody = canShowVideo && isReady
+  const displayedBody = canShowBody ? body : take(body, 3)
+  const mdx = canShowBody ? lessonMDXBody : lessonBodyPreview
 
   return (
     <div data-lesson-description="">
       <div
         data-content=""
         className={cn(className)}
-        data-content-visible={canShowVideo.toString()}
+        data-content-visible={canShowBody.toString()}
       >
-        {lessonMDXBody ? (
+        {lessonMDXBody || lessonBodyPreview ? (
           <MDX
             contents={mdx as MDXRemoteSerializeResult}
             components={mdxComponents}
@@ -71,8 +84,16 @@ export const LessonDescription: React.FC<{
           />
         )}
       </div>
-      {!canShowVideo && loadingUserStatus && loadingRenderer(lesson)}
-      {!canShowVideo && !loadingUserStatus && (
+      {isLoading && loadingRenderer(lesson)}
+      {isFailed && (
+        <div data-cta="" role="alert" className="flex-wrap gap-4">
+          <p>We couldn't load the rest of this {lesson._type}.</p>
+          <Button type="button" onClick={() => onRetryLessonBody?.()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {!canShowVideo && !isLoading && !isFailed && (
         <div data-cta="">
           {module.moduleType === 'workshop' ? (
             proCtaRenderer(lesson, productName)
