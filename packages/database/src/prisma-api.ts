@@ -4,6 +4,7 @@ import {
   FoldedEmailCollisionError,
   normalizeEmailIdentity,
 } from './email-identity'
+import {UpgradeNotSavedError} from './upgrade-not-saved'
 import {v4 as uuidv4} from 'uuid'
 import {Prisma, Purchase, PurchaseUserTransferState, User} from '@prisma/client'
 import {Inngest} from 'inngest'
@@ -588,6 +589,17 @@ export function getSdk(
         },
       })
     },
+    /**
+     * Which of these purchases were already upgraded. Each can be only once,
+     * whatever became of the upgrade: refunded, given away or another product.
+     */
+    async getUpgradedPurchaseIds(purchaseIds: string[]): Promise<string[]> {
+      const upgrades = await ctx.prisma.purchase.findMany({
+        where: {upgradedFromId: {in: purchaseIds}},
+        select: {upgradedFromId: true},
+      })
+      return upgrades.flatMap(({upgradedFromId}) => upgradedFromId ?? [])
+    },
     async createMerchantChargeAndPurchase(options: {
       userId: string
       productId: string
@@ -622,21 +634,25 @@ export function getSdk(
         usedCouponId,
       } = options
 
-      const existingMerchantCharge = await ctx.prisma.merchantCharge.findFirst({
-        where: {
-          identifier: stripeChargeId,
-        },
-      })
+      const findPurchaseForCharge = async () => {
+        const existingMerchantCharge =
+          await ctx.prisma.merchantCharge.findFirst({
+            where: {
+              identifier: stripeChargeId,
+            },
+          })
+        return existingMerchantCharge
+          ? await ctx.prisma.purchase.findFirst({
+              where: {merchantChargeId: existingMerchantCharge.id},
+            })
+          : null
+      }
 
       // check if a purchase already exists for this Stripe Merchant Charge
       // ID. if so, return that instead of trying to recreate all of the
       // records. this will avoid unique identifier errors and duplicate
       // records.
-      const existingPurchaseForCharge = existingMerchantCharge
-        ? await ctx.prisma.purchase.findFirst({
-            where: {merchantChargeId: existingMerchantCharge?.id},
-          })
-        : null
+      const existingPurchaseForCharge = await findPurchaseForCharge()
 
       // EARLY RETURN with the existing purchase in case the webhook is being re-run
       if (existingPurchaseForCharge) {
@@ -807,25 +823,29 @@ export function getSdk(
         },
       })
 
-      if (coupon) {
+      try {
         const [newPurchase] = await ctx.prisma.$transaction([
           purchase,
           merchantCharge,
-          coupon,
+          ...(coupon ? [coupon] : []),
           purchaseUserTransfer,
           merchantSession,
         ])
 
         return newPurchase
-      } else {
-        const [newPurchase] = await ctx.prisma.$transaction([
-          purchase,
-          merchantCharge,
-          purchaseUserTransfer,
-          merchantSession,
-        ])
+      } catch (error) {
+        if (!upgradedFromPurchaseId) throw error
+        // Stripe can deliver one event twice at the same moment. The slower
+        // one fails here, though its purchase is saved. Never refund that.
+        const saved = await findPurchaseForCharge()
+        if (saved) return saved
 
-        return newPurchase
+        const upgrade = await ctx.prisma.purchase.findFirst({
+          where: {upgradedFromId: upgradedFromPurchaseId},
+          select: {id: true},
+        })
+        if (!upgrade) throw error
+        throw new UpgradeNotSavedError(productId, upgradedFromPurchaseId)
       }
     },
     async findOrCreateMerchantCustomer({

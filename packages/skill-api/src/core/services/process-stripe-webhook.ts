@@ -3,6 +3,7 @@ import {hasSkillSecret} from './skill-secret'
 import {IncomingRequest, OutgoingResponse} from '../index'
 import {
   FoldedEmailCollisionError,
+  UpgradeNotSavedError,
   getSdk,
   prisma,
   type Purchase,
@@ -387,6 +388,7 @@ export const processStripeWebhook = async (
 
   const {
     updatePurchaseStatusForCharge,
+    getUpgradedPurchaseIds,
     findOrCreateUser,
     transferPurchasesToNewUser,
   } = getSdk()
@@ -422,10 +424,28 @@ export const processStripeWebhook = async (
     } catch (error) {
       const paymentStatus = eventObject.payment_status
       if (
-        !(error instanceof FoldedEmailCollisionError) ||
+        !(
+          error instanceof FoldedEmailCollisionError ||
+          error instanceof UpgradeNotSavedError
+        ) ||
         paymentStatus === 'unpaid'
       )
         throw error
+
+      const upgradeNotSaved =
+        error instanceof UpgradeNotSavedError
+          ? {
+              productId: error.productId,
+              upgradedFromPurchaseId: error.upgradedFromPurchaseId,
+            }
+          : undefined
+      if (upgradeNotSaved) {
+        console.error('Paid upgrade not saved: refund this payment', {
+          checkoutSessionId: stripeIdentifier,
+          ...upgradeNotSaved,
+          eventId: event.id,
+        })
+      }
 
       const {email, productIdentifier} = await getPurchaseInfo(stripeIdentifier)
       if (!email) throw error
@@ -440,7 +460,10 @@ export const processStripeWebhook = async (
         productId: productIdentifier,
         livemode: event.livemode,
         paymentStatus,
+        alreadyUpgradedPurchaseId: upgradeNotSaved?.upgradedFromPurchaseId,
       })
+      if (upgradeNotSaved)
+        return {status: 200, body: {refused: true, alerted: true}}
       console.error('Paid purchase refused; support alerted', {
         errorName: error.name,
         eventId: event.id,
@@ -539,6 +562,16 @@ export const processStripeWebhook = async (
           status: 200,
           body: 'not handled: course-builder charge',
         }
+      }
+      // The refund of a paid upgrade that couldn't be saved, so there is no
+      // purchase to update.
+      const upgradedFrom = eventObject.metadata?.upgradedFromPurchaseId
+      if (
+        String(error?.message).startsWith(NO_PURCHASE_FOUND_FOR_CHARGE) &&
+        upgradedFrom &&
+        (await getUpgradedPurchaseIds([upgradedFrom])).length > 0
+      ) {
+        return {status: 200, body: 'not handled: upgrade was never saved'}
       }
       throw error
     }

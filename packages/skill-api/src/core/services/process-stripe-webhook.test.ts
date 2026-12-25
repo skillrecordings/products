@@ -8,7 +8,10 @@ import {
   NO_ASSOCIATED_PRODUCT,
   recordNewPurchase,
 } from '@skillrecordings/commerce-server'
-import {FoldedEmailCollisionError} from '@skillrecordings/database'
+import {
+  FoldedEmailCollisionError,
+  UpgradeNotSavedError,
+} from '@skillrecordings/database'
 import {PURCHASE_TAGGING_FAILED_EVENT} from '@skillrecordings/inngest'
 import {Inngest} from 'inngest'
 import nodeFetch from 'node-fetch'
@@ -17,13 +20,18 @@ import {postSaleToSlack} from '../../server'
 import {convertkitTagPurchase} from './convertkit'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
+const mockGetUpgradedPurchaseIds = jest.fn()
 const {Response} = jest.requireActual<typeof import('node-fetch')>('node-fetch')
 
 jest.mock('@skillrecordings/database', () => ({
   FoldedEmailCollisionError: jest.requireActual(
     '../../../../database/src/email-identity',
   ).FoldedEmailCollisionError,
+  UpgradeNotSavedError: jest.requireActual(
+    '../../../../database/src/upgrade-not-saved',
+  ).UpgradeNotSavedError,
   getSdk: () => ({
+    getUpgradedPurchaseIds: mockGetUpgradedPurchaseIds,
     updatePurchaseStatusForCharge: mockUpdatePurchaseStatusForCharge,
     findOrCreateUser: jest.fn(),
     transferPurchasesToNewUser: jest.fn(),
@@ -491,6 +499,73 @@ describe('checkout refusal alerts', () => {
   })
 })
 
+describe('a paid upgrade that could not be saved', () => {
+  const deliver = (paymentStatus = 'paid') => {
+    const event = checkoutCompleted(LEGACY_METADATA)
+    event.data.object.payment_status = paymentStatus
+    jest
+      .mocked(recordNewPurchase)
+      .mockRejectedValueOnce(new UpgradeNotSavedError('product-1', 'old-1'))
+    process.env.SKILL_SECRET = 'test-secret'
+    return receiveInternalStripeWebhooks({
+      params: {
+        req: {headers: {'x-skill-secret': 'test-secret'}, body: {event}},
+        options: {nextAuthOptions: undefined},
+      } as any,
+      paymentOptions,
+    })
+  }
+  const logged = [
+    'Paid upgrade not saved: refund this payment',
+    {
+      checkoutSessionId: 'cs_test_1',
+      productId: 'product-1',
+      upgradedFromPurchaseId: 'old-1',
+      eventId: 'evt_1',
+    },
+  ]
+  let log: jest.SpyInstance
+  beforeEach(() => {
+    log = jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => log.mockRestore())
+
+  it('is logged once, tells support to refund, and is not sent again', async () => {
+    await expect(deliver()).resolves.toEqual({
+      status: 200,
+      body: {refused: true, alerted: true},
+    })
+    expect(log.mock.calls).toEqual([logged])
+    expect(jest.mocked(sendPostmarkEmail).mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          to: 'support@example.test',
+          subject:
+            'ACTION: paid, unfulfilled (already upgraded): epic-web evt_1',
+          text: expect.stringMatching(
+            /Checkout session ID: cs_test_1[^]*upgrade purchase old-1[^]*Refund the payment today\.$/,
+          ),
+        }),
+      ],
+    ])
+  })
+
+  it('is logged the same way when Stripe sends it again', async () => {
+    jest.mocked(sendPostmarkEmail).mockRejectedValueOnce(new Error('down'))
+    await expect(deliver()).resolves.toMatchObject({status: 500})
+    await expect(deliver()).resolves.toMatchObject({status: 200})
+    expect(log.mock.calls.filter(([text]) => text === logged[0])).toEqual([
+      logged,
+      logged,
+    ])
+  })
+
+  it('is only an error while nothing was paid', async () => {
+    await expect(deliver('unpaid')).resolves.toMatchObject({status: 500})
+    expect(sendPostmarkEmail).not.toHaveBeenCalled()
+  })
+})
+
 describe('checkout fulfilment failures', () => {
   it('still acknowledges an unassociated product at the direct endpoint', async () => {
     jest.mocked(recordNewPurchase).mockRejectedValueOnce(
@@ -591,6 +666,32 @@ describe('charge.refunded', () => {
       status: 200,
       body: 'not handled: course-builder charge',
     })
+  })
+
+  it('answers 200 for the refund of an upgrade that was never saved', async () => {
+    noPurchase()
+    mockGetUpgradedPurchaseIds.mockResolvedValueOnce(['old-1'])
+    await expect(
+      processStripeWebhook(
+        chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
+        options,
+      ),
+    ).resolves.toEqual({
+      status: 200,
+      body: 'not handled: upgrade was never saved',
+    })
+    expect(mockGetUpgradedPurchaseIds).toHaveBeenCalledWith(['old-1'])
+  })
+
+  it('still fails for an upgrade that may yet be saved', async () => {
+    noPurchase()
+    mockGetUpgradedPurchaseIds.mockResolvedValueOnce([])
+    await expect(
+      processStripeWebhook(
+        chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
+        options,
+      ),
+    ).rejects.toThrow('no-purchase-found-for-charge')
   })
 
   it('still updates a Course Builder charge this app does have a purchase for', async () => {

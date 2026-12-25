@@ -166,7 +166,7 @@ export const pricing = router({
         upgradeFromPurchaseId: requestedUpgradeId,
         autoApplyPPP,
       } = input
-      const {getPurchasesForUser} = getSdk()
+      const {getPurchasesForUser, getUpgradedPurchaseIds} = getSdk()
       const token = await getToken({req: ctx.req})
       const verifiedUserId = token?.sub
       const purchases = getValidPurchases(
@@ -192,7 +192,7 @@ export const pricing = router({
           productId,
           purchases,
         })
-        const restrictedPurchase = purchases.find(
+        const restrictedPurchases = purchases.filter(
           (purchase) =>
             purchase.productId === productId &&
             purchase.status === 'Restricted',
@@ -201,8 +201,14 @@ export const pricing = router({
           (purchase) =>
             purchase.productId === productId && purchase.status === 'Valid',
         )
-        if (restrictedPurchase && !hasFullAccess) {
-          upgradeFromPurchaseId = restrictedPurchase.id
+        if (restrictedPurchases.length > 0 && !hasFullAccess) {
+          // Checkout refuses to lift one purchase twice, so don't offer it.
+          const lifted = await getUpgradedPurchaseIds(
+            restrictedPurchases.map(({id}) => id),
+          )
+          upgradeFromPurchaseId = restrictedPurchases.find(
+            ({id}) => !lifted.includes(id),
+          )?.id
         }
       }
 

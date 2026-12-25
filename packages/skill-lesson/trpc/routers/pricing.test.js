@@ -53,6 +53,7 @@ const coupon = {id: 'synthetic-coupon', product: {id: productId}}
 const getPurchasesForUser = jest.fn()
 const availableUpgradesForProduct = jest.fn()
 const getDefaultCoupon = jest.fn()
+const getUpgradedPurchaseIds = jest.fn()
 
 beforeEach(() => {
   jest.resetAllMocks()
@@ -61,6 +62,7 @@ beforeEach(() => {
     getPurchasesForUser,
     availableUpgradesForProduct,
     getDefaultCoupon,
+    getUpgradedPurchaseIds,
   })
   getPurchasesForUser.mockImplementation(async (userId) => {
     if (userId === undefined) return []
@@ -68,6 +70,7 @@ beforeEach(() => {
     throw new Error('Pricing selected a user not present in the session')
   })
   availableUpgradesForProduct.mockResolvedValue([])
+  getUpgradedPurchaseIds.mockResolvedValue([])
   getDefaultCoupon.mockResolvedValue({defaultCoupon: coupon})
   getAllProducts.mockResolvedValue([{productId}])
   getActiveMerchantCoupon.mockResolvedValue({})
@@ -122,3 +125,23 @@ describe.each(variants)(
     })
   },
 )
+
+it.each([
+  ['the only copy, already lifted', ['a'], ['a'], undefined],
+  ['two copies, one already lifted', ['a', 'b'], ['a'], 'b'],
+  ['a copy never lifted', ['a'], [], 'a'],
+])('offers a lift only where checkout allows it: %s', async (...row) => {
+  const [, owned, lifted, offered] = row
+  getToken.mockResolvedValue({sub: sessionUserId})
+  getPurchasesForUser.mockResolvedValue(
+    owned.map((id) => ({...ownPurchase, id})),
+  )
+  getUpgradedPurchaseIds.mockResolvedValue(lifted)
+  await pricing
+    .createCaller({req: {headers: {}, cookies: {}}})
+    .formatted({productId, quantity: 1})
+  expect(getUpgradedPurchaseIds).toHaveBeenCalledWith(owned)
+  expect(formatPricesForProduct.mock.calls[0][0].upgradeFromPurchaseId).toBe(
+    offered,
+  )
+})

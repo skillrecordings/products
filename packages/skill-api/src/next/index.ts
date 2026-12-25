@@ -116,6 +116,12 @@ async function SkillRecordingsNextHandler(
       return res.end()
     }
     res.json({url: handler.redirect})
+  } else if (
+    handler.headers?.some(
+      ({key, value}) => key === 'Content-Type' && value.startsWith('text/html'),
+    )
+  ) {
+    res.send(handler.body)
   } else {
     res.json(handler.body)
   }
