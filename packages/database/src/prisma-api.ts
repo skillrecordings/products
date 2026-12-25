@@ -217,12 +217,10 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
-        // Stripe reports a refund of part of a charge the same way. A team
-        // keeps its purchase until the whole charge is refunded.
-        const purchasesToUpdate =
-          status === 'Refunded' && !charge.refunded
-            ? purchases.filter((item) => !item.bulkCouponId)
-            : purchases
+        // Stripe reports a refund of part of a charge the same way. Its own
+        // flag says when all of it has gone back, whatever the currency.
+        const isPartialRefund = status === 'Refunded' && !charge.refunded
+        const purchasesToUpdate = isPartialRefund ? [] : purchases
 
         const activeStatuses = ['Valid', 'Restricted']
         const revokesAccess = status === 'Refunded' || status === 'Disputed'
@@ -233,16 +231,18 @@ export function getSdk(
           : []
         // Preserve terminal parent states but revoke any active children left
         // by legacy refunds. Publish only after all eligible rows are updated.
-        const [, , updatedPurchase] = await ctx.prisma.$transaction([
+        const [, , , updatedPurchase] = await ctx.prisma.$transaction([
           ctx.prisma.merchantCharge.update({
             where: {identifier: chargeId},
             data: {
               amount: charge.amount,
               net: charge.balance_transaction.net,
               fee: charge.balance_transaction.fee,
-              refundAmount: charge.amount_refunded,
             },
           }),
+          // Events can arrive late or together, so never lower the total.
+          ctx.prisma
+            .$executeRaw`UPDATE MerchantCharge SET refundAmount = GREATEST(refundAmount, ${charge.amount_refunded}) WHERE identifier = ${chargeId}`,
           ctx.prisma.purchase.updateMany({
             where: {
               id: {in: purchasesToUpdate.map(({id}) => id)},
@@ -265,7 +265,7 @@ export function getSdk(
               ]
             : []),
         ])
-        if (process.env.INNGEST_EVENT_KEY && purchasesToUpdate.length) {
+        if (process.env.INNGEST_EVENT_KEY && !isPartialRefund) {
           const inngest = new Inngest({
             id:
               process.env.INNGEST_APP_NAME ||
