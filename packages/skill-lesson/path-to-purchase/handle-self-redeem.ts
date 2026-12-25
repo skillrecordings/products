@@ -5,11 +5,14 @@
  * @param {(params) => void} callback function to be called after attempting coupon redemption
  */
 import type {Purchase} from '@skillrecordings/database'
-import {redeemFullPriceCoupon} from './redeem-full-price-coupon'
+import {
+  redeemFullPriceCoupon,
+  type RedeemProblem,
+} from './redeem-full-price-coupon'
 
 type CallbackParams =
   | {status: 'success'; redeemedPurchase: Purchase}
-  | {status: 'failed'; error: string}
+  | {status: 'failed'; problem: RedeemProblem}
 
 export async function handleSelfRedeem(
   email: string,
@@ -19,16 +22,17 @@ export async function handleSelfRedeem(
 ) {
   const productIds = productId ? [productId] : []
 
-  const {purchase: redeemedPurchase} = await redeemFullPriceCoupon({
+  const result = await redeemFullPriceCoupon({
     email,
     couponId: bulkCouponId,
     productIds,
     sendEmail: false,
   })
-  if (redeemedPurchase && !redeemedPurchase.error) {
-    await fetch('/api/auth/session?update')
-    callback({status: 'success', redeemedPurchase})
+  if (result.problem) {
+    callback({status: 'failed', problem: result.problem})
   } else {
-    callback({status: 'failed', error: redeemedPurchase.message})
+    // The seat is theirs already, so go on even if this fails.
+    await fetch('/api/auth/session?update').catch(() => {})
+    callback({status: 'success', redeemedPurchase: result.purchase})
   }
 }

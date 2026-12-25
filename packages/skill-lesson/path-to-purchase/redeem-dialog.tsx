@@ -4,7 +4,11 @@ import {useFormik} from 'formik'
 import Balancer from 'react-wrap-balancer'
 import * as Yup from 'yup'
 import {useRouter} from 'next/router'
-import {redeemFullPriceCoupon} from './redeem-full-price-coupon'
+import {
+  redeemFullPriceCoupon,
+  type RedeemProblem,
+} from './redeem-full-price-coupon'
+import {RedeemProblemMessage} from './redeem-problem-message'
 import {useSession} from 'next-auth/react'
 import Image from 'next/image'
 import {cn} from '@skillrecordings/ui/utils/cn'
@@ -47,6 +51,7 @@ interface RedeemDialogProps {
 const RedeemDialog = ({open = false, couponId, product}: RedeemDialogProps) => {
   const {data: session} = useSession()
   const router = useRouter()
+  const [problem, setProblem] = React.useState<RedeemProblem>()
 
   const productIds: string[] = product?.id ? [product.id] : []
 
@@ -64,21 +69,21 @@ const RedeemDialog = ({open = false, couponId, product}: RedeemDialogProps) => {
     },
     validationSchema,
     onSubmit: async ({email}) => {
-      const {purchase, redeemingForCurrentUser} = await redeemFullPriceCoupon({
+      setProblem(undefined)
+      const result = await redeemFullPriceCoupon({
         email,
         couponId,
         productIds,
       })
 
-      if (purchase.error) {
-        console.error(purchase.message)
+      if (result.problem) {
+        setProblem(result.problem)
+      } else if (result.redeemingForCurrentUser) {
+        // The seat is theirs already, so go on even if this fails.
+        await fetch('/api/auth/session?update').catch(() => {})
+        await router.push(`/welcome?purchaseId=${result.purchase.id}`)
       } else {
-        if (redeemingForCurrentUser) {
-          await fetch('/api/auth/session?update')
-          await router.push(`/welcome?purchaseId=${purchase?.id}`)
-        } else {
-          await router.push(`/thanks/redeem?purchaseId=${purchase?.id}`)
-        }
+        await router.push(`/thanks/redeem?purchaseId=${result.purchase.id}`)
       }
     },
   })
@@ -128,6 +133,11 @@ const RedeemDialog = ({open = false, couponId, product}: RedeemDialogProps) => {
               disabled={formik.isSubmitting}
             />
           </div>
+          {problem && (
+            <p role="alert" data-problem="" className="mt-4">
+              <RedeemProblemMessage problem={problem} />
+            </p>
+          )}
           <div data-actions="">
             <AlertDialogPrimitive.Cancel asChild>
               <button

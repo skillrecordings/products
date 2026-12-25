@@ -1,5 +1,6 @@
 import React from 'react'
 import {handleSelfRedeem} from '../path-to-purchase/handle-self-redeem'
+import {ContactSupport} from '../path-to-purchase/redeem-problem-message'
 import {Button} from '@skillrecordings/react'
 import {Purchase} from '@skillrecordings/database'
 import toast from 'react-hot-toast'
@@ -27,15 +28,19 @@ const SelfRedeemButton: React.FC<
             if (params.status === 'success') {
               onSuccess(params.redeemedPurchase)
             } else {
-              // TODO: report to sentry or support?
-              console.log(params.error)
-              if (params.error.startsWith('already-purchased-')) {
+              if (params.problem === 'already-owned') {
                 toast.error(
-                  'You have already redeemed a seat for yourself. Please contact support if you are having trouble accessing it.',
+                  <span>
+                    You have already redeemed a seat for yourself. If you are
+                    having trouble accessing it, <ContactSupport />.
+                  </span>,
                 )
               } else {
                 toast.error(
-                  'We were unable to redeem a seat for this account. If the issue persists, please reach out to support.',
+                  <span>
+                    We were unable to redeem a seat for this account. If the
+                    issue persists, <ContactSupport />.
+                  </span>,
                 )
               }
             }
