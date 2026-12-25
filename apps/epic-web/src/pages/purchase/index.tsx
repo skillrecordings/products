@@ -31,6 +31,11 @@ type PurchaseSummaryProps = {
 export const getServerSideProps = async (context: any) => {
   const {req, query} = context
   const token = await getToken({req})
+  if (!query.productId) {
+    return {
+      redirect: {destination: token ? '/purchases' : '/', permanent: false},
+    }
+  }
   const product = await getProduct(query.productId)
 
   return {

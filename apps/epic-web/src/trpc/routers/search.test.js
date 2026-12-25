@@ -20,7 +20,7 @@ beforeEach(() => {
 test('search text from the request never becomes part of the query', async () => {
   await searchRouter.createCaller({}).resultsForQuery({
     query: outside,
-    resourceType: outside,
+    resourceType: 'module',
     moduleTypes: [outside],
     contributor: outside,
   })
@@ -28,7 +28,7 @@ test('search text from the request never becomes part of the query', async () =>
   expect(query).not.toContain(outside)
   expect(params).toEqual({
     searchQuery: outside,
-    types: [outside],
+    types: ['module'],
     moduleTypes: [outside],
     contributor: outside,
   })
@@ -40,6 +40,18 @@ test('searches the usual types by default', async () => {
   expect(query).toContain('_type in $types')
   expect(params).toEqual({
     searchQuery: 'hooks',
-    types: ['article', 'tip', 'module', 'exercise', 'explainer', 'talk'],
+    types: ['article', 'tip', 'module', 'talk'],
   })
+  expect(query).not.toContain('transcript')
 })
+
+test.each(['lesson', 'exercise', 'explainer', 'videoResource', outside])(
+  'does not search %s',
+  async (resourceType) => {
+    sanityClient.fetch.mockClear()
+    await expect(
+      searchRouter.createCaller({}).resultsForQuery({query: 'a', resourceType}),
+    ).rejects.toMatchObject({code: 'BAD_REQUEST'})
+    expect(sanityClient.fetch).not.toHaveBeenCalled()
+  },
+)

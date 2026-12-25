@@ -1,12 +1,15 @@
 import {set} from 'lodash'
 import {useRouter} from 'next/router'
 import React from 'react'
+import type {SearchedType} from 'trpc/routers/search'
 
 type SearchContextType = {
   open: boolean
   setOpen: React.Dispatch<React.SetStateAction<boolean>>
-  resourceType?: string
-  setResourceType: React.Dispatch<React.SetStateAction<string | undefined>>
+  resourceType?: SearchedType
+  setResourceType: React.Dispatch<
+    React.SetStateAction<SearchedType | undefined>
+  >
 }
 
 export const SearchContext = React.createContext({} as SearchContextType)
@@ -17,7 +20,9 @@ type SearchProviderProps = {
 
 export const SearchProvider: React.FC<SearchProviderProps> = ({children}) => {
   const [open, setOpen] = React.useState(false)
-  const [resourceType, setResourceType] = React.useState<string | undefined>()
+  const [resourceType, setResourceType] = React.useState<
+    SearchedType | undefined
+  >()
 
   const router = useRouter()
 

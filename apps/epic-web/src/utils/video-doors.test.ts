@@ -222,14 +222,12 @@ test('search text never becomes part of the query', async () => {
   const injected = 'x"]]{"title": transcript.text}//'
   await searchRouter.createCaller({} as any).resultsForQuery({
     query: 'react',
-    resourceType: injected,
     moduleTypes: [injected],
     contributor: injected,
   })
   const [query, params] = fetchContent.mock.calls[0]
   expect(query).not.toContain('transcript.text')
   expect(params).toMatchObject({
-    types: [injected],
     moduleTypes: [injected],
     contributor: injected,
   })

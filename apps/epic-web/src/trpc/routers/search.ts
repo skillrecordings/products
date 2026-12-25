@@ -12,9 +12,13 @@ function getOrder(orderBy: (typeof searchQuerySchema)['_output']['orderBy']) {
   }
 }
 
+/** Their pages are open to everyone, and so is the search. */
+const searchedTypeSchema = z.enum(['article', 'tip', 'module', 'talk'])
+export type SearchedType = z.infer<typeof searchedTypeSchema>
+
 const searchQuerySchema = z.object({
   query: z.string(),
-  resourceType: z.string().optional(),
+  resourceType: searchedTypeSchema.optional(),
   moduleTypes: z.array(z.string()).optional(),
   numResults: z.number().default(20),
   orderBy: z.enum(['newest']).optional().default('newest'),
@@ -43,7 +47,6 @@ export const searchRouter = router({
       || body match $searchQuery
       || boost(body match $searchQuery + "*", 0.5)
       || boost(pt::text(body) match $searchQuery + "*", 0.5)
-      || boost(pt::text(transcript) match $searchQuery, 0.5)
 
     )
     | order(_score desc${orderBy ? `, ${getOrder(orderBy)}` : ''})
@@ -92,9 +95,7 @@ export const searchRouter = router({
     [_score > 0][0..${input.numResults}]`,
         {
           searchQuery: input.query,
-          types: resourceType
-            ? [resourceType]
-            : ['article', 'tip', 'module', 'exercise', 'explainer', 'talk'],
+          types: resourceType ? [resourceType] : searchedTypeSchema.options,
           ...(moduleTypes && {moduleTypes}),
           ...(contributor && {contributor}),
         },
