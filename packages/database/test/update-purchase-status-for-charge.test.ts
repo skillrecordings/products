@@ -203,8 +203,9 @@ for (const status of ['Refunded', 'Disputed'] as const) {
         'retrieve',
         async () => ({
           amount: 300,
-          amount_refunded: 300,
-          refunded: true,
+          // A disputed charge hasn't been refunded.
+          amount_refunded: status === 'Refunded' ? 300 : 0,
+          refunded: status === 'Refunded',
           balance_transaction: {net: 270, fee: 30},
         }),
       )
