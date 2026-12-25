@@ -306,7 +306,8 @@ const readDatabaseUses = async (execute: Execute, id: string) => {
         ['tip', 'article'].includes(type),
       ) && !['public', 'unlisted'].includes(visibility)
     // Any tip is free to watch, so a private one is a lesson here. In a
-    // workshop, that lets in the people who bought it.
+    // workshop, that lets in the people who bought it. In a tutorial it is as
+    // open as the lessons around it.
     const isTip =
       !isPrivate && (lesson.type === 'tip' || lesson.fields.postType === 'tip')
     const use = {

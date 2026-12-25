@@ -34,6 +34,12 @@ const rows = [
   row('v-sold-private-tip', 'videoResource'),
   row('v-private-and-public', 'videoResource'),
   row('v-private-and-unlisted', 'videoResource'),
+  row('v-paid-tip', 'videoResource'),
+  row('v-old-private-tip', 'videoResource'),
+  row('v-private-tutorial-tip', 'videoResource'),
+  row('v-private-post', 'videoResource'),
+  row('v-private-playlist', 'videoResource'),
+  row('v-paid-lesson', 'videoResource'),
   row('v-unused', 'videoResource'),
   row('V-Mixed', 'videoResource'),
   row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
@@ -52,6 +58,17 @@ const rows = [
   row('private-article', 'post', {postType: 'article', visibility: 'private'}),
   row('unlisted-tip', 'post', {postType: 'tip', visibility: 'unlisted'}),
   row('sold-private-tip', 'post', {postType: 'tip', visibility: 'private'}),
+  row('paid-tip', 'post', {postType: 'tip', visibility: 'paid'}),
+  // a tip by its own type, not by `postType`
+  row('old-private-tip', 'tip', {visibility: 'private'}),
+  row('tutorial-tip', 'post', {postType: 'tip', visibility: 'private'}),
+  // neither a tip nor an article, and in no module
+  row('private-post', 'post', {visibility: 'private'}),
+  row('private-playlist', 'post', {
+    postType: 'playlist',
+    visibility: 'private',
+  }),
+  row('paid-lesson', 'lesson', {visibility: 'paid'}),
   row('list', 'list'),
   row('list-post', 'post'),
   row('draft-post', 'post', {state: 'draft'}),
@@ -89,6 +106,14 @@ const edges = [
   ['v-private-and-public', 'tip'],
   ['v-private-and-unlisted', 'private-tip'],
   ['v-private-and-unlisted', 'unlisted-tip'],
+  ['v-paid-tip', 'paid-tip'],
+  ['old-private-tip', 'workshop-section'],
+  ['v-old-private-tip', 'old-private-tip'],
+  ['tutorial-tip', 'tutorial-section'],
+  ['v-private-tutorial-tip', 'tutorial-tip'],
+  ['v-private-post', 'private-post'],
+  ['v-private-playlist', 'private-playlist'],
+  ['v-paid-lesson', 'paid-lesson'],
 ]
 /** Compares like `utf8mb4_0900_ai_ci`: letter case and accents don't count. */
 const fold = (text: string) =>
@@ -205,6 +230,14 @@ test.each([
   ['v-sold-private-tip', false, false, true],
   ['v-private-and-public', true, true, true],
   ['v-private-and-unlisted', true, true, true],
+  ['v-paid-tip', false, false, true],
+  ['v-old-private-tip', false, false, true],
+  // open like the lessons around it
+  ['v-private-tutorial-tip', false, true, true],
+  // only tips and articles are for staff when they are private
+  ['v-private-post', true, true, true],
+  ['v-private-playlist', true, true, true],
+  ['v-paid-lesson', true, true, true],
   ['v-unused', false, false, true],
   // nothing shows it, but it is another copy of `v-gated`
   ['v-copy', false, true, true],
