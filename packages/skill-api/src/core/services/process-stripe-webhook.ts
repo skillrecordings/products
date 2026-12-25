@@ -313,6 +313,8 @@ const NO_PURCHASE_FOUND_FOR_CHARGE = 'no-purchase-found-for-charge'
 type NextAuthOptions =
   SkillRecordingsHandlerParams['options']['nextAuthOptions']
 
+/** How long Stripe's answer may wait for Kit. After that a job takes over. */
+const TAG_TIMEOUT_MS = 10_000
 /** How long Stripe's answer may wait for the retry event to be taken. */
 const TAG_RETRY_EVENT_TIMEOUT_MS = 3_000
 
@@ -337,10 +339,14 @@ const withTimeLimit = async <T>(promise: Promise<T>, limit: number) => {
  * tries the tag again instead.
  */
 const tagPurchase = async (email: string, purchase: Purchase) => {
+  const purchaseId = purchase.id
   try {
-    console.log(await convertkitTagPurchase(email, purchase))
+    const result = await withTimeLimit(
+      convertkitTagPurchase(email, purchase),
+      TAG_TIMEOUT_MS,
+    )
+    console.log('Kit purchase tag', {purchaseId, ...result})
   } catch (error) {
-    const purchaseId = purchase.id
     console.error('Could not tag the purchase in Kit', {purchaseId, error})
     if (!process.env.INNGEST_EVENT_KEY) return
     try {
