@@ -31,7 +31,7 @@ const rows = [
   row('v-unused', 'videoResource'),
   row('V-Mixed', 'videoResource'),
   row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
-  row('v-copy', 'videoResource', {muxPlaybackId: 'playback-v-workshop'}),
+  row('v-copy', 'videoResource', {muxPlaybackId: 'playback-v-gated'}),
   row('tutorial', 'tutorial', {state: 'published'}),
   row('tutorial-section', 'section'),
   row('first', 'lesson', {visibility: 'paid'}),
@@ -146,6 +146,7 @@ beforeEach(() => {
   clearVideoUsesCache()
   destroy.mockClear()
   process.env.COURSE_BUILDER_DATABASE_URL = 'mysql://made-up'
+  process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF = 'true'
   jest
     .mocked(mysql.createConnection)
     .mockResolvedValue({execute, destroy} as any)
@@ -178,8 +179,9 @@ test.each([
   ['v-workshop', false, false, true],
   ['v-tip', true, true, true],
   ['v-list', true, true, true],
-  ['v-unused', true, true, true],
-  ['v-copy', false, false, true],
+  ['v-unused', false, false, true],
+  // nothing shows it, but it is another copy of `v-gated`
+  ['v-copy', false, true, true],
   // any spelling of an id finds the same video, and the same answer
   ['v-mixed', false, true, true],
   ['V-Mixed', false, true, true],

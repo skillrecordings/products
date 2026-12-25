@@ -84,12 +84,10 @@ const fetchContributorFromSanityByUserId = async (
   return null
 }
 
-export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
-  // --------------------------
-  // 1. Fetch tips from database
-  // --------------------------
-  const connection = await mysql.createConnection(access)
-
+const readDatabaseTips = async (
+  connection: mysql.Connection,
+  onlyPublished: boolean,
+): Promise<Tip[]> => {
   const [rows] = await connection.execute(
     `
     SELECT
@@ -218,7 +216,7 @@ export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
     }
   }
 
-  const transformedTipPosts = tipPosts.map((post) => {
+  return tipPosts.map((post) => {
     const transformed = transformTipPost(post)
     const key = post.createdById ?? post.createdByOrganizationMembershipId
     if (key && instructorsMap[key]) {
@@ -226,9 +224,17 @@ export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
     }
     return transformed
   })
+}
 
-  // Close the connection as soon as we're done
-  await connection.end()
+export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
+  // --------------------------
+  // 1. Fetch tips from database
+  // --------------------------
+  const connection = await mysql.createConnection(access)
+  const transformedTipPosts = await readDatabaseTips(
+    connection,
+    onlyPublished,
+  ).finally(() => connection.end())
 
   // -------------------------
   // 2. Fetch tips from Sanity
@@ -285,7 +291,6 @@ export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
       new Date(a._createdAt || '').getTime(),
   )
 
-  await connection.end()
   return TipsSchema.parse(allTips)
 }
 
