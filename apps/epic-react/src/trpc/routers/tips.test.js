@@ -8,18 +8,18 @@ jest.mock('@skillrecordings/skill-lesson', () => ({
   UserSchema: {},
 }))
 jest.mock('@skillrecordings/skill-lesson/utils/sanity-server', () => ({}))
-jest.mock('@sindresorhus/slugify', () => (text: string) => text)
+jest.mock('@sindresorhus/slugify', () => (text) => text)
 jest.mock('nanoid', () => ({customAlphabet: () => () => 'id'}))
 jest.mock('uuid', () => ({v4: () => 'id'}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('../../lib/tips', () => ({
-  TipSchema: {parse: (tip: unknown) => tip},
+  TipSchema: {parse: (tip) => tip},
   getAllTips: async () => [{slug: 'new', state: 'draft'}],
   getTip: async () => ({slug: 'new', state: 'draft'}),
 }))
 
-const callerFor = (role?: string) =>
-  tipsRouter.createCaller({session: role ? {user: {role}} : null} as any)
+const callerFor = (role) =>
+  tipsRouter.createCaller({session: role ? {user: {role}} : null})
 
 test.each([undefined, 'user', 'User'])(
   'tips that are not out are not for role %s',
