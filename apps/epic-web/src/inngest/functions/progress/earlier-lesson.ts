@@ -1,5 +1,5 @@
 import {prisma} from '@skillrecordings/database'
-import {getLessonWithModule} from 'lib/lessons'
+import {getLessonIdsWithModule, getLessonWithModule} from 'lib/lessons'
 
 /** How long `lessonCompleted` waits for another lesson before it runs. */
 export const DEBOUNCE_HOURS = 12
@@ -20,13 +20,17 @@ export const getEarlierLessonWithModule = async (
     select: {lessonId: true, completedAt: true},
   })
 
+  const lessonIds: string[] = []
   let next = lastCompletedAt
   for (const {lessonId, completedAt} of progress) {
-    if (!completedAt || next - completedAt.getTime() > DEBOUNCE_MS) return null
+    if (!completedAt || next - completedAt.getTime() > DEBOUNCE_MS) break
     next = completedAt.getTime()
-
-    const lesson = lessonId && (await getLessonWithModule(lessonId))
-    if (lesson && lesson.module) return lesson
+    if (lessonId) lessonIds.push(lessonId)
   }
-  return null
+  if (lessonIds.length === 0) return null
+
+  const idsWithModule = await getLessonIdsWithModule(lessonIds)
+  const lastId = lessonIds.find((id) => idsWithModule.includes(id))
+  const lesson = lastId && (await getLessonWithModule(lastId))
+  return lesson && lesson.module ? lesson : null
 }

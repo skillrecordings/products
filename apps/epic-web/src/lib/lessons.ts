@@ -172,6 +172,24 @@ export async function getLessonVideoForDevice({
   }
 }
 
+const sectionOfLesson = groq`*[_type in ['section'] && references(^._id)][0]`
+const moduleOfSection = groq`*[_type in ['module'] && references(^.section._id)][0]`
+
+/** The ones `getLessonWithModule` finds a module for. */
+export const getLessonIdsWithModule = async (
+  ids: string[],
+): Promise<string[]> =>
+  await sanityClient.fetch(
+    groq`*[_id in $ids]{
+      _id,
+      "section": ${sectionOfLesson}{_id}
+    } | {
+      _id,
+      "module": ${moduleOfSection}{_id}
+    }[defined(module)]._id`,
+    {ids},
+  )
+
 export const getLessonWithModule = async (id: string): Promise<any> => {
   return await sanityClient.fetch(
     `*[_id == $id][0]{
@@ -183,13 +201,13 @@ export const getLessonWithModule = async (id: string): Promise<any> => {
       "solution": resources[@._type == 'solution'][0]{
         _key,
       },
-      "section": *[_type in ['section'] && references(^._id)][0]{
+      "section": ${sectionOfLesson}{
         _id,
         "slug": slug.current,
       },
     } | {
       ...,
-      "module": *[_type in ['module'] && references(^.section._id)][0] {
+      "module": ${moduleOfSection} {
         _type,
         title,
         slug,

@@ -2,7 +2,7 @@
 import {prisma} from '@skillrecordings/database'
 import {getModuleProgress} from '@skillrecordings/skill-lesson/lib/module-progress'
 import {inngest} from 'inngest/inngest.server'
-import {getLessonWithModule} from 'lib/lessons'
+import {getLessonIdsWithModule, getLessonWithModule} from 'lib/lessons'
 import {sendTheEmail} from 'server/send-the-email'
 import {lessonCompleted} from './lesson-completed'
 
@@ -19,8 +19,8 @@ jest.mock(
   'inngest/inngest.server',
   () => ({
     inngest: {
-      createFunction: (_config: unknown, _trigger: unknown, handler: unknown) =>
-        handler,
+      createFunction: (config: unknown, _trigger: unknown, handler: unknown) =>
+        Object.assign(handler as object, {config}),
       send: jest.fn(),
     },
   }),
@@ -45,7 +45,10 @@ jest.mock('@skillrecordings/skill-lesson/lib/module-progress', () => ({
 }))
 jest.mock('@skillrecordings/skill-api', () => ({postToSlack: jest.fn()}))
 jest.mock('@slack/web-api', () => ({WebClient: jest.fn()}))
-jest.mock('lib/lessons', () => ({getLessonWithModule: jest.fn()}))
+jest.mock('lib/lessons', () => ({
+  getLessonIdsWithModule: jest.fn(),
+  getLessonWithModule: jest.fn(),
+}))
 jest.mock('server/send-the-email', () => ({sendTheEmail: jest.fn()}))
 jest.mock('emails/lesson-complete-email', () => () => null)
 
@@ -63,12 +66,13 @@ const completed = (lessons: Record<string, number>) =>
     })),
   )
 
-const run = async (lessonSanityId: string) =>
+const someone = {id: 'user', email: 'someone@example.com'}
+const run = async (lessonSanityId: string, user: object = someone) =>
   await (lessonCompleted as any)({
     event: {
       ts: now,
       data: {lessonSanityId, lessonSlug: `${lessonSanityId}-slug`},
-      user: {id: 'user', email: 'someone@example.com'},
+      user,
     },
     step: {
       run: async (_name: string, work: () => Promise<unknown>) => await work(),
@@ -80,6 +84,11 @@ const subjects = () =>
   jest.mocked(sendTheEmail).mock.calls.map(([{Subject}]) => Subject)
 
 beforeEach(() => {
+  jest
+    .mocked(getLessonIdsWithModule)
+    .mockImplementation(async (ids) =>
+      ids.filter((id) => id.startsWith('workshop')).sort(),
+    )
   jest.mocked(getLessonWithModule).mockImplementation(async (id) => ({
     _id: id,
     slug: `${id}-slug`,
@@ -159,9 +168,93 @@ it('does not write twice about one workshop', async () => {
 
 it('tries again when the content store can not be read', async () => {
   completed({'database-1': 0, 'workshop-last': 1})
-  jest
-    .mocked(getLessonWithModule)
-    .mockResolvedValueOnce(null)
-    .mockRejectedValueOnce(new Error('down'))
+  jest.mocked(getLessonIdsWithModule).mockRejectedValue(new Error('down'))
   await expect(run('database-1')).rejects.toThrow('down')
+})
+
+it('takes the last of several, and asks about all of them at once', async () => {
+  completed({
+    'database-2': 0,
+    'workshop-b': 1,
+    'database-1': 2,
+    'workshop-a': 3,
+  })
+  await run('database-2')
+
+  expect(getLessonIdsWithModule).toHaveBeenCalledTimes(1)
+  expect(jest.mocked(getLessonWithModule).mock.calls).toEqual([
+    ['database-2'],
+    ['workshop-b'],
+  ])
+})
+
+it('looks back as far as it waits', () => {
+  expect((lessonCompleted as any).config.debounce).toEqual({
+    period: '12h',
+    key: 'event.user.id',
+  })
+})
+
+it.each([undefined, null, ''])('does nothing for the id %p', async (id) => {
+  completed({'workshop-last': 1})
+  await run('database-1', {id, email: 'someone@example.com'})
+  await run('workshop-last', {id, email: 'someone@example.com'})
+
+  expect(subjects()).toEqual([])
+  expect(findMany).not.toHaveBeenCalled()
+  expect(getModuleProgress).not.toHaveBeenCalled()
+})
+
+it('sends nothing to someone who opted out', async () => {
+  mockRedis.get.mockImplementation(async (key) =>
+    key === 'unsubscribed:user:kody-the-encouragement-bot' ? 'yes' : null,
+  )
+  await run('workshop-last')
+  completed({'workshop-last': 1})
+  await run('database-1')
+
+  expect(subjects()).toEqual([])
+  expect(inngest.send).not.toHaveBeenCalled()
+})
+
+it('waits for the rest of the workshop to say it is finished', async () => {
+  jest
+    .mocked(getModuleProgress)
+    .mockResolvedValue({moduleCompleted: false, lessons: []} as any)
+  await run('workshop-last')
+  expect(subjects()).toEqual([])
+  expect(mockRedis.set).not.toHaveBeenCalled()
+})
+
+describe('the email about the first lesson with a solution', () => {
+  beforeEach(() => {
+    jest.mocked(getLessonWithModule).mockResolvedValue({
+      _id: 'workshop-first',
+      slug: 'workshop-first-slug',
+      title: 'First',
+      solution: {_key: 'solution'},
+      section: {slug: 'section'},
+      module: {title: 'Workshop', slug: {current: 'workshop'}},
+    })
+    jest
+      .mocked(getModuleProgress)
+      .mockResolvedValue({moduleCompleted: false, lessons: []} as any)
+  })
+
+  it('goes out', async () => {
+    await run('workshop-first')
+    expect(subjects()).toEqual(['You finished First'])
+    expect(mockRedis.set).toHaveBeenCalledWith(
+      'first-lesson:user:workshop',
+      'sent',
+    )
+  })
+
+  it('goes out once for a workshop', async () => {
+    mockRedis.get.mockImplementation(async (key) =>
+      key === 'first-lesson:user:workshop' ? 'sent' : null,
+    )
+    await run('workshop-first')
+    expect(subjects()).toEqual([])
+  })
 })

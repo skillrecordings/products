@@ -9,6 +9,10 @@ jest.mock('@skillrecordings/database', () => ({
 jest.mock('./modules', () => ({getModuleStructure: jest.fn()}))
 jest.mock('../utils/trpc-skill-lessons', () => ({}))
 
+beforeEach(() => {
+  jest.clearAllMocks()
+})
+
 const lesson = (_id: string) => ({_id, _type: 'lesson', slug: _id, title: _id})
 const section = (_id: string, ...ids: string[]) => ({
   _id,
@@ -17,7 +21,7 @@ const section = (_id: string, ...ids: string[]) => ({
   title: _id,
   resources: ids.map(lesson),
 })
-const progressIn = async (resources: unknown[], ...done: string[]) => {
+const setProgress = (resources: unknown[], done: string[]) => {
   jest.mocked(getModuleStructure).mockResolvedValue({
     _id: 'module',
     moduleType: 'tutorial',
@@ -30,8 +34,22 @@ const progressIn = async (resources: unknown[], ...done: string[]) => {
       updatedAt: new Date(),
     })) as any,
   )
+}
+const progressIn = async (resources: unknown[], ...done: string[]) => {
+  setProgress(resources, done)
   return await getModuleProgress({moduleSlug: 'module', userId: 'user'})
 }
+
+test.each([undefined, ''])(
+  'someone with the id %p has completed nothing',
+  async (userId) => {
+    setProgress([section('section', 'a')], ['a'])
+    expect(
+      await getModuleProgress({moduleSlug: 'module', userId: userId as string}),
+    ).toMatchObject({percentComplete: 0, moduleCompleted: false})
+    expect(prisma.lessonProgress.findMany).not.toHaveBeenCalled()
+  },
+)
 
 test.each([
   ['nothing at all', []],

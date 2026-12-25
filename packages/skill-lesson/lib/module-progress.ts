@@ -36,12 +36,15 @@ export async function getModuleProgress({
 
   const lessonIds = allModuleLessons.map((lesson) => lesson._id)
 
-  const moduleLessonProgress = await prisma.lessonProgress.findMany({
-    where: {
-      lessonId: {in: lessonIds},
-      userId,
-    },
-  })
+  // Prisma takes a missing id to mean anyone.
+  const moduleLessonProgress = userId
+    ? await prisma.lessonProgress.findMany({
+        where: {
+          lessonId: {in: lessonIds},
+          userId,
+        },
+      })
+    : []
 
   const sortedModuleLessonProgress = sortByUpdatedAt(moduleLessonProgress)
 

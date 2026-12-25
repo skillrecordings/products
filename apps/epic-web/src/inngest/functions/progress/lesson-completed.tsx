@@ -33,6 +33,9 @@ export const lessonCompleted = inngest.createFunction(
   },
   {event: LESSON_COMPLETED_EVENT},
   async ({event, step}) => {
+    // Prisma takes a missing id to mean anyone.
+    if (!event.user?.id) return 'learner has no id'
+
     const UNSUBSCRIBED_KEY = `unsubscribed:${event.user.id}:kody-the-encouragement-bot`
 
     const isUnsubscribed = await step.run(
