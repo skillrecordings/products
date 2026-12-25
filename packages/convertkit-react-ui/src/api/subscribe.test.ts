@@ -37,6 +37,14 @@ it('signs the person up as before, and logs only an id', async () => {
   post.mockResolvedValueOnce({data: {subscription: {subscriber}}})
   const res = response()
   await subscribe(req, res)
+  expect(post).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/forms\/.*\/subscribe$/),
+    expect.objectContaining({
+      email: 'person@example.test',
+      fields: {city: 'nowhere'},
+      api_key: 'made-up-key',
+    }),
+  )
   expect(put).toHaveBeenCalledWith('/subscribers/42', {
     api_secret: 'made-up-secret',
     fields: {city: 'nowhere'},

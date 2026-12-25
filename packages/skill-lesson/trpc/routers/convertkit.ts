@@ -1,6 +1,5 @@
 import {z} from 'zod'
 import {serialize} from 'cookie'
-import {answerSurvey, markLessonComplete} from '../../lib/convertkit'
 import {
   createSubscriberCookie,
   formatDate,
@@ -33,13 +32,6 @@ export const convertkitRouter = router({
         first_name,
         fields: {...(last_name && {last_name})},
       })
-    }),
-  completeLesson: publicProcedure
-    .input(z.object({moduleSlug: z.string(), lessonSlug: z.string()}))
-    .mutation(async ({ctx, input}) => {
-      const subscriber = await getSessionSubscriber(ctx.req)
-      if (!subscriber) return missingSubscriber
-      return markLessonComplete({subscriber, ...input})
     }),
   answerSurveyMultiple: publicProcedure
     .input(
@@ -85,10 +77,18 @@ export const convertkitRouter = router({
     }),
   answerSurvey: publicProcedure
     .input(z.object({question: z.string(), answer: z.string()}))
-    .mutation(async ({ctx, input}) => {
+    .mutation(async ({ctx, input: {question, answer}}) => {
       const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
-      return answerSurvey({subscriber, ...input})
+      try {
+        await setConvertkitSubscriberFields(
+          {id: subscriber.id, fields: subscriber.fields},
+          {[question]: answer, last_surveyed_on: formatDate(new Date())},
+        )
+        return {success: true}
+      } catch {
+        return {success: false}
+      }
     }),
   completeModule: publicProcedure
     .input(moduleInput)

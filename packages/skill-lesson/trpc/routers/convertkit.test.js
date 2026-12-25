@@ -3,7 +3,6 @@ jest.mock('@skillrecordings/convertkit-sdk', () => ({
   setConvertkitSubscriberFields: jest.fn(),
   subscribeToEndpoint: jest.fn(),
 }))
-jest.mock('../../lib/convertkit', () => ({}))
 jest.mock('../../utils/get-session-subscriber', () => ({
   getSessionSubscriber: jest.fn(),
 }))
@@ -32,11 +31,9 @@ function caller(cookies = {}) {
     getHeader: jest.fn().mockReturnValue(['another-cookie=keep']),
     setHeader: jest.fn(),
   }
-  const {answerSurveyMultiple, addFields} = convertkitRouter.createCaller({
-    req: {cookies},
-    res,
-  })
-  return {res, survey: answerSurveyMultiple, addFields}
+  const {answerSurvey, answerSurveyMultiple, addFields} =
+    convertkitRouter.createCaller({req: {cookies}, res})
+  return {res, answerSurvey, survey: answerSurveyMultiple, addFields}
 }
 
 beforeEach(() => {
@@ -135,4 +132,35 @@ it('addFields does not accept subscriber input as a substitute for a session', a
     addFields({fields: {waitlist: 'yes'}, subscriber: {id: 99}}),
   ).resolves.toEqual({success: false})
   expect(setConvertkitSubscriberFields).not.toHaveBeenCalled()
+})
+
+describe('one survey answer', () => {
+  const answer = {question: 'color', answer: 'blue'}
+
+  it('is saved for the session subscriber, and says so', async () => {
+    getSessionSubscriber.mockResolvedValue({id: 12, email_address: 'private'})
+    // What the Kit package gives back: the answer, already read.
+    setConvertkitSubscriberFields.mockResolvedValue({subscriber: {id: 12}})
+    await expect(caller().answerSurvey(answer)).resolves.toEqual({
+      success: true,
+    })
+    expect(setConvertkitSubscriberFields.mock.calls).toEqual([
+      [{id: 12}, {color: 'blue', last_surveyed_on: expect.any(String)}],
+    ])
+  })
+
+  it('says when Kit could not be reached', async () => {
+    getSessionSubscriber.mockResolvedValue({id: 12})
+    setConvertkitSubscriberFields.mockRejectedValue(new Error('Kit is down'))
+    await expect(caller().answerSurvey(answer)).resolves.toEqual({
+      success: false,
+    })
+  })
+
+  it('is saved for nobody without a session', async () => {
+    await expect(caller().answerSurvey(answer)).resolves.toEqual({
+      error: 'no subscriber found',
+    })
+    expect(setConvertkitSubscriberFields).not.toHaveBeenCalled()
+  })
 })

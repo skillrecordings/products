@@ -7,6 +7,7 @@ let sdk: Sdk
 let server: http.Server
 let answer: (req: http.IncomingMessage, res: http.ServerResponse) => void
 let calls: string[]
+let sent: {call: string; query: object; body: any}[]
 const logged: unknown[][] = []
 
 const person = {
@@ -18,8 +19,16 @@ const person = {
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
-    calls.push(`${req.method} ${req.url?.split('?')[0]}`)
-    answer(req, res)
+    const {pathname, searchParams} = new URL(req.url ?? '', 'http://kit')
+    const call = `${req.method} ${pathname}`
+    calls.push(call)
+    let text = ''
+    req.on('data', (part) => (text += part))
+    req.on('end', () => {
+      const query = Object.fromEntries(searchParams)
+      sent.push({call, query, body: text && JSON.parse(text)})
+      answer(req, res)
+    })
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   process.env.CONVERTKIT_BASE_URL = `http://127.0.0.1:${
@@ -34,6 +43,7 @@ afterAll(() => new Promise((done) => server.close(done)))
 
 beforeEach(() => {
   calls = []
+  sent = []
   logged.length = 0
   for (const level of ['log', 'warn', 'error', 'debug'] as const) {
     jest.spyOn(console, level).mockImplementation((...args) => {
@@ -172,4 +182,88 @@ it('still finds people as before', async () => {
   await expect(
     sdk.hasActiveConvertkitSubscription('person@example.test'),
   ).resolves.toBe(false)
+})
+
+describe('what Kit is asked', () => {
+  const email = 'person@example.test'
+  const api_secret = 'made-up-secret'
+  const api_key = 'made-up-key'
+  const byEmail = {
+    call: 'GET /subscribers',
+    query: {email_address: email, api_secret},
+    body: '',
+  }
+
+  it('looks people up by email with the secret', async () => {
+    answer = (_, res) => json(res, {subscribers: []})
+    await sdk.getSubscriberByEmail(email)
+    await sdk.hasActiveConvertkitSubscription(email)
+    await sdk.findTaggedSubscriber(email, '7')
+    expect(sent).toEqual([byEmail, byEmail, byEmail])
+  })
+
+  it('reads one person with the secret, and their tags with the key', async () => {
+    answer = (_, res) => json(res, {subscriber: person})
+    await sdk.fetchSubscriber(42)
+    expect(sent).toEqual([
+      {call: 'GET /subscribers/42', query: {api_secret}, body: ''},
+      {call: 'GET /subscribers/42/tags', query: {api_key}, body: ''},
+    ])
+  })
+
+  it('saves the fields it was given', async () => {
+    answer = (_, res) => json(res, {subscriber: person})
+    await sdk.setConvertkitSubscriberFields(person, {town: 'nowhere'})
+    expect(sent).toContainEqual({
+      call: 'PUT /subscribers/42',
+      query: {},
+      body: {api_secret, fields: {town: 'nowhere'}},
+    })
+  })
+
+  it('changes a name', async () => {
+    answer = (_, res) => json(res, {subscriber: person})
+    const change = {first_name: 'Made Up', email, fields: {town: 'nowhere'}}
+    await expect(sdk.updateSubscriber({id: 42, ...change})).resolves.toEqual(
+      person,
+    )
+    expect(sent).toEqual([
+      {call: 'PUT /subscribers/42', query: {}, body: {api_secret, ...change}},
+    ])
+  })
+
+  it.each([
+    [
+      'a sign-up',
+      '/sequences/1/subscribe',
+      () => sdk.subscribeToEndpoint('/sequences/1/subscribe', {email}),
+    ],
+    [
+      'a form',
+      '/forms/1/subscribe',
+      () => sdk.subscribeToForm({email, formId: '1'}),
+    ],
+    [
+      'a purchase tag',
+      '/tags/7/subscribe',
+      () => sdk.tagSubscriber(email, '7'),
+    ],
+    ['a tag', '/tags/7/subscribe', () => sdk.subscribeToTag(email, '7')],
+  ])('sends the email and the key with %s', async (_, path, call) => {
+    answer = (_, res) => json(res, {subscription: {subscriber: person}})
+    await call()
+    expect(sent).toEqual([
+      {call: `POST ${path}`, query: {}, body: {email, api_key}},
+    ])
+  })
+})
+
+it('does not read a failing answer as someone with no active state', async () => {
+  answer = (_, res) => {
+    res.statusCode = 500
+    json(res, {subscribers: []})
+  }
+  await expect(
+    sdk.hasActiveConvertkitSubscription('person@example.test'),
+  ).rejects.toMatchObject({status: 500})
 })
