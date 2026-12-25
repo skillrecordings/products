@@ -64,7 +64,8 @@ const hasActivePurchase = ({user, country}: Viewer) =>
  * Another copy's use can let someone in, and can close a video that no page
  * shows. It never closes one that is shown openly.
  *
- * With `complete` false some uses are missing, so a no may be wrong.
+ * With `complete` false some uses are missing. A no may be wrong, and so may a
+ * yes that isn't from a purchase, a role or the lesson's own rules.
  */
 export const canViewVideoUses = (
   uses: VideoUse[],
@@ -76,6 +77,7 @@ export const canViewVideoUses = (
 
   const ownUses = uses.filter((use) => !use.isCopy)
   const isShownOpenly =
+    complete &&
     !ownUses.some(isBehindModule) &&
     ownUses.some((use) => !use.isStray && !isTipOrTalk(use))
   if (isShownOpenly) return true
