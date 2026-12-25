@@ -2,6 +2,7 @@ import {publicProcedure, router} from '../trpc.server'
 import {z} from 'zod'
 import {getToken} from 'next-auth/jwt'
 import {getModuleProgress} from '../../lib/module-progress'
+import {ModuleNotFoundError} from '../../lib/modules'
 
 export const moduleProgressRouter = router({
   bySlug: publicProcedure
@@ -16,6 +17,14 @@ export const moduleProgressRouter = router({
         return null
       }
 
-      return getModuleProgress({moduleSlug: input.slug, userId: token.sub})
+      try {
+        return await getModuleProgress({
+          moduleSlug: input.slug,
+          userId: token.sub,
+        })
+      } catch (error) {
+        if (error instanceof ModuleNotFoundError) return null
+        throw error
+      }
     }),
 })
