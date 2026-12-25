@@ -1,3 +1,4 @@
+import Flourish from 'components/flourish'
 import toast from 'react-hot-toast'
 import Balancer from 'react-wrap-balancer'
 import {useCopyToClipboard} from 'react-use'
@@ -35,9 +36,9 @@ const SkeletonHandSeparator: React.FC<SkeletonHandSeparatorProps> = ({
       {...(id && {id})}
     >
       <div data-skeleton-hand-separator-number-holder="">
-        <span data-separator-arrow="">[</span>
+        <Flourish name="arrow" flip />
         <span data-separator-number="">{number}</span>
-        <span data-separator-arrow="">]</span>
+        <Flourish name="arrow" />
       </div>
       {title && (
         <h3 data-skeleton-hand-separator-title="" className="group">

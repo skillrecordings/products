@@ -3,11 +3,11 @@ import {type NextRequest} from 'next/server'
 // import Balancer from 'react-wrap-balancer'
 
 const fontRegular = fetch(
-  new URL('../../public/fonts/Espiritu-Regular.woff', import.meta.url),
+  new URL('../../public/fonts/Grenze-ExtraBold.woff', import.meta.url),
 ).then((res) => res.arrayBuffer())
 
 const fontCondensed = fetch(
-  new URL('../../public/fonts/Espiritu-Condensed.woff', import.meta.url),
+  new URL('../../public/fonts/Bahiana-Regular.woff', import.meta.url),
 ).then((res) => res.arrayBuffer())
 
 export default async function handleCreateOgImage(req: NextRequest) {
@@ -46,28 +46,34 @@ export default async function handleCreateOgImage(req: NextRequest) {
             </div>
           )}
           <div tw="pl-8 pt-20 flex flex-col relative">
-            <div tw="flex items-center ml-48">
+            <div tw={`flex items-center ${image ? '' : 'ml-48'}`}>
               <img
                 src="https://res.cloudinary.com/badass-courses/image/upload/v1684983712/og-images/skull_2x_pk3ph8.png"
                 alt="badass logo"
                 tw="flex h-[128px] w-[128px]"
               />
               <div tw="flex items-baseline">
-                <div tw="text-[3rem] text-white leading-none">Badass</div>
+                <div tw="text-[3.75rem] text-white leading-none">Badass</div>
                 <div
-                  tw="text-[28px] text-[#FDB854] leading-[1.1]"
-                  style={{fontFamily: 'Espiritu Condensed'}}
+                  tw="text-[33px] text-[#FDB854] leading-[1.1]"
+                  style={{fontFamily: 'Bahiana'}}
                 >
                   .DEV
                 </div>
               </div>
             </div>
-            <div tw="flex flex-col items-center w-[880px]">
+            <div
+              tw={`flex flex-col ${
+                image ? 'items-start w-[500px]' : 'items-center w-[880px]'
+              }`}
+            >
               {title && (
                 <h2
-                  tw="text-7xl text-white"
+                  tw={`leading-none text-white ${
+                    image ? 'text-[3.75rem]' : 'text-[5.6rem]'
+                  }`}
                   style={{
-                    fontFamily: 'Espiritu Regular',
+                    fontFamily: 'Grenze',
                   }}
                 >
                   {title}
@@ -76,8 +82,8 @@ export default async function handleCreateOgImage(req: NextRequest) {
               )}
               {subtitle && (
                 <h3
-                  tw="text-[2.5rem] text-[#FDB854] tracking-wide"
-                  style={{fontFamily: 'Espiritu Condensed'}}
+                  tw="text-[2.9rem] text-[#FDB854] tracking-wide"
+                  style={{fontFamily: 'Bahiana'}}
                 >
                   {subtitle}
                 </h3>
@@ -93,13 +99,13 @@ export default async function handleCreateOgImage(req: NextRequest) {
       height: 630,
       fonts: [
         {
-          name: 'Espiritu Regular',
+          name: 'Grenze',
           data: fontRegularData,
           style: 'normal',
           weight: 400,
         },
         {
-          name: 'Espiritu Condensed',
+          name: 'Bahiana',
           data: fontCondensedData,
           style: 'normal',
           weight: 400,

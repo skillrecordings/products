@@ -38,9 +38,6 @@ const Confirmed = () => {
             target="_blank"
             className="text-badass-green-400"
           >
-            <span className="font-symbol" aria-hidden="true">
-              #
-            </span>
             <span className="underline underline-offset-4 decoration-badass-green-400/60 hover:decoration-badass-green-400">
               Twitter
             </span>{' '}

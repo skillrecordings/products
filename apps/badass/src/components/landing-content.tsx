@@ -1,4 +1,5 @@
 import React from 'react'
+import Flourish from 'components/flourish'
 
 export const genericCallToActionContent = {
   heading:
@@ -25,19 +26,9 @@ export const genericCallToActionContent = {
   ),
   button: (
     <div className="flex flex-row justify-center align-middle items-center mx-auto">
-      <span
-        className="font-symbol lowercase sm:text-5xl text-3xl"
-        aria-hidden="true"
-      >
-        o
-      </span>
+      <Flourish name="bolts" flip className="sm:text-3xl text-2xl" />
       <span className="px-2">Let's Get Started</span>{' '}
-      <span
-        className="font-symbol lowercase sm:text-5xl text-3xl"
-        aria-hidden="true"
-      >
-        r
-      </span>
+      <Flourish name="bolts" className="sm:text-3xl text-2xl" />
     </div>
   ),
   info: `There's no obligation. This isn't a sales pitch. We respect your privacy. Unsubscribe at any time.`,
@@ -67,19 +58,9 @@ export const strategySessionContent = {
   ),
   button: (
     <>
-      <span
-        className="font-symbol lowercase sm:text-5xl text-3xl"
-        aria-hidden="true"
-      >
-        o
-      </span>
+      <Flourish name="bolts" flip className="sm:text-3xl text-2xl" />
       <span className="px-1">Let's Get Started</span>{' '}
-      <span
-        className="font-symbol lowercase sm:text-5xl text-3xl"
-        aria-hidden="true"
-      >
-        r
-      </span>
+      <Flourish name="bolts" className="sm:text-3xl text-2xl" />
     </>
   ),
   info: `There's no obligation. This isn't a sales pitch. We respect your privacy. Unsubscribe at any time.`,
@@ -103,13 +84,8 @@ export const headerContent = {
     'Take ownership of your educational content and sell an online course that helps learners achieve their goals.',
   callout: (
     <>
-      <span className="font-symbol" aria-hidden="true">
-        s
-      </span>
-      Your expertise is valuable{' '}
-      <span className="font-symbol" aria-hidden="true">
-        t
-      </span>
+      <Flourish name="bolts" flip /> Your expertise is valuable{' '}
+      <Flourish name="bolts" />
     </>
   ),
 }
@@ -118,14 +94,8 @@ export const projects = {
   caption: `Some of the projects that we've shipped:`,
   byline: (
     <>
-      <span className="font-symbol" aria-hidden="true">
-        o{' '}
-      </span>
-      This is your playbook
-      <span className="font-symbol" aria-hidden="true">
-        {' '}
-        r
-      </span>
+      <Flourish name="bolts" flip /> This is your playbook{' '}
+      <Flourish name="bolts" />
     </>
   ),
   items: [

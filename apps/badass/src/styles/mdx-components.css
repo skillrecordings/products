@@ -147,8 +147,7 @@
 [data-skeleton-hand-separator] {
   @apply flex flex-col items-center mt-24 md:mt-28 lg:mt-32 text-center mb-[3.25rem];
   [data-skeleton-hand-separator-number-holder] {
-    @apply font-symbol flex items-center space-x-8 text-white text-[70px] leading-[90px];
-    font-feature-settings: 'ss02' on;
+    @apply font-expanded flex items-center gap-6 text-white text-[2.5rem] leading-[90px];
   }
   [data-skeleton-hand-separator-title] {
     @apply text-[1.25rem] sm:text-[1.5rem] lg:text-[2rem] font-heading leading-tight mt-9 text-white relative max-w-[44rem] px-8;
@@ -214,10 +213,21 @@
 [data-accented-title] {
   @apply mt-14 mb-10 md:mt-16 md:mb-12 lg:mt-20 lg:mb-14 flex justify-center;
   [data-accented-title-wrapper] {
-    @apply flex justify-center text-badass-green-400 before:leading-none after:leading-none before:content-["s"] before:font-symbol after:content-["t"] after:font-symbol before:text-7xl after:text-7xl text-center before:mr-3 after:ml-3;
+    @apply flex justify-center items-center gap-4 text-badass-green-400 text-center;
+  }
+  [data-accented-title-wrapper]::before,
+  [data-accented-title-wrapper]::after {
+    content: '';
+    @apply shrink-0 w-9 h-12;
+    background-color: currentColor;
+    -webkit-mask: url('/assets/flourishes/bolts.svg') center / contain no-repeat;
+    mask: url('/assets/flourishes/bolts.svg') center / contain no-repeat;
+  }
+  [data-accented-title-wrapper]::before {
+    transform: scaleX(-1);
   }
   [data-accented-title-text] {
-    @apply flex justify-center items-center text-[1.75rem] font-condensed leading-[1.1] mb-4;
+    @apply flex justify-center items-center text-[1.75rem] font-condensed leading-[1.1];
   }
   &[data-accented-title-color='cyan'] {
     [data-accented-title-wrapper] {
@@ -347,12 +357,15 @@
 }
 [data-toc-items-list] li a::before {
   content: counter(my-awesome-skeleton-counter);
-  font-feature-settings: 'ss02' on;
-  @apply flex items-center w-12 h-[44px] mx-2 font-symbol text-[2.5rem] leading-none shrink-0;
+  @apply flex items-center w-12 h-[44px] mx-2 font-expanded text-2xl leading-none shrink-0;
 }
 
 [data-toc-items-list] li a::after {
-  @apply flex items-center w-10 h-10 font-symbol content-["-"] text-[2.5rem] shrink-0 leading-none ml-4;
+  content: '';
+  @apply w-10 h-2 shrink-0 ml-4;
+  background-color: currentColor;
+  -webkit-mask: url('/assets/flourishes/arrow.svg') center / contain no-repeat;
+  mask: url('/assets/flourishes/arrow.svg') center / contain no-repeat;
 }
 
 /* ContentWithTopGap */
@@ -367,20 +380,25 @@
 
 /* DecoratedList */
 [data-decorated-list] {
-  @apply text-gray-200 space-y-6 md:space-y-9 my-12 list-["w"] pl-8;
+  @apply text-gray-200 space-y-6 md:space-y-9 my-12 list-none pl-0;
   &[data-reduced-spacing='true'] {
     @apply space-y-2;
   }
   li {
-    @apply relative pl-4;
-    &::marker {
-      @apply font-symbol text-[1.75rem] pr-12;
+    @apply relative pl-12 py-1;
+    &::before {
+      content: '';
+      @apply absolute left-0 top-[0.6em] w-8 h-[1.1rem];
+      background-color: currentColor;
+      -webkit-mask: url('/assets/flourishes/bolt.svg') center / contain
+        no-repeat;
+      mask: url('/assets/flourishes/bolt.svg') center / contain no-repeat;
     }
   }
-  &[data-decorated-list-color='yellow'] li::marker {
+  &[data-decorated-list-color='yellow'] li::before {
     @apply text-badass-yellow-500;
   }
-  &[data-decorated-list-color='white'] li::marker {
+  &[data-decorated-list-color='white'] li::before {
     @apply text-white;
   }
 }

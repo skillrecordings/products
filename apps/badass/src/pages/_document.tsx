@@ -21,21 +21,21 @@ export default class MyDocument extends Document {
       <Html>
         <Head>
           <link
-            href="/fonts/Espiritu-Regular.woff2"
+            href="/fonts/Grenze-ExtraBold.woff2"
             rel="preload"
             as="font"
             type="font/woff2"
             crossOrigin="anonymous"
           />
           <link
-            href="/fonts/Espiritu-Dingbats.woff2"
+            href="/fonts/Bahiana-Regular.woff2"
             rel="preload"
             as="font"
             type="font/woff2"
             crossOrigin="anonymous"
           />
           <link
-            href="/fonts/Espiritu-Script.woff2"
+            href="/fonts/Sacramento-Regular.woff2"
             rel="preload"
             as="font"
             type="font/woff2"
