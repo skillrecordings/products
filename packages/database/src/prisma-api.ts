@@ -512,7 +512,11 @@ export function getSdk(
     async getCouponWithBulkPurchases(couponId: string) {
       return await ctx.prisma.coupon.findFirst({
         where: {id: couponId},
-        include: {bulkCouponPurchases: {select: {bulkCouponId: true}}},
+        include: {
+          bulkCouponPurchases: {
+            select: {id: true, bulkCouponId: true, status: true},
+          },
+        },
       })
     },
     async getPurchase(args: Prisma.PurchaseFindFirstArgs) {

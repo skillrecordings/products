@@ -1,6 +1,6 @@
 import {SkillRecordingsHandlerParams} from '../types'
 import {OutgoingResponse} from '../index'
-import {getSdk, prisma} from '@skillrecordings/database'
+import {getSdk, prisma, Prisma} from '@skillrecordings/database'
 import {validateCoupon} from '@skillrecordings/commerce-server'
 
 import {postRedemptionToSlack} from '../../server/post-to-slack'
@@ -29,6 +29,13 @@ export class CouponRedemptionError extends Error {
     this.existingPurchaseId = existingPurchaseId
   }
 }
+
+/** A team's code hands out seats for as long as one of its purchases stands. */
+const hasStandingPurchase = (purchases: {status: string}[]) =>
+  purchases.some(
+    ({status}) =>
+      status === PurchaseStatus.Valid || status === PurchaseStatus.Restricted,
+  )
 
 export async function redeemGoldenTicket({
   params,
@@ -61,6 +68,19 @@ export async function redeemGoldenTicket({
       const bulkCouponRedemption = Boolean(
         coupon.bulkCouponPurchases[0]?.bulkCouponId,
       )
+
+      const teamPurchases = coupon.bulkCouponPurchases
+      const teamPurchaseInactive = () =>
+        new CouponRedemptionError(
+          `team-purchase-inactive-${couponId}`,
+          couponId as string,
+          email,
+        )
+
+      // Before the user lookup, so a link that no longer works creates no
+      // account.
+      if (teamPurchases.length > 0 && !hasStandingPurchase(teamPurchases))
+        throw teamPurchaseInactive()
 
       const {user} = await findOrCreateUser(email)
 
@@ -102,43 +122,48 @@ export async function redeemGoldenTicket({
 
       const purchaseId = v4()
 
-      const createPurchase = prisma.purchase.create({
-        data: {
-          id: purchaseId,
-          userId: user.id,
-          redeemedBulkCouponId: bulkCouponRedemption ? coupon.id : null,
-          // TODO: rename this to `couponUsedId` for non-bulk redemption papertrail
-          couponId: bulkCouponRedemption ? null : coupon.id,
-          productId,
-          totalAmount: 0,
-        },
-      })
-
-      const updateCouponUsage = prisma.coupon.update({
-        where: {id: coupon.id},
-        data: {
-          usedCount: {
-            increment: 1,
-          },
-        },
-      })
-
-      const purchaseUserTransfer = prisma.purchaseUserTransfer.create({
-        data: {
-          sourceUserId: user.id,
-          purchaseId: purchaseId,
-          expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
-        },
-      })
-
       // To ensure consistency when "redeeming a coupon", we use a DB
       // transaction to create the purchase record and update the coupon's
       // usage count atomically.
-      const [purchase] = await prisma.$transaction([
-        createPurchase,
-        updateCouponUsage,
-        purchaseUserTransfer,
-      ])
+      const purchase = await prisma.$transaction(async (tx) => {
+        if (teamPurchases.length > 0) {
+          // The team's purchase may have changed since it was read. Look again,
+          // and hold it still until the seat is saved.
+          const held = await tx.$queryRaw<{status: string}[]>`
+            SELECT status FROM Purchase
+            WHERE id IN (${Prisma.join(teamPurchases.map(({id}) => id))})
+            FOR UPDATE`
+          if (!hasStandingPurchase(held)) throw teamPurchaseInactive()
+        }
+
+        const purchase = await tx.purchase.create({
+          data: {
+            id: purchaseId,
+            userId: user.id,
+            redeemedBulkCouponId: bulkCouponRedemption ? coupon.id : null,
+            // TODO: rename this to `couponUsedId` for non-bulk redemption papertrail
+            couponId: bulkCouponRedemption ? null : coupon.id,
+            productId,
+            totalAmount: 0,
+          },
+        })
+        await tx.coupon.update({
+          where: {id: coupon.id},
+          data: {
+            usedCount: {
+              increment: 1,
+            },
+          },
+        })
+        await tx.purchaseUserTransfer.create({
+          data: {
+            sourceUserId: user.id,
+            purchaseId,
+            expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
+          },
+        })
+        return purchase
+      })
 
       // if it's redeemed for the current user we don't need to send a login email
       if (redeemingForCurrentUser) {
