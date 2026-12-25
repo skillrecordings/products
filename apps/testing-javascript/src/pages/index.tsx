@@ -2,7 +2,6 @@ import * as React from 'react'
 import Layout from '@/components/layout'
 import type {GetServerSideProps} from 'next'
 import {getToken} from 'next-auth/jwt'
-import {isEmpty} from 'lodash'
 import {useRouter} from 'next/router'
 import toast from 'react-hot-toast'
 import {type SanityDocument} from '@sanity/client'
@@ -22,6 +21,7 @@ import type {TestimonialProps, FaqProps, InterviewProps} from '@/@types/'
 
 import LandingTemplate from '@/templates/landing-template'
 import {hasMegabundleExpired} from '@/components/megabundle'
+import {hasProTesting} from '@/utils/has-pro-testing'
 
 const testingJavaScriptProductIds = [
   'kcd_da6ab36c-b091-4f6f-90aa-d7db2fc798ff', // Basic
@@ -141,13 +141,7 @@ const Home: React.FC<
     couponIdFromCoupon,
   } = commerceProps
 
-  const proTestingPurchased =
-    canViewContent &&
-    !isEmpty(
-      purchases.filter(
-        (item) => item.productId === process.env.NEXT_PUBLIC_DEFAULT_PRODUCT_ID,
-      ),
-    )
+  const proTestingPurchased = hasProTesting(canViewContent, purchases)
 
   React.useEffect(() => {
     const {query} = router

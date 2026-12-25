@@ -31,7 +31,7 @@ const Printables: React.FunctionComponent<{
       {proTestingPurchased && (
         <div className="mt-12 text-center">
           <a
-            href={process.env.NEXT_PUBLIC_PRINTABLES_DOWNLOAD_URL}
+            href="/api/printables"
             target="_blank"
             rel="noopener noreferrer"
             className="text-blue-600 font-tt-medium hover:underline text-2xl"
