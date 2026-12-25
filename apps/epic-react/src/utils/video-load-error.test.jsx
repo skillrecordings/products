@@ -136,9 +136,15 @@ describe('the player in an embed', () => {
   const embed = async (canShowVideo, query, videoResource) => {
     Object.assign(mockRules, {
       status: 'success',
+      isFetched: true,
       data: canShowVideo ? [{action: 'view', subject: 'Content'}] : [],
     })
-    Object.assign(mockQuery, {data: undefined, refetch: mockRefetch, ...query})
+    Object.assign(mockQuery, {
+      data: undefined,
+      isFetched: query.status !== 'loading',
+      refetch: mockRefetch,
+      ...query,
+    })
     return await show(
       <EmbedTemplate
         module={{slug: {current: 'module'}, moduleType: 'workshop'}}
