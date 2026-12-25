@@ -14,6 +14,12 @@ export type ProvenAnswer = {hasContent: boolean; result: unknown}
 export const withContentProof = (query: string) =>
   `{"hasContent": ${ANY_DOCUMENT_QUERY} > 0, "result": ${query}\n}`
 
+/**
+ * How long a read may take, retries included. Next gives a page 60 seconds to
+ * build, and a busy build can be slow to pick up an answer that has arrived.
+ */
+export const READ_TIMEOUT_MS = 30_000
+
 /** How long the check below may hold up a lookup that found an empty list. */
 export const LOOKUP_CHECK_TIMEOUT_MS = 2_000
 
@@ -24,6 +30,14 @@ export const LOOKUP_CHECK_TIMEOUT_MS = 2_000
 export const CHECK_TIMEOUT_MS = 10_000
 
 const REMEMBER_GOOD_CHECK_MS = 60_000
+
+/** Sanity gave no whole answer in time, or one that makes no sense. */
+export class SanityBadAnswerError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SanityBadAnswerError'
+  }
+}
 
 export class SanityDatasetUnreadableError extends Error {
   constructor() {
@@ -99,25 +113,30 @@ export const createDatasetCheck = () => {
 }
 
 /**
- * For a `catch` that answers "not found": pass on every error that means the
- * read itself failed, so none turns a real page into a cached 404. Sanity's
- * error answers have a `statusCode`. Network and database errors have a `code`,
- * like `ETIMEDOUT`, or on the edge `isNetworkError`. A missing or malformed
- * document has none of these.
+ * Sanity's error answers have a `statusCode`. Network and database errors have
+ * a `code`, like `ETIMEDOUT`, or on the edge `isNetworkError`. A missing or
+ * malformed document has none of these.
  */
-export const rethrowIfReadFailed = (error: unknown) => {
+const isFailedRead = (error: unknown) => {
   const {statusCode, code, isNetworkError} = (error ?? {}) as Record<
     string,
     unknown
   >
-  if (
+  return (
     error instanceof SanityDatasetUnreadableError ||
+    error instanceof SanityBadAnswerError ||
     typeof statusCode === 'number' ||
     typeof code === 'string' ||
     isNetworkError === true
-  ) {
-    throw error
-  }
+  )
+}
+
+/**
+ * For a `catch` that answers "not found": pass on every error that means the
+ * read itself failed, so none turns a real page into a cached 404.
+ */
+export const rethrowIfReadFailed = (error: unknown) => {
+  if (isFailedRead(error)) throw error
 }
 
 /**
@@ -157,12 +176,34 @@ export const createSanityReadClient = (config: ClientConfig): SanityClient => {
     const read = client.fetch.bind(client) as (
       ...args: unknown[]
     ) => Promise<unknown>
-    const safeRead = async (...args: unknown[]) => {
+    const safeRead = async (
+      query: string,
+      params: {} | undefined,
+      options: {} | undefined,
+      timeout: number,
+    ) => {
+      // The client's own `timeout` stops counting once an answer starts, so a
+      // connection that drops halfway would leave the read waiting for good.
+      const signal = AbortSignal.timeout(timeout)
+      let result: unknown
       try {
-        return await read(...args)
+        result = await read(query, params, {signal, ...options})
       } catch (error) {
-        throw withoutRequest(error)
+        if (signal.aborted) {
+          throw new SanityBadAnswerError(
+            `Sanity gave no whole answer in ${timeout / 1000} seconds`,
+          )
+        }
+        withoutRequest(error)
+        if (isFailedRead(error)) throw error
+        // An answer that isn't JSON fails with a plain `Error`.
+        throw new SanityBadAnswerError(`Sanity gave a bad answer: ${error}`)
       }
+      // "Nothing found" is `null`. A real answer always has a `result`.
+      if (result === undefined) {
+        throw new SanityBadAnswerError('Sanity gave an answer with no result')
+      }
+      return result
     }
     return {client, safeRead}
   }
@@ -176,12 +217,14 @@ export const createSanityReadClient = (config: ClientConfig): SanityClient => {
   const checkDataset = createDatasetCheck()
   client.fetch = (async (query: string, params?: {}, options?: {}) =>
     checkDataset(
-      await safeRead(query, params, options),
+      await safeRead(query, params, options, READ_TIMEOUT_MS),
       (timeout) =>
-        checker.safeRead(withContentProof(query), params, {
-          ...options,
+        checker.safeRead(
+          withContentProof(query),
+          params,
+          options,
           timeout,
-        }) as Promise<ProvenAnswer>,
+        ) as Promise<ProvenAnswer>,
       // Index pages list everything, so their queries take no parameters.
       Object.keys(params ?? {}).length > 0,
     )) as typeof client.fetch

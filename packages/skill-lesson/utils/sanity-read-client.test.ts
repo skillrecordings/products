@@ -6,6 +6,7 @@ import {
   createDatasetCheck,
   createSanityReadClient,
   rethrowIfReadFailed,
+  SanityBadAnswerError,
   SanityDatasetUnreadableError,
   withContentProof,
 } from './sanity-read-client'
@@ -28,6 +29,10 @@ let seen: SeenRequest[]
 let readers: string[]
 let checkStatus: number
 let checkDelay: number
+/** The whole body of every answer, or of only the check's. */
+let garbage: {body: string; onlyCheck?: boolean} | null
+/** Sends half an answer, then drops the connection. */
+let drops: 'read' | 'check' | null
 /** Answers Sanity's CDN still holds. Only the check goes past them. */
 let cached: Record<string, unknown>
 
@@ -68,6 +73,16 @@ beforeAll(async () => {
         ? cached[query]
         : answer(query)
       const respond = () => {
+        if (drops === (isCheck ? 'check' : 'read')) {
+          res.writeHead(200, {'content-type': 'application/json'})
+          res.write('{"result": [')
+          setTimeout(() => res.destroy(), 20)
+          return
+        }
+        if (garbage && (isCheck || !garbage.onlyCheck)) {
+          res.end(garbage.body)
+          return
+        }
         res.writeHead(isCheck ? checkStatus : 200, {
           'content-type': 'application/json',
         })
@@ -95,6 +110,8 @@ beforeEach(() => {
   readers = [TOKEN]
   checkStatus = 200
   checkDelay = 0
+  garbage = null
+  drops = null
   cached = {}
   process.env.SANITY_API_READ_TOKEN = TOKEN
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -284,6 +301,56 @@ it('waits for a slow check, but not for long on an empty lookup', async () => {
   const {result, waited} = await lookup
   expect(result).toEqual([])
   expect(waited).toBeLessThan(2_400)
+})
+
+/** Makes every limit pass in a moment, and says which ones were asked for. */
+const hurryLimits = () => {
+  const start = AbortSignal.timeout.bind(AbortSignal)
+  return jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => start(200))
+}
+
+it.each([
+  ['read', '*[0]', undefined, [30_000]],
+  ['check', '*[_id == "missing"][0]', undefined, [30_000, 10_000]],
+] as const)(
+  'gives up on a %s whose connection drops halfway',
+  async (dropped, query, params, limits) => {
+    drops = dropped
+    const timeout = hurryLimits()
+    const error = await createSanityReadClient(config)
+      .fetch(query, params)
+      .catch((error: unknown) => error)
+    expect(error).toBeInstanceOf(SanityBadAnswerError)
+    expect(() => rethrowIfReadFailed(error)).toThrow(error as Error)
+    expect(timeout.mock.calls.map(([limit]) => limit)).toEqual(limits)
+  },
+)
+
+it('lets an empty lookup stand when its check drops halfway', async () => {
+  drops = 'check'
+  const timeout = hurryLimits()
+  await expect(
+    createSanityReadClient(config).fetch('*[_id in $ids]', {ids: []}),
+  ).resolves.toEqual([])
+  expect(timeout).toHaveBeenLastCalledWith(2_000)
+})
+
+it.each([
+  '<html>Busy</html>',
+  '{"result": [{"_id"',
+  '',
+  '{}',
+  'null',
+  '"busy"',
+])('fails on the answer %j instead of finding nothing', async (body) => {
+  for (const onlyCheck of [false, true]) {
+    garbage = {body, onlyCheck}
+    const error = await createSanityReadClient(config)
+      .fetch('*[_id == "missing"][0]')
+      .catch((error: unknown) => error)
+    expect(error).toBeInstanceOf(SanityBadAnswerError)
+    expect(() => rethrowIfReadFailed(error)).toThrow(error as Error)
+  }
 })
 
 it('never uses the token in a browser', async () => {
