@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import {getToken} from 'next-auth/jwt'
-import {getProduct} from '@/lib/products'
+import {findProduct} from '@/lib/products'
 import {getServerSideProps} from '../pages/purchase'
 
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
-jest.mock('@/lib/products', () => ({getProduct: jest.fn()}))
+jest.mock('@/lib/products', () => ({findProduct: jest.fn()}))
 jest.mock('@/components/app/layout', () => () => null)
 jest.mock(
   '@skillrecordings/skill-lesson/path-to-purchase/pricing-check-context',
@@ -29,22 +29,22 @@ test.each([
   await expect(getServerSideProps({req: {}, query})).resolves.toEqual({
     redirect: {destination: to, permanent: false},
   })
-  expect(getProduct).not.toHaveBeenCalled()
+  expect(findProduct).not.toHaveBeenCalled()
 })
 
 test('shows the product people chose', async () => {
   const product = {productId: 'product', upgradableTo: {productId: 'bundle'}}
-  getProduct.mockResolvedValue(product)
+  findProduct.mockResolvedValue(product)
   await expect(
     getServerSideProps({req: {}, query: {productId: 'product'}}),
   ).resolves.toEqual({props: {product}})
-  expect(getProduct).toHaveBeenCalledWith('product')
+  expect(findProduct).toHaveBeenCalledWith('product')
 })
 
 test.each([undefined, null])(
   'sends people on when the product has no upgrade (%j)',
   async (upgradableTo) => {
-    getProduct.mockResolvedValue({productId: 'product', upgradableTo})
+    findProduct.mockResolvedValue({productId: 'product', upgradableTo})
     const request = {req: {}, query: {productId: 'product'}}
     await expect(getServerSideProps(request)).resolves.toEqual({
       redirect: {destination: '/', permanent: false},
@@ -56,8 +56,19 @@ test.each([undefined, null])(
   },
 )
 
+test.each([
+  ['home', null, '/'],
+  ['to their purchases', {sub: 'user'}, '/purchases'],
+])('sends people with an unknown product %s', async (_, token, to) => {
+  getToken.mockResolvedValue(token)
+  findProduct.mockResolvedValue(null)
+  await expect(
+    getServerSideProps({req: {}, query: {productId: 'unknown'}}),
+  ).resolves.toEqual({redirect: {destination: to, permanent: false}})
+})
+
 test('still fails when the product cannot be read', async () => {
-  getProduct.mockRejectedValue(new Error('no answer'))
+  findProduct.mockRejectedValue(new Error('no answer'))
   await expect(
     getServerSideProps({req: {}, query: {productId: 'product'}}),
   ).rejects.toThrow('no answer')
