@@ -63,7 +63,7 @@ const LESSON_TYPES = [
 const INTERVIEWS_MODULE_SLUG = 'expert-interviews-module'
 
 /** Without a module, nothing says who these are for. */
-const STRAY_TYPES = ['lesson', 'exercise', 'explainer']
+const STRAY_TYPES = ['lesson', 'exercise', 'explainer', 'interview']
 
 const isLive = `!(_id in path('drafts.**') || _id in path('versions.**'))`
 
