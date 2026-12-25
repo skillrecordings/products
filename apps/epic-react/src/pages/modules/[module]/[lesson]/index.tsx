@@ -73,6 +73,9 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const _section = getSectionForLesson(module, lessonSlug)
   const section = _section ? await getSection(_section?.slug) : null
   const lesson = await getExercise(lessonSlug, false)
+  if (!lesson) {
+    return {notFound: true, revalidate: 60}
+  }
 
   const lessonBodySerialized =
     typeof lesson.body === 'string' &&

@@ -17,6 +17,7 @@ import {syncConversions} from 'inngest/functions/sync-conversions'
 import {megaBundle} from './functions/post-purchase-automation/mega-bundle'
 import {liveEventBundle} from './functions/post-purchase-automation/live-event-bundle'
 import {chargeRefunded} from './functions/post-purchase-automation/charge-refunded'
+import {retryPurchaseTagging} from '@skillrecordings/skill-api/dist/core/services/convertkit/retry-purchase-tagging'
 // Video processing functions
 import {processVideoResource} from 'inngest/functions/video/order-transcript'
 import {autoGenerateSeoDescription} from 'inngest/functions/seo/auto-generate-description'
@@ -39,6 +40,7 @@ export const inngestConfig = {
     writeAnEmail,
     // Purchase
     purchaseTransferComplete,
+    retryPurchaseTagging(inngest),
     sendWelcomeEmail,
     megaBundle,
     liveEventBundle,

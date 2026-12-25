@@ -18,6 +18,9 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const module = await getLegacyModule(params?.module as string)
   const section = await getSection(sectionSlug)
   const exercise = await getExercise(exerciseSlug)
+  if (!module || !exercise) {
+    return {notFound: true, revalidate: 60}
+  }
   const solution = exercise.solution
   const lesson = exercise
   const solutionBodySerialized =
@@ -28,10 +31,6 @@ export const getStaticProps: GetStaticProps = async (context) => {
         rehypePlugins: [],
       },
     }))
-
-  if (!module) {
-    return {notFound: true, revalidate: 60}
-  }
 
   return {
     props: {

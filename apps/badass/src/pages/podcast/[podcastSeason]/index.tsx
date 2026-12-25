@@ -26,6 +26,9 @@ function formatTime(seconds: number) {
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const season = await getPodcastSeason(params?.podcastSeason as string)
+  if (!season) {
+    return {notFound: true, revalidate: 60}
+  }
 
   return {
     props: {

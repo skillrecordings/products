@@ -43,6 +43,14 @@ export type NewPurchaseCreatedEvent = {
   productId: string
 }
 
+/** The purchase stands, but the buyer still needs their Kit tag. */
+export const PURCHASE_TAGGING_FAILED_EVENT = 'commerce/purchase-tagging-failed'
+
+export type PurchaseTaggingFailed = {
+  name: typeof PURCHASE_TAGGING_FAILED_EVENT
+  data: {purchaseId: string}
+}
+
 export const CHARGE_REFUNDED_EVENT = 'commerce/charge-refunded'
 
 export type ChargeRefunded = {
