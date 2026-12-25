@@ -30,9 +30,7 @@ const lesson = async (req: NextApiRequest, res: NextApiResponse) => {
   } else if (req.method === 'POST') {
     if (user) {
       const lessonSlug = req.body.lessonSlug
-      const lesson = await getWorkshopAppLesson(lessonSlug, user.id as string, {
-        isUnticking: Boolean(req.body.remove),
-      })
+      const lesson = await getWorkshopAppLesson(lessonSlug, user.id as string)
       if (req.body.remove) {
         const lessonProgress = await prisma.lessonProgress.findFirst({
           where: {

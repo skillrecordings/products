@@ -45,42 +45,6 @@ it('ignores where these lessons were saved before', async () => {
   expect(await savesTo('a-outro', 'b-1')).toBe('b-outro')
 })
 
-const unticks = async (
-  ...progressRows: {lessonId: string; completedAt: Date | null}[]
-) => {
-  progress.mockResolvedValue(progressRows)
-  const found = await getWorkshopAppLesson('outro', 'user', {isUnticking: true})
-  return found._id
-}
-const tick = (lessonId: string) => ({lessonId, completedAt: new Date()})
-
-it('unticks the one that is ticked, whatever they used last', async () => {
-  expect(await unticks(tick('b-1'), tick('a-outro'))).toBe('a-outro')
-  expect(
-    await unticks(
-      tick('b-1'),
-      {lessonId: 'b-outro', completedAt: null},
-      tick('a-outro'),
-    ),
-  ).toBe('a-outro')
-})
-
-it('unticks in the workshop they used last when both are ticked', async () => {
-  expect(await unticks(tick('a-outro'), tick('b-1'), tick('b-outro'))).toBe(
-    'b-outro',
-  )
-})
-
-it('unticks the newest when nothing else tells them apart', async () => {
-  expect(await unticks(tick('b-outro'), tick('a-outro'))).toBe('b-outro')
-  expect(await unticks(tick('b-1'))).toBe('first')
-})
-
-it('finds a tick on a lesson that no workshop lists any more', async () => {
-  withSlug.mockResolvedValue([lesson('only'), {_id: 'in-none', modules: []}])
-  expect(await unticks(tick('in-none'))).toBe('in-none')
-})
-
 it('goes by slug when nothing tells them apart', async () => {
   expect(await savesTo()).toBe('first')
   expect(await savesTo('elsewhere')).toBe('first')
