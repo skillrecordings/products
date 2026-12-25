@@ -57,11 +57,15 @@ const hasActivePurchase = ({user, country}: Viewer) =>
     ),
   )
 
+const areUnusedVideosForStaff = () =>
+  process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF === 'true'
+
 /**
  * May this viewer watch a video with these uses? Yes if any one use is
  * something they may see, or if no use puts it behind a module at all. A
  * video that only stray lessons show is for staff and for anyone with a
- * purchase: it may have left a course they bought.
+ * purchase: it may have left a course they bought. One that nothing shows is
+ * for staff on a site that says so, and open on the others.
  *
  * Another copy's use can let someone in, and can close a video that no page
  * shows. It never closes one that is shown openly.
@@ -76,6 +80,8 @@ export const canViewVideoUses = (
 ): boolean => {
   const can = (input: {module?: any; lesson?: any; isSolution?: boolean}) =>
     getCurrentAbility({...viewer, ...input}).can('view', 'Content')
+
+  if (uses.length === 0) return !areUnusedVideosForStaff() || can({})
 
   const ownUses = uses.filter((use) => !use.isCopy)
   const isShownOpenly =
@@ -194,8 +200,16 @@ const canViewUses = async (
     return canView
   }
   if (uses.length === 0) {
-    console.warn(`[canViewVideo] open: ${name} is used by nothing`)
-  } else if (!isTip && uses.every((use) => use.modules.length === 0)) {
+    const canView = canViewVideoUses(uses, viewer)
+    if (!canView) {
+      console.warn(`[canViewVideo] locked: ${name} is used by nothing`)
+      logRefusal({viewer, videoId: name, uses})
+    } else if (!areUnusedVideosForStaff()) {
+      console.warn(`[canViewVideo] open: ${name} is used by nothing`)
+    }
+    return canView
+  }
+  if (!isTip && uses.every((use) => use.modules.length === 0)) {
     console.warn(`[canViewVideo] open: ${name} is in a lesson with no module`)
   }
 

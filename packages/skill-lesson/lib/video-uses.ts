@@ -62,6 +62,9 @@ const LESSON_TYPES = [
  */
 const INTERVIEWS_MODULE_SLUG = 'expert-interviews-module'
 
+/** Epic Web's conference pages find a speaker's interview by this slug. */
+const CONFERENCE_INTERVIEW_SLUG = 'conf-interview-'
+
 /** Without a module, nothing says who these are for. */
 const STRAY_TYPES = ['lesson', 'exercise', 'explainer', 'interview']
 
@@ -80,6 +83,10 @@ const hasContentQuery = `count(*[_type == 'module' && ${isLive}][0...1]) > 0`
 
 const usesQuery = (isMatch: string, isShownBy: string) => groq`{
   "hasContent": ${hasContentQuery},
+  "isConferenceInterview": count(*[
+    _type == 'videoResource' && _id == $id
+    && string::startsWith(slug.current, '${CONFERENCE_INTERVIEW_SLUG}')
+  ]) > 0,
   "lessons": *[
     _type in $lessonTypes
     && ${isLive}
@@ -132,23 +139,28 @@ const getSanityUses = async (
   query: string,
   id: string,
 ): Promise<VideoUse[]> => {
-  const {hasContent, lessons, interviewModules} = (await sanityClient.fetch(
-    query,
-    {
+  const {hasContent, isConferenceInterview, lessons, interviewModules} =
+    (await sanityClient.fetch(query, {
       id,
       lessonTypes: LESSON_TYPES,
       interviewsSlug: INTERVIEWS_MODULE_SLUG,
-    },
-  )) as {
-    hasContent: boolean
-    lessons: SanityLesson[]
-    interviewModules: VideoUseModule[]
-  }
+    })) as {
+      hasContent: boolean
+      isConferenceInterview: boolean
+      lessons: SanityLesson[]
+      interviewModules: VideoUseModule[]
+    }
   // A client that may not read a dataset gets empty lists, not an error. Every
   // site has modules, so seeing none says nothing about this video.
   if (!hasContent) throw new Error('Sanity returned no content at all')
 
-  return lessons.flatMap((lesson) => {
+  // A speaker's page is as open as a published talk.
+  const speakerPage: VideoUse = {
+    lesson: {_id: id, _type: 'talk', state: 'published'},
+    isSolution: false,
+    modules: [],
+  }
+  const lessonUses = lessons.flatMap((lesson) => {
     const {_id, _type, visibility, state} = lesson
     const modules = uniqueById([
       ...lesson.modules,
@@ -170,6 +182,7 @@ const getSanityUses = async (
       })),
     ]
   })
+  return [...(isConferenceInterview ? [speakerPage] : []), ...lessonUses]
 }
 
 type DatabaseResource = {id: string; type: string; fields: any}

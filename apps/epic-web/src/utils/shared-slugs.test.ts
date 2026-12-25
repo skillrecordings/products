@@ -308,6 +308,20 @@ test.each([
   },
 )
 
+test('a tutorial whose own row cannot be read is an error, not a missing one', async () => {
+  execute.mockImplementation(async (sql: string) => {
+    if (sql.includes(`type = 'tutorial'`)) throw new Error('down')
+    return [[]]
+  })
+  // The second is in Sanity, where a missing row is looked for next.
+  for (const module of ['tutorial-e', 'tutorial-c']) {
+    const params = {module, section: 'end', lesson: 'goodbye'}
+    for (const page of [tutorialLesson, tutorialSolution]) {
+      await expect(page.getStaticProps({params})).rejects.toThrow('down')
+    }
+  }
+})
+
 test('an outline that cannot be read is an error, not an empty tutorial', async () => {
   const fields = {title: 'E', slug: 'tutorial-e', state: 'published'}
   execute.mockImplementation(async (sql: string) => {

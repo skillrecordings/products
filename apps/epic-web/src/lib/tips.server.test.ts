@@ -16,14 +16,14 @@ const row = (id: string, state?: string) => ({
   fields: {slug: 'tip', title: id, postType: 'tip', ...(state && {state})},
 })
 const execute = jest.fn()
+const end = jest.fn()
 const inDatabase = (...rows: unknown[]) => execute.mockResolvedValue([rows])
 const inSanity = (tip: unknown) =>
   (sanityClient.fetch as jest.Mock).mockResolvedValue(tip)
 
 beforeEach(() => {
-  jest
-    .mocked(mysql.createConnection)
-    .mockResolvedValue({execute, end: jest.fn()} as any)
+  end.mockClear()
+  jest.mocked(mysql.createConnection).mockResolvedValue({execute, end} as any)
   inSanity(null)
 })
 
@@ -73,6 +73,17 @@ test('the public list has only tips that are out', async () => {
     row('old'),
   )
   expect((await getAllTips()).map(({_id}) => _id)).toEqual(['out', 'old'])
+})
+
+test('the list closes its connection, also when a query fails', async () => {
+  inSanity([])
+  inDatabase(row('out', 'published'))
+  await getAllTips()
+  expect(end).toHaveBeenCalledTimes(1)
+
+  execute.mockRejectedValue(new Error('down'))
+  await expect(getAllTips()).rejects.toThrow('down')
+  expect(end).toHaveBeenCalledTimes(2)
 })
 
 test('deleted tips are never asked for', async () => {
