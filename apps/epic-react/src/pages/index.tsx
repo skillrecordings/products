@@ -19,8 +19,7 @@ import {getAllWorkshops, type Workshop} from '@/lib/workshops'
 import {getUserAndSubscriber} from '@/lib/users'
 import {User} from '@skillrecordings/skill-lesson'
 import {Subscriber} from '@skillrecordings/skill-lesson/schemas/subscriber'
-import groq from 'groq'
-import {sanityClientNoCdn} from '@/utils/sanity-client'
+import {isPricingActive} from '@/lib/pricing'
 import {ModulesListWithDescriptions} from '@/components/landing/modules-list'
 import Sparkle from 'react-sparkle'
 import {useTheme} from 'next-themes'
@@ -49,9 +48,7 @@ export const getServerSideProps: GetServerSideProps = async ({
   const token = await getToken({req})
   const {getDefaultCoupon, getPurchasesForUser} = getSdk()
   const {user, subscriber} = await getUserAndSubscriber({req, res, query})
-  const pricingActive = await sanityClientNoCdn.fetch(
-    groq`*[_type == 'pricing' && active == true][0]`,
-  )
+  const pricingActive = await isPricingActive()
 
   const isShowingMegabundle = !hasMegabundleExpired()
 

@@ -16,8 +16,7 @@ import {getSdk} from '@skillrecordings/database'
 import {PriceCheckProvider} from '@skillrecordings/skill-lesson/path-to-purchase/pricing-check-context'
 import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 import {couponForPurchases, eRv1PurchasedOnDate} from '@/lib/purchases'
-import {sanityClientNoCdn} from '@/utils/sanity-client'
-import groq from 'groq'
+import {isPricingActive} from '@/lib/pricing'
 import {getUserAndSubscriber} from '@/lib/users'
 import {z} from 'zod'
 
@@ -25,9 +24,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   const {req, res, query, params} = context
   const {getPurchaseDetails} = getSdk()
   const {user, subscriber} = await getUserAndSubscriber({req, res, query})
-  const pricingActive = await sanityClientNoCdn.fetch(
-    groq`*[_type == 'pricing' && active == true][0]`,
-  )
+  const pricingActive = await isPricingActive()
   const token = await getToken({req})
   const product = await getProductBySlug(params?.slug as string)
 
