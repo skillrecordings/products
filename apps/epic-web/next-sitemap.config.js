@@ -17,6 +17,7 @@ module.exports = {
     '/unsubscribed',
     '/answer',
     '/login',
+    '/purchase',
     '/thanks/*',
     '/welcome',
     '/team',
