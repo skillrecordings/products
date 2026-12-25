@@ -28,6 +28,8 @@ export type VideoUse = {
   modules: VideoUseModule[]
   /** A Sanity lesson that no module lists, so no page leads to it. */
   isStray?: boolean
+  /** A tip or article for staff only, unless it is part of something. */
+  isPrivate?: boolean
   /** The use belongs to another copy of the same recording. */
   isCopy?: boolean
 }
@@ -298,18 +300,29 @@ const readDatabaseUses = async (execute: Execute, id: string) => {
     lesson: DatabaseResource,
     isSolution: boolean,
   ): Promise<VideoUse[]> => {
-    const isTip = lesson.type === 'tip' || lesson.fields.postType === 'tip'
     const visibility = lesson.fields.visibility || 'public'
+    const isPrivate =
+      [lesson.type, lesson.fields.postType].some((type) =>
+        ['tip', 'article'].includes(type),
+      ) && !['public', 'unlisted'].includes(visibility)
+    // Any tip is free to watch, so a private one is a lesson here. In a
+    // workshop, that lets in the people who bought it.
+    const isTip =
+      !isPrivate && (lesson.type === 'tip' || lesson.fields.postType === 'tip')
     const use = {
       isSolution,
       lesson: {
         _id: lesson.id,
-        _type: isTip ? 'tip' : lesson.type === 'post' ? 'lesson' : lesson.type,
+        _type: isTip
+          ? 'tip'
+          : isPrivate || lesson.type === 'post'
+          ? 'lesson'
+          : lesson.type,
         state: lesson.fields.state,
       },
     }
     const modules = modulesAbove(lesson.id)
-    if (modules.length === 0) return [{...use, modules: []}]
+    if (modules.length === 0) return [{...use, modules: [], isPrivate}]
 
     return await Promise.all(
       modules.map(async (module) => {
