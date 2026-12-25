@@ -1,7 +1,8 @@
 import * as mysql from 'mysql2/promise'
 import {sanityClient} from '../utils/sanity-client'
 import {getLesson} from './lesson-resource'
-import {getListedLessonId, getModule} from './modules'
+import {getListedLessonId, getModule, getModuleStructure} from './modules'
+import {withCourseDatabase} from './course-database'
 import {getSection} from './sections'
 import {modulesRouter} from '../trpc/routers/modules'
 
@@ -21,17 +22,29 @@ const stored = (id: string, type: string, fields = {}) => ({
 })
 
 /** Answers by what a statement looks for: a row by slug, or its children. */
-const execute = jest.fn(async (sql: string, [param]: string[]) => {
+const answer = async (sql: string, [param]: string[]) => {
   if (sql.includes('$.slug')) {
     if (param !== 'made-up') return [[]]
     if (sql.includes("type = 'tutorial'")) return [[stored('t', 'tutorial')]]
     if (sql.includes("type = 'section'")) return [[stored('s', 'section')]]
     return [[stored('l', 'post')]]
   }
-  if (sql.includes("type = 'section'")) return [[stored('s', 'section')]]
+  if (sql.includes("type = 'section'")) {
+    return [[stored('s', 'section'), stored('s2', 'section', {slug: 'last'})]]
+  }
+  if (sql.includes('AS sectionId')) {
+    return [
+      [
+        {...stored('l', 'post'), sectionId: 's'},
+        {...stored('l2', 'lesson', {slug: 'next'}), sectionId: 's2'},
+        {...stored('l3', 'lesson', {slug: 'after'}), sectionId: 's'},
+      ],
+    ]
+  }
   if (sql.includes("type = 'solution'")) return [[stored('x', 'solution')]]
   return [[stored('l', 'post')]]
-})
+}
+const execute = jest.fn()
 const destroy = jest.fn()
 const isDown = () =>
   jest.mocked(mysql.createConnection).mockRejectedValue(new Error('down'))
@@ -41,6 +54,7 @@ const inSanity = (document: unknown) =>
 const savedUrl = process.env.COURSE_BUILDER_DATABASE_URL
 beforeEach(() => {
   jest.clearAllMocks()
+  execute.mockImplementation(answer)
   process.env.COURSE_BUILDER_DATABASE_URL = 'mysql://made-up'
   jest
     .mocked(mysql.createConnection)
@@ -110,8 +124,77 @@ test('a module comes with its sections and lessons', async () => {
   expect(await getModule('made-up')).toMatchObject({
     moduleType: 'tutorial',
     slug: {current: 'made-up'},
-    sections: [{_id: 's', lessons: [{_id: 'l', _type: 'lesson'}]}],
-    lessons: [{_id: 'l'}],
+    sections: [
+      {_id: 's', lessons: [{_id: 'l', _type: 'lesson'}, {_id: 'l3'}]},
+      {_id: 's2', lessons: [{_id: 'l2'}]},
+    ],
+    lessons: [{_id: 'l'}, {_id: 'l3'}, {_id: 'l2'}],
+  })
+  // the module, its sections, and all of their lessons at once
+  expect(execute).toHaveBeenCalledTimes(3)
+})
+
+test('progress can count the lessons of a course only the database has', async () => {
+  expect(await getModuleStructure({slug: 'made-up'})).toMatchObject({
+    _id: 't',
+    slug: 'made-up',
+    moduleType: 'tutorial',
+    resources: [
+      {_id: 's', _type: 'section', resources: [{_id: 'l'}, {_id: 'l3'}]},
+      {_id: 's2', _type: 'section', resources: [{_id: 'l2'}]},
+    ],
+  })
+  await expect(getModuleStructure({slug: 'other'})).rejects.toThrow('No module')
+  isDown()
+  await expect(getModuleStructure({slug: 'made-up'})).rejects.toThrow('down')
+})
+
+test.each(['public', 'private', 'unlisted'])(
+  'reads a lesson that Course Builder calls %s',
+  async (visibility) => {
+    execute.mockImplementation(async (sql: string) => [
+      [
+        sql.includes("type = 'solution'")
+          ? stored('x', 'solution', {visibility})
+          : stored('l', 'lesson', {visibility}),
+      ],
+    ])
+    expect(await getLesson('made-up')).toMatchObject({
+      visibility,
+      solution: {visibility},
+    })
+  },
+)
+
+describe('a database that is slow to answer', () => {
+  const waited = async (ms: number) => {
+    jest.useFakeTimers()
+    try {
+      const gaveUp = jest.fn()
+      withCourseDatabase(() => new Promise(() => {})).catch(gaveUp)
+      jest.advanceTimersByTime(ms)
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+      return !gaveUp.mock.calls.length
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+  const savedPhase = process.env.NEXT_PHASE
+  afterEach(() => {
+    if (savedPhase === undefined) delete process.env.NEXT_PHASE
+    else process.env.NEXT_PHASE = savedPhase
+  })
+
+  test('keeps someone on a page waiting for 3 seconds', async () => {
+    delete process.env.NEXT_PHASE
+    expect(await waited(2900)).toBe(true)
+    expect(await waited(3100)).toBe(false)
+  })
+
+  test('has half a minute in a build', async () => {
+    process.env.NEXT_PHASE = 'phase-production-build'
+    expect(await waited(29000)).toBe(true)
+    expect(await waited(31000)).toBe(false)
   })
 })
 

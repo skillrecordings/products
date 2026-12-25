@@ -1,13 +1,14 @@
 import z from 'zod'
 
 import {ResourceSchema} from './resource'
+import {VisibilitySchema} from './visibility'
 
 export const LessonResourceSchema = z
   .object({
     _id: z.string().optional(),
     _key: z.string().optional(),
     resources: z.array(ResourceSchema).nullish(),
-    visibility: z.enum(['public', 'paid', 'subscribed']).optional().nullable(),
+    visibility: VisibilitySchema.nullish(),
   })
   .merge(ResourceSchema)
 
