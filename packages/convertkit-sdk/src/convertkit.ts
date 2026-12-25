@@ -151,13 +151,14 @@ export async function tagSubscriber(email: string, tagId: string) {
  * caller would tag them again.
  */
 export async function findSubscriberWithTag(email: string, tagId: string) {
+  const address = email.trim()
   const read = async (res: Response) => {
     if (!res.ok) throw new Error('Kit refused the read')
     return res.json()
   }
   const {subscribers} = await readKit(
     `${convertkitBaseUrl}/subscribers?${new URLSearchParams({
-      email_address: email,
+      email_address: address,
       api_secret: process.env.CONVERTKIT_API_SECRET ?? '',
     })}`,
     read,
@@ -165,7 +166,8 @@ export async function findSubscriberWithTag(email: string, tagId: string) {
   const subscriber = (
     subscribers as {id: number; email_address?: string}[]
   ).find(
-    ({email_address}) => email_address?.toLowerCase() === email.toLowerCase(),
+    ({email_address}) =>
+      email_address?.trim().toLowerCase() === address.toLowerCase(),
   )
   if (!subscriber) return undefined
 

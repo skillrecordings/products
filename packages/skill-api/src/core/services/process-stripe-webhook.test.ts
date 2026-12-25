@@ -164,6 +164,31 @@ describe('a purchase that could not be tagged in Kit', () => {
     expect(postSaleToSlack).toHaveBeenCalledTimes(1)
   })
 
+  it('finishes a repeated sale with one error when the job is refused', async () => {
+    jest.mocked(recordNewPurchase).mockResolvedValueOnce({
+      user: {id: 'user-1', email: 'buyer@example.com'},
+      purchase: {
+        id: 'purchase-1',
+        productId: 'product-1',
+        createdAt: new Date(Date.now() - 120_000),
+      },
+      purchaseInfo: {quantity: 1},
+    } as any)
+    send.mockImplementation(async (event: any) => {
+      if (event.name === PURCHASE_TAGGING_FAILED_EVENT)
+        throw new Error('Inngest API Error: 401 Event key not found')
+      return {ids: []}
+    })
+    await expect(buy()).resolves.toEqual({status: 200, body: 'success!'})
+    expect(convertkitTagPurchase).not.toHaveBeenCalled()
+    expect(jest.mocked(console.error).mock.calls).toEqual([
+      [
+        'Could not ask for the Kit tag again',
+        {purchaseId: 'purchase-1', error: expect.any(Error)},
+      ],
+    ])
+  })
+
   it('waits 3 seconds at most for the job to be taken', async () => {
     const {setImmediate} = globalThis
     jest.useFakeTimers()

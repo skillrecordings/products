@@ -7,8 +7,6 @@ import {
 import {Purchase} from '@skillrecordings/database'
 import {liveSanityClient} from '../../../lib/sanity-client'
 import groq from 'groq'
-import {postToSlack} from '../../../server'
-import {WebClient} from '@slack/web-api'
 
 type SanityProduct = {
   slug?: string | null
@@ -78,15 +76,11 @@ export async function convertkitTagPurchase(
     process.env.CONVERTKIT_PURCHASED_TAG_ID
 
   if (!convertkitPurchasedTagId) {
-    if (process.env.NODE_ENV === 'production') {
-      await postToSlack({
-        webClient: new WebClient(process.env.SLACK_TOKEN),
-        channel: process.env.SLACK_ANNOUNCE_CHANNEL_ID,
-        text: `process.env.CONVERTKIT_PURCHASED_TAG_ID is not set for ${purchase.productId}`,
-        attachments: [],
-      }).catch(() => {}) // It logs its own failures.
-    }
-
+    // An alarm can watch for this name.
+    console.error('kit.purchase_tag.no_tag', {
+      shop: process.env.INNGEST_APP_NAME || process.env.NEXT_PUBLIC_SITE_TITLE,
+      productId: purchase.productId,
+    })
     // no tagging is going to happen (unless we want to lookup by email), so return early
     return {tagged: false, reason: 'convertkitPurchasedTagId is not set'}
   }
@@ -94,8 +88,14 @@ export async function convertkitTagPurchase(
   const known = retry
     ? await findSubscriberWithTag(email, convertkitPurchasedTagId)
     : undefined
-  if (retry && !known && !mayStillAdd(purchase))
+  if (retry && !known && !mayStillAdd(purchase)) {
+    // An alarm watches for this name.
+    console.warn('kit.purchase_tag.left_out', {
+      shop: process.env.INNGEST_APP_NAME || process.env.NEXT_PUBLIC_SITE_TITLE,
+      purchaseId: purchase.id,
+    })
     return {tagged: false, reason: 'Kit does not know this buyer'}
+  }
 
   const subscriber = known?.hasTag
     ? known.subscriber

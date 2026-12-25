@@ -6,6 +6,8 @@ import {prisma} from '@skillrecordings/database'
 import {PURCHASE_TAGGING_FAILED_EVENT} from '@skillrecordings/inngest'
 import {sendServerEmail} from '../../server'
 
+let mockSoldAt: Date
+
 // The real webhook, retry job and Kit package, with a small server as Kit.
 jest.mock('@skillrecordings/database', () => ({
   FoldedEmailCollisionError: class extends Error {},
@@ -16,11 +18,7 @@ jest.mock('@skillrecordings/database', () => ({
 jest.mock('@skillrecordings/commerce-server', () => ({
   recordNewPurchase: jest.fn(async () => ({
     user: {id: 'user-1', email: 'buyer@example.test'},
-    purchase: {
-      id: 'purchase-1',
-      productId: 'product-1',
-      createdAt: new Date(),
-    },
+    purchase: {id: 'purchase-1', productId: 'product-1', createdAt: mockSoldAt},
     purchaseInfo: {quantity: 1},
   })),
   NO_ASSOCIATED_PRODUCT: 'no-associated-product',
@@ -67,6 +65,7 @@ let instead: {[call: string]: Reply}
 let known: boolean
 let kitEmail: string
 let asked: string[]
+let lookedUp: string | null
 let server: http.Server
 let buy: () => Promise<any>
 let retry: () => Promise<any>
@@ -98,10 +97,14 @@ const kitAnswers = (req: http.IncomingMessage, res: http.ServerResponse) => {
       Object.assign(kit.fields, body.fields)
       return says(200, {subscriber: person})(res)
     }
-    if (call === 'GET /subscribers')
+    if (call === 'GET /subscribers') {
+      lookedUp = new URL(req.url!, 'http://kit').searchParams.get(
+        'email_address',
+      )
       return says(200, {
         subscribers: known || kit.tagged.length ? [person] : [],
       })(res)
+    }
     if (call === 'GET /subscribers/42/tags')
       return says(200, {
         tags: kit.tagged.length ? [{id: 8}, {id: 7}] : [{id: 8}],
@@ -119,6 +122,7 @@ beforeAll(async () => {
   process.env.CONVERTKIT_API_SECRET = 'made-up-secret'
   process.env.CONVERTKIT_PUBLIC_TOKEN = 'made-up-key'
   process.env.INNGEST_EVENT_KEY = 'made-up-event-key'
+  process.env.INNGEST_APP_NAME = 'shop'
   process.env.SKIP_CK_TAGGING = 'false'
   process.env.SLACK_ANNOUNCE_CHANNEL_ID = ''
 
@@ -169,17 +173,22 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  expect(inspect(logged, {depth: 9})).not.toMatch(/made-up|buyer@|api_secret/)
+  expect(inspect(logged, {depth: 9})).not.toMatch(
+    /made-up|buyer[@+]|api_secret/i,
+  )
 })
 
-const soldHoursAgo = (hours: number) =>
+const soldHoursAgo = (hours: number, change = {}) => {
+  mockSoldAt = new Date(Date.now() - hours * 60 * 60 * 1000)
   jest.mocked(prisma.purchase.findUnique).mockResolvedValue({
     id: 'purchase-1',
     productId: 'product-1',
     status: 'Valid',
-    createdAt: new Date(Date.now() - hours * 60 * 60 * 1000),
+    createdAt: mockSoldAt,
     user: {email: 'buyer@example.test'},
+    ...change,
   } as any)
+}
 const retriesAsked = () =>
   send.mock.calls.filter(
     ([event]: any[]) => event.name === PURCHASE_TAGGING_FAILED_EVENT,
@@ -309,6 +318,10 @@ describe('someone Kit does not know', () => {
       reason: 'Kit does not know this buyer',
     })
     expect(asked).toEqual(['GET /subscribers'])
+    expect(logged).toContainEqual([
+      'kit.purchase_tag.left_out',
+      {shop: 'shop', purchaseId: 'purchase-1'},
+    ])
   })
 
   it('is not mistaken for another person Kit found', async () => {
@@ -326,6 +339,59 @@ it('still tags someone Kit knows after an old sale, however they spell it', asyn
   kitEmail = 'Buyer@Example.test'
   await expect(retry()).resolves.toEqual({tagged: true})
   expect(kit).toEqual(finished)
+})
+
+it.each(['buyer+course@example.test', ' buyer+course@example.test '])(
+  'finds a buyer by the address on file, when Kit has "%s"',
+  async (inKit) => {
+    soldHoursAgo(1000, {user: {email: ' Buyer+Course@Example.test '}})
+    known = true
+    kitEmail = inKit
+    await expect(retry()).resolves.toEqual({tagged: true})
+    expect(lookedUp).toBe('Buyer+Course@Example.test')
+  },
+)
+
+describe('a sale Stripe sends again', () => {
+  // Nothing is written from the webhook, whatever the job then finds.
+  const buyAgain = async () => {
+    await stripeIsAnswered()
+    expect(asked).toEqual([])
+    expect(retriesAsked()).toBe(1)
+    return retry()
+  }
+
+  it('tags the buyer when the first delivery went wrong', async () => {
+    soldHoursAgo(5)
+    await expect(buyAgain()).resolves.toEqual({tagged: true})
+    expect(kit).toEqual(finished)
+  })
+
+  it('does not tag a buyer twice', async () => {
+    await stripeIsAnswered()
+    asked = []
+    soldHoursAgo(1)
+    await expect(buyAgain()).resolves.toEqual({tagged: true})
+    expect(kit).toEqual(finished)
+  })
+
+  it('leaves out a refunded buyer', async () => {
+    soldHoursAgo(1, {status: 'Refunded'})
+    await expect(buyAgain()).resolves.toMatchObject({tagged: false})
+    expect(asked).toEqual([])
+  })
+
+  it('does not bring back an erased buyer', async () => {
+    soldHoursAgo(6.1)
+    await expect(buyAgain()).resolves.toMatchObject({tagged: false})
+    expect(kit.tagged).toEqual([])
+  })
+
+  it('tags the person who has the purchase now', async () => {
+    soldHoursAgo(1, {user: {email: 'new.owner@example.test'}})
+    await expect(buyAgain()).resolves.toEqual({tagged: true})
+    expect(kit.tagged).toEqual(['new.owner@example.test'])
+  })
 })
 
 it('answers Stripe after 10 seconds when Kit never does', async () => {

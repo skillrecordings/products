@@ -318,6 +318,12 @@ const TAG_TIMEOUT_MS = 10_000
 /** How long Stripe's answer may wait for the retry event to be taken. */
 const TAG_RETRY_EVENT_TIMEOUT_MS = 3_000
 
+/**
+ * A sale older than this was sent before. A slow first delivery may count as
+ * one too, and only gets its tag from the job.
+ */
+const NEW_SALE_MS = 60_000
+
 const withTimeLimit = async <T>(promise: Promise<T>, limit: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => {
@@ -333,6 +339,26 @@ const withTimeLimit = async <T>(promise: Promise<T>, limit: number) => {
   }
 }
 
+/** Asks the site's own job for the tag. Never throws. */
+const tagPurchaseInJob = async (purchaseId: string) => {
+  if (!process.env.INNGEST_EVENT_KEY) return
+  try {
+    const inngest = new Inngest({
+      id:
+        process.env.INNGEST_APP_NAME ||
+        process.env.NEXT_PUBLIC_SITE_TITLE ||
+        'Stripe Handler',
+      eventKey: process.env.INNGEST_EVENT_KEY,
+    })
+    await withTimeLimit(
+      inngest.send({name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId}}),
+      TAG_RETRY_EVENT_TIMEOUT_MS,
+    )
+  } catch (error) {
+    console.error('Could not ask for the Kit tag again', {purchaseId, error})
+  }
+}
+
 /**
  * Never throws. Stripe would send the whole event again, and with it the
  * buyer's email, the Slack post and every purchase job. The site's own job
@@ -340,6 +366,12 @@ const withTimeLimit = async <T>(promise: Promise<T>, limit: number) => {
  */
 const tagPurchase = async (email: string, purchase: Purchase) => {
   const purchaseId = purchase.id
+  // Stripe sends a sale again for days when an answer went wrong. By then it
+  // may be refunded or moved, or the buyer erased. The job checks all that.
+  if (Date.now() - purchase.createdAt.getTime() > NEW_SALE_MS) {
+    console.log('Kit purchase tag left to the job', {purchaseId})
+    return tagPurchaseInJob(purchaseId)
+  }
   try {
     const result = await withTimeLimit(
       convertkitTagPurchase(email, purchase),
@@ -348,25 +380,7 @@ const tagPurchase = async (email: string, purchase: Purchase) => {
     console.log('Kit purchase tag', {purchaseId, ...result})
   } catch (error) {
     console.error('Could not tag the purchase in Kit', {purchaseId, error})
-    if (!process.env.INNGEST_EVENT_KEY) return
-    try {
-      const inngest = new Inngest({
-        id:
-          process.env.INNGEST_APP_NAME ||
-          process.env.NEXT_PUBLIC_SITE_TITLE ||
-          'Stripe Handler',
-        eventKey: process.env.INNGEST_EVENT_KEY,
-      })
-      await withTimeLimit(
-        inngest.send({name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId}}),
-        TAG_RETRY_EVENT_TIMEOUT_MS,
-      )
-    } catch (sendError) {
-      console.error('Could not ask for the Kit tag again', {
-        purchaseId,
-        error: sendError,
-      })
-    }
+    await tagPurchaseInJob(purchaseId)
   }
 }
 
