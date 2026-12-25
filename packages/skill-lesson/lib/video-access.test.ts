@@ -7,7 +7,9 @@ import {videoResourceRouter} from '../trpc/routers/video-resource'
 import {createAppAbility} from '../utils/ability'
 import {logRefusal} from './log-refusal'
 import {clearVideoUsesCache} from './video-uses'
+import {getViewer} from './viewer'
 import {
+  canViewLesson,
   canViewVideo,
   getVideoForViewer,
   withoutTranscripts,
@@ -343,6 +345,15 @@ const whoCanWatch = async (id: string) => {
   const allowed: ViewerName[] = []
   for (const name of everyone) {
     if ((await byId(viewers[name], {id})).muxPlaybackId) allowed.push(name)
+  }
+  return allowed
+}
+
+const whoCanRead = async (id: string, isSolution = false) => {
+  const allowed: ViewerName[] = []
+  for (const name of everyone) {
+    const viewer = await getViewer(toContext(viewers[name]).req)
+    if (await canViewLesson(viewer, {id, isSolution})) allowed.push(name)
   }
   return allowed
 }
@@ -852,7 +863,78 @@ test('agrees with the rules the page asks for', async () => {
       if (createAppAbility(rules).can('view', 'Content')) allowed.push(name)
     }
     expect([id, await whoCanWatch(id)]).toEqual([id, allowed])
+    expect([id, await whoCanRead(lessonSlug, isSolution)]).toEqual([
+      id,
+      allowed,
+    ])
   }
+})
+
+describe('the text of a lesson', () => {
+  test('is not opened by what else shows its video', async () => {
+    // a tip and a tutorial show the videos of two paid lessons
+    expect(await whoCanWatch('v-shared-with-tip')).toEqual(everyone)
+    expect((await whoCanRead('ws-also-a-tip')).sort()).toEqual(
+      [...workshopViewers].sort(),
+    )
+    expect((await whoCanRead('ws-also-in-tutorial')).sort()).toEqual(
+      [...workshopViewers].sort(),
+    )
+    expect(await whoCanRead('tut-shared')).toEqual(signedInOrSubscribed)
+  })
+
+  test('needs no video', async () => {
+    const withoutVideos = dataset.filter(({_type}) => _type !== 'videoResource')
+    jest.mocked(sanityClient.fetch).mockImplementation((async (
+      query: string,
+      params: any = {},
+    ) =>
+      (
+        await evaluate(parse(query, {params}), {
+          dataset: withoutVideos.map((doc: any) =>
+            doc._id === 'ws-paid' ? {...doc, resources: []} : doc,
+          ),
+          params,
+        })
+      ).get()) as any)
+    expect((await whoCanRead('ws-paid')).sort()).toEqual(
+      [...workshopViewers].sort(),
+    )
+  })
+
+  test('of a lesson that left its course is for anyone who bought', async () => {
+    expect((await whoCanRead('no-module')).sort()).toEqual([...anyBuyer].sort())
+  })
+
+  test('of a draft copy is for nobody', async () => {
+    expect(await whoCanRead('drafts.ws-paid')).toEqual([])
+    expect(await whoCanRead('versions.r1.ws-paid')).toEqual([])
+  })
+
+  test('is an error to retry when nothing says who it is for', async () => {
+    const viewer = {subscribed: false, country: 'US'}
+    await expect(canViewLesson(viewer, {id: 'missing'})).rejects.toThrow(
+      'Unable to check access',
+    )
+    // this one has no solution
+    await expect(
+      canViewLesson(viewer, {id: 'ws-paid', isSolution: true}),
+    ).rejects.toThrow('Unable to check access')
+
+    clearVideoUsesCache()
+    ;(sanityClient.fetch as jest.Mock).mockRejectedValue(new Error('down'))
+    await expect(canViewLesson(viewer, {id: 'ws-paid'})).rejects.toThrow(
+      'Unable to check access',
+    )
+  })
+
+  test('says so in the log when an owner is refused', async () => {
+    const refunded = await getViewer(toContext(viewers['refunded buyer']).req)
+    expect(await canViewLesson(refunded, {id: 'ws-paid'})).toBe(false)
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/refused .*video=lesson:ws-paid .*reason=refunded/),
+    )
+  })
 })
 
 test('takes the words out of a lesson and its solution', () => {

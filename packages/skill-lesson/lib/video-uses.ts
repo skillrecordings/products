@@ -78,19 +78,19 @@ const moduleFields = `{
 
 const hasContentQuery = `count(*[_type == 'module' && ${isLive}][0...1]) > 0`
 
-export const videoUsesQuery = groq`{
+const usesQuery = (isMatch: string, isShownBy: string) => groq`{
   "hasContent": ${hasContentQuery},
   "lessons": *[
     _type in $lessonTypes
     && ${isLive}
-    && references($id)
+    && ${isMatch}
   ]{
     _id,
     _type,
     visibility,
     state,
-    "isDirect": $id in resources[]._ref,
-    "solutions": resources[_type == 'solution' && $id in resources[]._ref]{visibility},
+    "isDirect": ${isShownBy},
+    "solutions": resources[_type == 'solution' && ${isShownBy}]{visibility},
     "modules": *[
       _type == 'module' && ${isLive} && references(^._id) && ^._id in resources[]._ref
     ]${moduleFields},
@@ -107,6 +107,13 @@ export const videoUsesQuery = groq`{
   ]${moduleFields}
 }`
 
+export const videoUsesQuery = usesQuery(
+  'references($id)',
+  '$id in resources[]._ref',
+)
+/** The same about one lesson and its solution, whatever video they show. */
+const lessonUsesQuery = usesQuery('_id == $id', 'true')
+
 type SanityLesson = {
   _id: string
   _type: string
@@ -121,9 +128,12 @@ type SanityLesson = {
 const uniqueById = (modules: VideoUseModule[]) =>
   Array.from(new Map(modules.map((module) => [module._id, module])).values())
 
-const getSanityUses = async (id: string): Promise<VideoUse[]> => {
+const getSanityUses = async (
+  query: string,
+  id: string,
+): Promise<VideoUse[]> => {
   const {hasContent, lessons, interviewModules} = (await sanityClient.fetch(
-    videoUsesQuery,
+    query,
     {
       id,
       lessonTypes: LESSON_TYPES,
@@ -236,10 +246,7 @@ const getFirstDatabaseLesson = async (execute: Execute, tutorialId: string) => {
   return rows.map(({id}) => ({_id: id}))
 }
 
-const getDatabaseUses = async (
-  execute: Execute,
-  id: string,
-): Promise<VideoUse[]> => {
+const readDatabaseUses = async (execute: Execute, id: string) => {
   const parents = await getDatabaseParents(execute, id)
   const parentsOf = (childId: string) => parents.get(childId) || []
 
@@ -308,6 +315,14 @@ const getDatabaseUses = async (
     )
   }
 
+  return {parentsOf, toUses}
+}
+
+const getDatabaseUses = async (
+  execute: Execute,
+  id: string,
+): Promise<VideoUse[]> => {
+  const {parentsOf, toUses} = await readDatabaseUses(execute, id)
   const uses = await Promise.all(
     parentsOf(id).flatMap((parent) => {
       if (parent.type === 'solution') {
@@ -319,6 +334,24 @@ const getDatabaseUses = async (
     }),
   )
   return uses.flat()
+}
+
+const getDatabaseLessonUses = async (
+  execute: Execute,
+  id: string,
+): Promise<VideoUse[]> => {
+  const [row] = await execute<DatabaseResource>(
+    `SELECT id, type, fields FROM zEW_ContentResource
+     WHERE id = ?
+     AND deletedAt IS NULL`,
+    [id],
+  )
+  if (!row || !DATABASE_LESSON_TYPES.includes(row.type)) return []
+
+  // By the id the row has, which may be spelled differently.
+  const {toUses} = await readDatabaseUses(execute, row.id)
+  const lesson = {...row, fields: parseFields(row.fields)}
+  return [...(await toUses(lesson, false)), ...(await toUses(lesson, true))]
 }
 
 /** Every stored video that is this recording. */
@@ -365,7 +398,7 @@ const settle = async <T>(lookups: Promise<T[]>[]) => {
 
 const getUsesOf = (id: string) =>
   settle([
-    getSanityUses(id),
+    getSanityUses(videoUsesQuery, id),
     ...(hasDatabase()
       ? [withCourseDatabase((execute) => getDatabaseUses(execute, id))]
       : []),
@@ -408,6 +441,16 @@ const loadVideoUses = async ({
   }
 }
 
+const loadLessonUses = async (id: string): Promise<VideoUses> => {
+  const {found, complete} = await settle([
+    getSanityUses(lessonUsesQuery, id),
+    ...(hasDatabase()
+      ? [withCourseDatabase((execute) => getDatabaseLessonUses(execute, id))]
+      : []),
+  ])
+  return {uses: found, complete}
+}
+
 const CACHE_TTL_MS = 60 * 1000
 const CACHE_MAX_ENTRIES = 1000
 const cache = new Map<string, {expiresAt: number; uses: Promise<VideoUses>}>()
@@ -415,17 +458,17 @@ const cache = new Map<string, {expiresAt: number; uses: Promise<VideoUses>}>()
 export const clearVideoUsesCache = () => cache.clear()
 
 /**
- * Every lesson, solution, tip and talk that shows this video or another copy
- * of it. Pass a video that was loaded, never an id as a caller typed it. The
- * answer is about the content, not the viewer, so it is safe to remember for
- * a minute.
+ * The answer is about the content, not the viewer, so it is safe to remember
+ * for a minute.
  */
-export const getVideoUses = async (video: Video): Promise<VideoUses> => {
-  const key = `${video._id} ${video.muxPlaybackId}`
+const remember = async (
+  key: string,
+  load: () => Promise<VideoUses>,
+): Promise<VideoUses> => {
   const cached = cache.get(key)
   if (cached && cached.expiresAt > Date.now()) return await cached.uses
 
-  const uses = loadVideoUses(video)
+  const uses = load()
   cache.delete(key)
   cache.set(key, {expiresAt: Date.now() + CACHE_TTL_MS, uses})
   if (cache.size > CACHE_MAX_ENTRIES) {
@@ -437,3 +480,19 @@ export const getVideoUses = async (video: Video): Promise<VideoUses> => {
   if (!result.complete && cache.get(key)?.uses === uses) cache.delete(key)
   return result
 }
+
+/**
+ * Every lesson, solution, tip and talk that shows this video or another copy
+ * of it. Pass a video that was loaded, never an id as a caller typed it.
+ */
+export const getVideoUses = async (video: Video): Promise<VideoUses> =>
+  await remember(`${video._id} ${video.muxPlaybackId}`, () =>
+    loadVideoUses(video),
+  )
+
+/**
+ * The modules that hold this lesson, once for the lesson and once for its
+ * solution. Pass the id of a lesson that was loaded.
+ */
+export const getLessonUses = async (id: string): Promise<VideoUses> =>
+  await remember(`lesson ${id}`, () => loadLessonUses(id))

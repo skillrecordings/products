@@ -1,7 +1,7 @@
 import * as mysql from 'mysql2/promise'
 import {sanityClient} from '../utils/sanity-client'
 import {videoResourceRouter} from '../trpc/routers/video-resource'
-import {canViewVideo} from './video-access'
+import {canViewLesson, canViewVideo} from './video-access'
 import {getVideoResource} from './video-resources'
 import {clearVideoUsesCache, getVideoUses} from './video-uses'
 
@@ -44,6 +44,8 @@ const rows = [
   row('tip', 'post', {postType: 'tip', state: 'published'}),
   row('list', 'list'),
   row('list-post', 'post'),
+  row('draft-post', 'post', {state: 'draft'}),
+  row('published-post', 'post', {state: 'published'}),
 ]
 // child, parent
 const edges = [
@@ -101,6 +103,10 @@ const execute = async (sql: string, params: string[]) => {
   if (sql.includes("type = 'videoResource'")) {
     const video = find(params[0])
     return [video?.type === 'videoResource' ? [stored(video)] : []]
+  }
+  if (sql.includes('SELECT id, type, fields')) {
+    const lesson = find(params[0])
+    return [lesson ? [stored(lesson)] : []]
   }
   if (sql.includes('LIMIT 1')) {
     return [
@@ -175,6 +181,40 @@ test.each([
     await canView(subscriber, id),
     await canView(admin, id),
   ]).toEqual(expected)
+})
+
+test.each([
+  // [lesson, is it the solution, stranger, subscriber, admin]
+  ['free', false, true, true, true],
+  ['first', false, true, true, true],
+  ['gated', false, false, true, true],
+  ['gated', true, false, true, true],
+  ['workshop-lesson', false, false, false, true],
+  // the first lesson of a tutorial, but not the one it asks about
+  ['Mixed-Lesson', false, false, true, true],
+  // however the id is spelled
+  ['GATED', false, false, true, true],
+  ['Wörkshop-Lesson', false, false, false, true],
+  // in no module
+  ['published-post', false, true, true, true],
+  ['draft-post', false, false, false, false],
+])(
+  'the text of %s, solution %s: stranger %s, subscriber %s, admin %s',
+  async (id, isSolution, ...expected) => {
+    expect([
+      await canViewLesson(stranger, {id, isSolution}),
+      await canViewLesson(subscriber, {id, isSolution}),
+      await canViewLesson(admin, {id, isSolution}),
+    ]).toEqual(expected)
+  },
+)
+
+test('only lessons have text to ask for', async () => {
+  for (const id of ['v-free', 'tutorial', 'tutorial-section', 'nothing']) {
+    await expect(canViewLesson(admin, {id})).rejects.toThrow(
+      'Unable to check access',
+    )
+  }
 })
 
 test.each(['V-GATED', 'v-gatéd', 'v-Mixed'])(
@@ -257,6 +297,14 @@ test('closes its connection and does not go round a loop', async () => {
 describe('when the database is down', () => {
   beforeEach(() => {
     jest.mocked(mysql.createConnection).mockRejectedValue(new Error('down'))
+  })
+
+  test('its text is an error to retry', async () => {
+    for (const id of ['free', 'gated', 'draft-post']) {
+      await expect(canViewLesson(subscriber, {id})).rejects.toThrow(
+        'Unable to check access',
+      )
+    }
   })
   const sanityWorkshop = (fields = {}) => ({
     hasContent: true,
