@@ -35,9 +35,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   } catch (error) {
     console.error(error)
     rethrowIfSanityRefused(error)
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 }
 

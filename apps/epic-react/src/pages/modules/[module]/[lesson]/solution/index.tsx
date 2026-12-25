@@ -30,9 +30,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
     }))
 
   if (!module) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   return {

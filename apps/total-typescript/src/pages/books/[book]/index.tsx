@@ -24,9 +24,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const book = await getBook(params?.book as string)
 
   if (!book) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
   const bookBody = book.body ? await serializeMDX(book.body, {}) : null
 

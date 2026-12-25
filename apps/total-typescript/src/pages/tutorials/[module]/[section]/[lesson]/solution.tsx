@@ -20,9 +20,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const exercise = await getExercise(exerciseSlug)
 
   if (!exercise) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const section = await getSection(sectionSlug)

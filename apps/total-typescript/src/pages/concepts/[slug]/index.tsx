@@ -21,9 +21,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const concept = await getConcept(params?.slug as string)
 
   if (!concept) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const {data, content} = matter(concept?.body || '')

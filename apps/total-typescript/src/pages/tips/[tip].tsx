@@ -12,9 +12,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const tips = await getAllTips()
 
   if (!tip) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const tipBodySerialized =

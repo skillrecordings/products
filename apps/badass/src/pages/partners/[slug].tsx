@@ -14,9 +14,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
     },
   })
   if (!caseStudy) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
   return {
     props: {

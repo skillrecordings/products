@@ -25,9 +25,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const chapter = await getBookChapter(params?.chapter as string)
 
   if (!chapter || !book || !chapter.resources) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const chapterResources = chapter.resources

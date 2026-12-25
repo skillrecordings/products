@@ -62,9 +62,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
     : await getLegacyModule(moduleSlug)
 
   if (!module) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const moduleWithSectionsAndLessons = {

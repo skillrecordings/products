@@ -11,9 +11,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const article = await getArticle(params?.article as string)
 
   if (!article) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const articleBodySerialized = await serializeMDX(article.body, {
