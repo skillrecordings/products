@@ -13,11 +13,13 @@ import {
 import {isDraftId} from '../utils/draft-id'
 import {logRefusal} from './log-refusal'
 import {
+  getLessonUses,
   getVideoUses,
   isGated,
   type Video,
   type VideoUse,
   type VideoUseModule,
+  type VideoUses,
 } from './video-uses'
 
 const isPublished = (state?: string | null) =>
@@ -140,29 +142,61 @@ export const canViewVideo = async (
 ): Promise<boolean> => {
   if (isDraftId(video._id)) return false
 
-  const {uses, complete} = await getVideoUses(video)
+  return await canViewUses(viewer, video._id, await getVideoUses(video))
+}
+
+/**
+ * The same for the text of a lesson, or of its solution. The text belongs to
+ * that lesson, so what else shows its video doesn't count. Pass the id of a
+ * lesson that was loaded.
+ */
+export const canViewLesson = async (
+  viewer: Viewer,
+  {id, isSolution = false}: {id: string; isSolution?: boolean},
+): Promise<boolean> => {
+  if (isDraftId(id)) return false
+
+  const {uses: all, complete} = await getLessonUses(id)
+  const uses = all.filter((use) => use.isSolution === isSolution)
+  if (uses.length === 0) {
+    throw new Error('Unable to check access')
+  }
+  // Nothing leads to it, and it isn't out.
+  const isUnlistedDraft = uses.every(
+    ({modules, isStray, lesson}) =>
+      modules.length === 0 && !isStray && !isPublished(lesson.state),
+  )
+  if (isUnlistedDraft) return false
+
+  return await canViewUses(viewer, `lesson:${id}`, {uses, complete})
+}
+
+/** `name` says what this is about in the logs. */
+const canViewUses = async (
+  viewer: Viewer,
+  name: string,
+  {uses, complete}: VideoUses,
+): Promise<boolean> => {
   const hasGate = uses.some(isBehindModule)
   const isTip = uses.some(isPublishedTipOrTalk)
   if (!complete && !hasGate && !isTip) {
-    throw new Error('Unable to check access to this video')
+    throw new Error('Unable to check access')
   }
 
   if (isOnlyStray(uses)) {
     const canView = canViewVideoUses(uses, viewer)
     if (!canView) {
       console.warn(
-        `[canViewVideo] locked: ${video._id} is only in lessons with no module`,
+        `[canViewVideo] locked: ${name} is only in lessons with no module`,
       )
-      logRefusal({viewer, videoId: video._id, uses})
+      logRefusal({viewer, videoId: name, uses})
     }
     return canView
   }
   if (uses.length === 0) {
-    console.warn(`[canViewVideo] open: ${video._id} is used by nothing`)
+    console.warn(`[canViewVideo] open: ${name} is used by nothing`)
   } else if (!isTip && uses.every((use) => use.modules.length === 0)) {
-    console.warn(
-      `[canViewVideo] open: ${video._id} is in a lesson with no module`,
-    )
+    console.warn(`[canViewVideo] open: ${name} is in a lesson with no module`)
   }
 
   // Most views are free, or an admin's. Load products only when they matter.
@@ -176,8 +210,8 @@ export const canViewVideo = async (
     }
   }
 
-  if (!complete) throw new Error('Unable to check access to this video')
-  logRefusal({viewer, videoId: video._id, uses, purchasedModules})
+  if (!complete) throw new Error('Unable to check access')
+  logRefusal({viewer, videoId: name, uses, purchasedModules})
   return false
 }
 

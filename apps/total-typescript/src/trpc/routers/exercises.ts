@@ -1,6 +1,5 @@
 import {publicProcedure, router} from '@skillrecordings/skill-lesson'
-import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
-import {getVideoResource} from '@skillrecordings/skill-lesson/lib/video-resources'
+import {canViewLesson} from '@skillrecordings/skill-lesson/lib/video-access'
 import {getViewer} from '@skillrecordings/skill-lesson/lib/viewer'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import groq from 'groq'
@@ -11,7 +10,7 @@ import {serializeBody} from '../../lib/lesson-body'
 export const exercisesRouter = router({
   /**
    * The text of a lesson, or of its solution. Null for someone who may not
-   * watch its video. An error says nothing about access.
+   * read it. An error says nothing about access.
    */
   body: publicProcedure
     .input(z.object({id: z.string(), isSolution: z.boolean()}))
@@ -19,17 +18,17 @@ export const exercisesRouter = router({
       // The answer depends on who asked, so no shared cache may keep it.
       ctx.res.setHeader('Cache-Control', 'private, no-store')
 
-      const exercise = await getExercise(input.id)
-      const lesson = input.isSolution ? exercise?.solution : exercise
-      if (!lesson?.videoResourceId || typeof lesson.body !== 'string') {
-        return null
+      const {id, isSolution} = input
+      const exercise = await getExercise(id)
+      const lesson = isSolution ? exercise?.solution : exercise
+      if (typeof lesson?.body !== 'string') return null
+      if (!lesson.videoResourceId) {
+        console.warn(
+          `[exercises.body] no video: ${id}${isSolution ? ' solution' : ''}`,
+        )
       }
 
-      const [viewer, video] = await Promise.all([
-        getViewer(ctx.req),
-        getVideoResource(lesson.videoResourceId),
-      ])
-      return (await canViewVideo(viewer, video))
+      return (await canViewLesson(await getViewer(ctx.req), {id, isSolution}))
         ? await serializeBody(lesson.body)
         : null
     }),
