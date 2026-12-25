@@ -33,6 +33,7 @@ const rows = [
   row('v-unlisted-tip', 'videoResource'),
   row('v-sold-private-tip', 'videoResource'),
   row('v-private-and-public', 'videoResource'),
+  row('v-private-and-unlisted', 'videoResource'),
   row('v-unused', 'videoResource'),
   row('V-Mixed', 'videoResource'),
   row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
@@ -86,6 +87,8 @@ const edges = [
   ['v-sold-private-tip', 'sold-private-tip'],
   ['v-private-and-public', 'private-tip'],
   ['v-private-and-public', 'tip'],
+  ['v-private-and-unlisted', 'private-tip'],
+  ['v-private-and-unlisted', 'unlisted-tip'],
 ]
 /** Compares like `utf8mb4_0900_ai_ci`: letter case and accents don't count. */
 const fold = (text: string) =>
@@ -201,6 +204,7 @@ test.each([
   ['v-unlisted-tip', true, true, true],
   ['v-sold-private-tip', false, false, true],
   ['v-private-and-public', true, true, true],
+  ['v-private-and-unlisted', true, true, true],
   ['v-unused', false, false, true],
   // nothing shows it, but it is another copy of `v-gated`
   ['v-copy', false, true, true],
