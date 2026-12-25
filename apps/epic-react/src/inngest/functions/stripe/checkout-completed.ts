@@ -1,5 +1,7 @@
 import {inngest} from '@/inngest/inngest.server'
 import {STRIPE_CHECKOUT_COMPLETED_EVENT} from '@skillrecordings/inngest'
+import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {ANY_DOCUMENT_QUERY} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import * as yaml from 'js-yaml'
 import {prisma} from '@skillrecordings/database'
 import {z} from 'zod'
@@ -9,7 +11,6 @@ import {WebClient} from '@slack/web-api'
 import pluralize from 'pluralize'
 import {isEmpty} from 'lodash'
 import {postToSlack} from '@skillrecordings/skill-api'
-import {sanityWriteClient} from '@skillrecordings/skill-lesson/utils/sanity-server'
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL!,
@@ -50,7 +51,7 @@ export const stripeCheckoutCompleted = inngest.createFunction(
     }
 
     const product = await step.run('load product', async () => {
-      const productToAnnounce = await sanityWriteClient.fetch(
+      const productToAnnounce = await sanityClient.fetch(
         groq`*[_type == "product" && productId == $productId][0] {
         title,
         productId,
@@ -139,17 +140,23 @@ export const stripeCheckoutCompleted = inngest.createFunction(
     } else {
       const date = epochToISOString(created)
       const availableBonuses = await step.run('get bonuses', async () => {
-        const query = `*[_type == "bonus" && expiresAt > $date && validFrom < $validFrom]{
-              title,
-              "slug": slug.current,
-              filter,
-              description,
-              expiresAt
+        const query = `{
+              "hasContent": ${ANY_DOCUMENT_QUERY} > 0,
+              "bonuses": *[_type == "bonus" && expiresAt > $date && validFrom < $validFrom]{
+                title,
+                "slug": slug.current,
+                filter,
+                description,
+                expiresAt
+              }
             }`
-        return sanityWriteClient.fetch(query, {
+        const {hasContent, bonuses} = await sanityClient.fetch(query, {
           date,
           validFrom: new Date().toISOString(),
         })
+        // Throwing retries this step. Carrying on would skip a paid bonus.
+        if (!hasContent) throw new Error('Sanity returned no content at all')
+        return bonuses
       })
 
       if (availableBonuses.length > 0) {
