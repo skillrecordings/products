@@ -6,11 +6,16 @@ import {publicProcedure, router} from '../trpc.server'
 import {getModule, getModuleWithResources} from '../../lib/modules'
 import {getSection} from '../../lib/sections'
 import {getLesson} from '../../lib/lesson-resource'
-import {
-  SolutionResourceSchema,
-  LessonResourceSchema,
-} from '../../schemas/lesson'
+import {LessonResourceSchema} from '../../schemas/lesson'
 import flatMap from 'lodash/flatMap'
+
+/** Enough to name the next lesson or solution and link to it, no more. */
+const NextLessonSchema = LessonResourceSchema.pick({
+  _key: true,
+  _type: true,
+  title: true,
+  slug: true,
+}).extend({_id: z.string().optional()})
 
 export const lessonsRouter = router({
   getNextLesson: publicProcedure
@@ -46,7 +51,9 @@ export const lessonsRouter = router({
       })
 
       if (input.type === 'exercise') {
-        return SolutionResourceSchema.parse(lesson.solution)
+        // The player only links to the solution. What it teaches stays on its
+        // own page.
+        return NextLessonSchema.parse(lesson.solution)
       }
 
       const lessons =
@@ -102,7 +109,7 @@ export const lessonsRouter = router({
       const nextLessonIndex = indexOf(lessons, currentLesson) + 1
 
       if (lessons[nextLessonIndex]) {
-        const parsedLesson = LessonResourceSchema.safeParse(
+        const parsedLesson = NextLessonSchema.safeParse(
           lessons[nextLessonIndex],
         )
         if (parsedLesson.success) {
