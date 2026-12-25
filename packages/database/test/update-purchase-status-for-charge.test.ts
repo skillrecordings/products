@@ -1,10 +1,78 @@
 import assert from 'node:assert/strict'
-import {test} from 'node:test'
+import {test, type TestContext} from 'node:test'
 import type {Prisma, PrismaClient} from '@prisma/client'
 import {Inngest} from 'inngest'
 import {defaultContext as stripeContext} from '@skillrecordings/stripe-sdk'
 import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {getSdk, MEGA_BUNDLE_2024_PRODUCT_ID} from '../src/prisma-api'
+
+/** Runs one refund against these rows, and says what was saved and sent. */
+async function refund(
+  t: TestContext,
+  refunded: boolean,
+  bulkCouponIds: (string | null)[],
+) {
+  const rows = bulkCouponIds.map((bulkCouponId, index) => ({
+    id: `purchase-${index}`,
+    bulkCouponId,
+    status: 'Valid',
+  }))
+  const saveCharge = t.mock.fn(async () => ({}))
+  const prisma = {
+    purchase: {
+      findMany: async () => structuredClone(rows),
+      findUnique: async ({where}: {where: {id: string}}) =>
+        rows.find(({id}) => id === where.id),
+      updateMany: async ({where, data}: any) => {
+        const found = rows.filter(
+          ({id, status}) =>
+            where.id.in.includes(id) && where.status.in.includes(status),
+        )
+        for (const row of found) Object.assign(row, data)
+        return {count: found.length}
+      },
+    },
+    merchantCharge: {update: saveCharge},
+    $transaction: async (writes: Promise<unknown>[]) => Promise.all(writes),
+  } as unknown as PrismaClient
+  t.mock.method(stripeContext.stripe.charges, 'retrieve', async () => ({
+    amount: 1000,
+    amount_refunded: refunded ? 1000 : 200,
+    refunded,
+    balance_transaction: {net: 900, fee: 100},
+  }))
+  const send = t.mock.method(Inngest.prototype, 'send', async () => ({ids: []}))
+  const oldKey = process.env.INNGEST_EVENT_KEY
+  process.env.INNGEST_EVENT_KEY = 'fixture-only'
+  try {
+    const sdk = getSdk({ctx: {prisma}})
+    const result = await sdk.updatePurchaseStatusForCharge('ch', 'Refunded')
+    assert.equal(result?.id, 'purchase-0')
+    assert.equal(saveCharge.mock.callCount(), 1)
+    return {
+      statuses: rows.map(({status}) => status),
+      sent: send.mock.callCount(),
+    }
+  } finally {
+    if (oldKey === undefined) delete process.env.INNGEST_EVENT_KEY
+    else process.env.INNGEST_EVENT_KEY = oldKey
+  }
+}
+
+for (const [name, refunded, codes, expected] of [
+  ['part of a team', false, ['team'], {statuses: ['Valid'], sent: 0}],
+  ['all of a team', true, ['team'], {statuses: ['Refunded'], sent: 1}],
+  ['part of one person', false, [null], {statuses: ['Refunded'], sent: 1}],
+  [
+    'part of a team and one person on one charge',
+    false,
+    ['team', null],
+    {statuses: ['Valid', 'Refunded'], sent: 1},
+  ],
+] as const)
+  test(`refund ${name}`, async (t) => {
+    assert.deepEqual(await refund(t, refunded, [...codes]), expected)
+  })
 
 for (const status of ['Refunded', 'Disputed'] as const) {
   for (const scenario of [
