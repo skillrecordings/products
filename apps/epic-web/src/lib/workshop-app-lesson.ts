@@ -27,27 +27,46 @@ type LessonWithSlug = {
 /**
  * The lesson the workshop app means. It sends a slug and not the workshop, and
  * two workshops can share a slug. Take the one from the workshop this person
- * made progress in last: they have it open.
+ * made progress in last: they have it open. To untick one, only those with a
+ * tick count.
  */
-export const getWorkshopAppLesson = async (slug: string, userId: string) =>
-  await getLesson(slug, await findLastUsed(slug, userId))
+export const getWorkshopAppLesson = async (
+  slug: string,
+  userId: string,
+  {isUnticking = false} = {},
+) => await getLesson(slug, await findLastUsed(slug, userId, isUnticking))
 
-const findLastUsed = async (slug: string, userId: string) => {
+const findLastUsed = async (
+  slug: string,
+  userId: string,
+  isUnticking: boolean,
+) => {
   try {
     const found: LessonWithSlug[] = await sanityClient.fetch(
       lessonsWithSlugQuery,
       {slug},
     )
-    const lessons = found.filter(({modules}) => modules.length > 0)
+    // A tick may be on a lesson that no workshop lists any more.
+    const lessons = isUnticking
+      ? found
+      : found.filter(({modules}) => modules.length > 0)
     if (lessons.length < 2) return undefined
 
     const isOneOfThem = (id: string) => lessons.some(({_id}) => _id === id)
     const progress = (await getSdk().getLessonProgressForUser(userId)) || []
+
+    const ticked = progress.filter(
+      ({lessonId, completedAt}) =>
+        lessonId && completedAt && isOneOfThem(lessonId),
+    )
+    const candidates = isUnticking
+      ? lessons.filter(({_id}) => ticked.some(({lessonId}) => lessonId === _id))
+      : lessons
     // newest first
     for (const {lessonId} of progress) {
       // Earlier saves of these may be in the wrong workshop. They prove nothing.
       if (!lessonId || isOneOfThem(lessonId)) continue
-      const lesson = lessons.find(({modules}) =>
+      const lesson = candidates.find(({modules}) =>
         modules.some(({lessonIds, sectionLessonIds}) =>
           [...(lessonIds || []), ...(sectionLessonIds || [])].includes(
             lessonId,
@@ -56,6 +75,8 @@ const findLastUsed = async (slug: string, userId: string) => {
       )
       if (lesson) return lesson._id
     }
+    // Nothing tells them apart, so take the newest tick.
+    if (isUnticking) return ticked[0]?.lessonId || undefined
   } catch (error) {
     // Saving matters more than telling the two apart.
     console.error('[getWorkshopAppLesson] failed:', error)
