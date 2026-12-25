@@ -15,6 +15,7 @@ import {WebClient} from '@slack/web-api'
 
 import {postToSlack} from '@skillrecordings/skill-api'
 import {getLessonCompleteEmailOptions} from 'server/get-email-options'
+import {DEBOUNCE_HOURS, getEarlierLessonWithModule} from './earlier-lesson'
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL!,
@@ -26,12 +27,15 @@ export const lessonCompleted = inngest.createFunction(
     id: 'lesson-completed',
     name: 'Lesson Completed',
     debounce: {
-      period: '12h',
+      period: `${DEBOUNCE_HOURS}h`,
       key: 'event.user.id',
     },
   },
   {event: LESSON_COMPLETED_EVENT},
   async ({event, step}) => {
+    // Prisma takes a missing id to mean anyone.
+    if (!event.user?.id) return 'learner has no id'
+
     const UNSUBSCRIBED_KEY = `unsubscribed:${event.user.id}:kody-the-encouragement-bot`
 
     const isUnsubscribed = await step.run(
@@ -45,15 +49,25 @@ export const lessonCompleted = inngest.createFunction(
       return 'learner has opted out of lesson progress notifications'
     }
 
-    const lessonWithModule = await step.run(
-      'Get Lesson With Module',
-      async () => {
-        return await getLessonWithModule(event.data.lessonSanityId as string)
-      },
-    )
+    const lastLesson = await step.run('Get Lesson With Module', async () => {
+      return await getLessonWithModule(event.data.lessonSanityId as string)
+    })
 
-    // These emails are about Sanity modules. The course database has others.
-    if (!lessonWithModule?.module) return 'lesson is in no Sanity module'
+    // These emails are about Sanity modules. The course database has others, and
+    // a lesson there must not hide one that was completed just before it.
+    const lessonWithModule = lastLesson?.module
+      ? lastLesson
+      : await step.run('Get Earlier Lesson With Module', async () => {
+          return await getEarlierLessonWithModule(
+            event.user.id,
+            event.ts as number,
+          )
+        })
+    if (!lessonWithModule) return 'lesson is in no Sanity module'
+
+    // The writer answers with the lesson it was given.
+    const lessonId = JSON.stringify(lessonWithModule._id)
+    const isAboutThisLesson = `event.user.id == async.user.id && async.data.lessonId == ${lessonId}`
 
     const FIRST_LESSON_KEY = `first-lesson:${event.user.id}:${lessonWithModule.module.slug.current}`
 
@@ -94,7 +108,7 @@ export const lessonCompleted = inngest.createFunction(
             currentLesson: lessonWithModule,
             moduleProgress,
             currentModuleSlug: lessonWithModule.module.current,
-            currentLessonSlug: event.data.lessonSlug,
+            currentLessonSlug: lessonWithModule.slug,
             currentSectionSlug: lessonWithModule.section.slug,
           },
           user: event.user,
@@ -104,7 +118,7 @@ export const lessonCompleted = inngest.createFunction(
       const aiEmail = await step.waitForEvent('ai writer loop completed', {
         event: EMAIL_WRITING_REQUEST_COMPLETED_EVENT,
         timeout: '15m',
-        if: 'event.user.id == async.user.id && async.data.lessonId == event.data.lessonSanityId',
+        if: isAboutThisLesson,
       })
 
       const defaultSubject = `You finished ${lessonWithModule.title}`
@@ -188,7 +202,7 @@ export const lessonCompleted = inngest.createFunction(
               currentLesson: lessonWithModule,
               moduleProgress,
               currentModuleSlug: lessonWithModule.module.current,
-              currentLessonSlug: event.data.lessonSlug,
+              currentLessonSlug: lessonWithModule.slug,
               currentSectionSlug: lessonWithModule.section.slug,
             },
             user: event.user,
@@ -201,7 +215,7 @@ export const lessonCompleted = inngest.createFunction(
         {
           event: EMAIL_WRITING_REQUEST_COMPLETED_EVENT,
           timeout: '15m',
-          if: 'event.user.id == async.user.id && async.data.lessonId == event.data.lessonSanityId',
+          if: isAboutThisLesson,
         },
       )
 

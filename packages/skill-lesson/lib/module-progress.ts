@@ -36,12 +36,15 @@ export async function getModuleProgress({
 
   const lessonIds = allModuleLessons.map((lesson) => lesson._id)
 
-  const moduleLessonProgress = await prisma.lessonProgress.findMany({
-    where: {
-      lessonId: {in: lessonIds},
-      userId,
-    },
-  })
+  // Prisma takes a missing id to mean anyone.
+  const moduleLessonProgress = userId
+    ? await prisma.lessonProgress.findMany({
+        where: {
+          lessonId: {in: lessonIds},
+          userId,
+        },
+      })
+    : []
 
   const sortedModuleLessonProgress = sortByUpdatedAt(moduleLessonProgress)
 
@@ -118,9 +121,12 @@ export async function getModuleProgress({
     return isEmpty(section.resources)
   })
 
-  const moduleCompleted = hasEmptySection
-    ? false // if there are empty sections, we consider the module incomplete
-    : moduleProgressLessons.every((lesson) => lesson.lessonCompleted)
+  const hasNoLessons = isEmpty(allModuleLessons)
+
+  const moduleCompleted =
+    hasEmptySection || hasNoLessons
+      ? false // if there are empty sections, we consider the module incomplete
+      : moduleProgressLessons.every((lesson) => lesson.lessonCompleted)
 
   const nextLesson =
     moduleProgressLessons.find(
@@ -139,9 +145,11 @@ export async function getModuleProgress({
       moduleProgressSections.find((section) => !section.sectionCompleted) ||
       null,
     moduleCompleted,
-    percentComplete: Math.round(
-      (moduleLessonProgress.length / allModuleLessons.length) * 100,
-    ),
+    percentComplete: hasNoLessons
+      ? 0
+      : Math.round(
+          (moduleLessonProgress.length / allModuleLessons.length) * 100,
+        ),
     completedLessonCount: moduleLessonProgress.filter(
       (lesson) => lesson.completedAt,
     ).length,

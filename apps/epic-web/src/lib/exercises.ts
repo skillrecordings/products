@@ -3,6 +3,7 @@ import groq from 'groq'
 import z from 'zod'
 import {ResourceSchema} from '@skillrecordings/skill-lesson/schemas/resource'
 import * as mysql from 'mysql2/promise'
+import {isPublished, parseFields} from './course-rows'
 
 // Establish connection options for the course-builder database
 const access: mysql.ConnectionOptions = {
@@ -117,14 +118,6 @@ export const getExercise = async (
 ): Promise<Exercise | null> =>
   (listedId && (await findExercise(slug, listedId))) ||
   (await findExercise(slug))
-
-const parseFields = (fields: any) =>
-  (typeof fields === 'string' ? JSON.parse(fields) : fields) || {}
-
-const isPublished = (row: any) => {
-  const {state} = parseFields(row.fields)
-  return !state || state === 'published'
-}
 
 const findExercise = async (
   slug: string,

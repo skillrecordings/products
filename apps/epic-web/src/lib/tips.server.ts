@@ -14,6 +14,7 @@ import slugify from '@sindresorhus/slugify'
 import {prisma} from '@skillrecordings/database'
 import type {Contributor} from './contributors'
 import {ContributorSchema} from './contributors'
+import {isPublished} from './course-rows'
 
 // Establish connection options for the course-builder database (same as articles)
 const access: mysql.ConnectionOptions = {
@@ -119,10 +120,13 @@ export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
       zEW_ContentResource tip
     WHERE
       JSON_EXTRACT(tip.fields, "$.postType") = 'tip'
+      AND tip.deletedAt IS NULL
   `,
   )
 
-  const tipPosts = z.array(TipPostSchema.passthrough()).parse(rows)
+  const tipPosts = z
+    .array(TipPostSchema.passthrough())
+    .parse(onlyPublished ? (rows as any[]).filter(isPublished) : rows)
 
   const instructorsMap: Record<string, Contributor | null> = {}
   for (const post of tipPosts) {
@@ -285,7 +289,11 @@ export const getAllTips = async (onlyPublished = true): Promise<Tip[]> => {
   return TipsSchema.parse(allTips)
 }
 
-export const getTip = async (slug: string): Promise<Tip> => {
+/** Only the people who make tips may pass `false` for `onlyPublished`. */
+export const getTip = async (
+  slug: string,
+  onlyPublished = true,
+): Promise<Tip> => {
   // --------------------------
   // 1. Try to fetch from DB
   // --------------------------
@@ -321,11 +329,14 @@ export const getTip = async (slug: string): Promise<Tip> => {
       zEW_ContentResource tip
     WHERE
       JSON_EXTRACT(tip.fields, "$.postType") = 'tip' AND JSON_EXTRACT(tip.fields, "$.slug") = ?
+      AND tip.deletedAt IS NULL
   `,
     [slug],
   )
 
-  const tipPostsParsed = z.array(TipPostSchema.passthrough()).safeParse(rows)
+  const tipPostsParsed = z
+    .array(TipPostSchema.passthrough())
+    .safeParse(onlyPublished ? (rows as any[]).filter(isPublished) : rows)
 
   if (tipPostsParsed.success && tipPostsParsed.data.length > 0) {
     const dbTip = transformTipPost(tipPostsParsed.data[0])
