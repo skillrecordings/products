@@ -1,7 +1,11 @@
 import groq from 'groq'
 import {sanityClient} from '../utils/sanity-client'
 import {findInModule} from '../utils/find-in-module'
-import {type Execute, findInCourseDatabaseOr} from './course-database'
+import {
+  type Execute,
+  findInCourseDatabaseOr,
+  withCourseDatabase,
+} from './course-database'
 import {z} from 'zod'
 import slugify from '@sindresorhus/slugify'
 
@@ -76,6 +80,25 @@ const moduleStructureQuery = groq`*[_type == "module" && (slug.current == $slug 
   }
 }`
 
+/** The outline of a tutorial that only the course database has. */
+const getDatabaseModuleStructure = async (slug: string) => {
+  if (!slug || !process.env.COURSE_BUILDER_DATABASE_URL) return null
+
+  const module = await withCourseDatabase((execute) =>
+    findDatabaseModule(execute, slug),
+  )
+  return (
+    module && {
+      ...module,
+      slug: module.slug.current,
+      resources: module.sections.map((section) => ({
+        ...section,
+        resources: section.lessons,
+      })),
+    }
+  )
+}
+
 /** Nothing has this slug or id, as opposed to a lookup that failed. */
 export class ModuleNotFoundError extends Error {}
 
@@ -86,8 +109,10 @@ export const getModuleStructure = async ({
   id?: string
   slug?: string
 }) => {
-  const result = await sanityClient.fetch(moduleStructureQuery, {slug, id})
-  if (result === null) {
+  const result =
+    (await sanityClient.fetch(moduleStructureQuery, {slug, id})) ||
+    (await getDatabaseModuleStructure(slug))
+  if (!result) {
     throw new ModuleNotFoundError(`No module found for ${slug || id}`)
   }
 
@@ -162,17 +187,12 @@ const findDatabaseModule = async (execute: Execute, slug: string) => {
       [tutorialRow.id],
     )
 
-    const sections: any[] = []
-    if (Array.isArray(sectionRows)) {
-      for (const sectionRow of sectionRows as any[]) {
-        const sectionFields =
-          typeof sectionRow.fields === 'string'
-            ? JSON.parse(sectionRow.fields)
-            : sectionRow.fields || {}
-
-        const lessonRows = await execute<any>(
+    // One query for every section's lessons: a query each is slow to wait for.
+    const lessonRows = sectionRows.length
+      ? await execute<any>(
           `
           SELECT
+            section.id AS sectionId,
             resource.id,
             resource.type,
             resource.fields,
@@ -181,56 +201,61 @@ const findDatabaseModule = async (execute: Execute, slug: string) => {
             zEW_ContentResourceResource crr
           JOIN
             zEW_ContentResource resource ON crr.resourceId = resource.id
+          JOIN
+            zEW_ContentResource section ON crr.resourceOfId = section.id
           WHERE
-            crr.resourceOfId = ?
+            crr.resourceOfId IN (${sectionRows.map(() => '?').join(', ')})
             AND crr.deletedAt IS NULL
             AND resource.deletedAt IS NULL
             AND (resource.type = 'post' OR resource.type = 'lesson' OR resource.type = 'exercise' OR resource.type = 'explainer')
           ORDER BY
             crr.position ASC
           `,
-          [sectionRow.id],
+          sectionRows.map((row) => row.id),
         )
+      : []
 
-        const lessons: any[] = []
-        if (Array.isArray(lessonRows)) {
-          for (const lessonRow of lessonRows as any[]) {
-            const lessonFields =
-              typeof lessonRow.fields === 'string'
-                ? JSON.parse(lessonRow.fields)
-                : lessonRow.fields || {}
+    const toLesson = (lessonRow: any) => {
+      const lessonFields =
+        typeof lessonRow.fields === 'string'
+          ? JSON.parse(lessonRow.fields)
+          : lessonRow.fields || {}
 
-            lessons.push({
-              _id: lessonRow.id,
-              _type:
-                lessonRow.type === 'post'
-                  ? 'lesson'
-                  : lessonRow.type || 'lesson',
-              _updatedAt: lessonRow.updatedAt
-                ? new Date(lessonRow.updatedAt).toISOString()
-                : new Date().toISOString(),
-              title: lessonFields.title || '',
-              description: lessonFields.description || null,
-              slug: lessonFields.slug || slugify(lessonFields.title || ''),
-              solution: null,
-            })
-          }
-        }
-
-        sections.push({
-          _id: sectionRow.id,
-          _type: 'section',
-          _updatedAt: sectionRow.updatedAt
-            ? new Date(sectionRow.updatedAt).toISOString()
-            : new Date().toISOString(),
-          title: sectionFields.title || '',
-          description: sectionFields.description || null,
-          slug: sectionFields.slug || slugify(sectionFields.title || ''),
-          lessons,
-          resources: [],
-        })
+      return {
+        _id: lessonRow.id,
+        _type:
+          lessonRow.type === 'post' ? 'lesson' : lessonRow.type || 'lesson',
+        _updatedAt: lessonRow.updatedAt
+          ? new Date(lessonRow.updatedAt).toISOString()
+          : new Date().toISOString(),
+        title: lessonFields.title || '',
+        description: lessonFields.description || null,
+        slug: lessonFields.slug || slugify(lessonFields.title || ''),
+        solution: null,
       }
     }
+
+    const sections = sectionRows.map((sectionRow) => {
+      const sectionFields =
+        typeof sectionRow.fields === 'string'
+          ? JSON.parse(sectionRow.fields)
+          : sectionRow.fields || {}
+
+      return {
+        _id: sectionRow.id,
+        _type: 'section',
+        _updatedAt: sectionRow.updatedAt
+          ? new Date(sectionRow.updatedAt).toISOString()
+          : new Date().toISOString(),
+        title: sectionFields.title || '',
+        description: sectionFields.description || null,
+        slug: sectionFields.slug || slugify(sectionFields.title || ''),
+        lessons: lessonRows
+          .filter((row) => row.sectionId === sectionRow.id)
+          .map(toLesson),
+        resources: [],
+      }
+    })
 
     const allLessons = sections.flatMap((section) => section.lessons || [])
 

@@ -1,6 +1,7 @@
 import groq from 'groq'
 import z from 'zod'
 import {ResourceSchema} from '../schemas/resource'
+import {VisibilitySchema} from '../schemas/visibility'
 import {sanityClient} from '../utils/sanity-client'
 import {type Execute, findInCourseDatabaseOr} from './course-database'
 
@@ -8,16 +9,13 @@ export const LessonSchema = z
   .object({
     _id: z.string().optional(),
     _key: z.string().optional(),
-    visibility: z.enum(['public', 'paid', 'subscribed']).optional().nullable(),
+    visibility: VisibilitySchema.nullish(),
     solution: z
       .nullable(
         z
           .object({
             _key: z.string(),
-            visibility: z
-              .enum(['public', 'paid', 'subscribed'])
-              .optional()
-              .nullable(),
+            visibility: VisibilitySchema.nullish(),
           })
           .merge(ResourceSchema.omit({_id: true}))
           .optional(),
