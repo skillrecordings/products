@@ -32,6 +32,7 @@ const stripe = {
       id,
       amount: 1000,
       amount_refunded: 0,
+      refunded: true, // Read only when a refund arrives.
       balance_transaction: {net: 970, fee: 30},
     }),
   },
