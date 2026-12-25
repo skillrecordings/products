@@ -117,7 +117,7 @@ test('the public list leaves out unlisted and private tips, and still loads', as
 
 test.each(['public', 'unlisted'])('a %s tip opens by slug', async (name) => {
   inDatabase(withVisibility(name))
-  expect(await getTip('tip')).toMatchObject({_id: name})
+  expect(await getTip('tip')).toMatchObject({_id: name, visibility: name})
 })
 
 test('a private tip opens only for the people who make tips', async () => {
@@ -135,16 +135,22 @@ test('the people who make tips see every tip, whatever its state', async () => {
   inDatabase(
     withVisibility('unlisted'),
     withVisibility('private'),
+    withVisibility('unheard-of'),
+    row('draft', 'draft'),
     row('archived', 'archived'),
     row('deleted', 'deleted'),
     row('out', 'published'),
   )
   const tips = await getAllTips(false)
-  expect(tips.map(({_id, state}) => [_id, state])).toEqual([
-    ['unlisted', 'published'],
-    ['private', 'published'],
-    ['archived', 'retired'],
-    ['deleted', 'retired'],
-    ['out', 'published'],
+  expect(
+    tips.map(({_id, state, visibility}) => [_id, state, visibility]),
+  ).toEqual([
+    ['unlisted', 'published', 'unlisted'],
+    ['private', 'published', 'private'],
+    ['unheard-of', 'published', 'private'],
+    ['draft', 'draft', null],
+    ['archived', 'retired', null],
+    ['deleted', 'retired', null],
+    ['out', 'published', null],
   ])
 })

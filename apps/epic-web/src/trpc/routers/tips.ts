@@ -6,6 +6,7 @@ import {
   UserSchema,
 } from '@skillrecordings/skill-lesson'
 import {z} from 'zod'
+import type {Tip} from 'lib/tips'
 import {getAllTips, getTip, TipSchema} from 'lib/tips.server'
 import {sanityWriteClient} from '@skillrecordings/skill-lesson/utils/sanity-server'
 import {groupBy} from 'lodash'
@@ -14,6 +15,12 @@ import {v4} from 'uuid'
 import {inngest} from 'inngest/inngest.server'
 import slugify from '@sindresorhus/slugify'
 import {customAlphabet} from 'nanoid'
+
+/** What staff see above a group of tips. `published` means anyone can find it. */
+const getTipGroup = ({state, visibility}: Tip) =>
+  state === 'published' && visibility && visibility !== 'public'
+    ? visibility
+    : state
 
 export const tipsRouter = router({
   create: publicProcedure
@@ -173,7 +180,7 @@ export const tipsRouter = router({
     .query(async ({input}) => {
       const tips = await getAllTips(false)
 
-      const tipGroups = groupBy(tips, 'state')
+      const tipGroups = groupBy(tips, getTipGroup)
       const tipGroupsArray = Object.entries(tipGroups).map(([key, value]) => {
         return {state: key, tips: value.map((t) => TipSchema.parse(t))}
       })

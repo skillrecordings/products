@@ -1,5 +1,6 @@
 import z from 'zod'
 import {ContributorSchema} from './contributors'
+import {getVisibility} from './course-rows'
 
 // ----------------------------------
 // Tip Schemas and Types (client-safe)
@@ -42,10 +43,19 @@ export const TipSchema = z.object({
   title: z.string(),
   slug: z.string(),
   description: z.nullable(z.string()).optional(),
+  /** Only a tip from the course database has one. */
+  visibility: z.enum(['public', 'unlisted', 'private']).nullish(),
   body: z.string().optional().nullable(),
   summary: z.string().optional().nullable(),
   muxPlaybackId: z.nullable(z.string()).optional(),
-  state: z.enum(['new', 'processing', 'reviewing', 'published', 'retired']),
+  state: z.enum([
+    'draft',
+    'new',
+    'processing',
+    'reviewing',
+    'published',
+    'retired',
+  ]),
   videoPosterUrl: z.nullable(z.string()).optional(),
   sandpack: z
     .array(
@@ -72,6 +82,7 @@ export type Tip = z.infer<typeof TipSchema>
 // ----------------------------------
 
 const allowedTipStates = [
+  'draft',
   'new',
   'processing',
   'reviewing',
@@ -100,6 +111,7 @@ export const transformTipPost = (
     title: post.fields.title || '',
     slug: post.fields.slug || '',
     description: post.fields.description || null,
+    visibility: getVisibility(post.fields.visibility),
     body: post.fields.body || null,
     summary: post.fields.summary || null,
     muxPlaybackId: videoFields?.muxPlaybackId || null,
