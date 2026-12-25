@@ -68,6 +68,7 @@ const dataset = [
     'ws-also-a-tip',
     'ws-also-in-tutorial',
     'ws-also-in-drafts',
+    'ws-public-solution',
     'ws-section',
   ]),
   {
@@ -92,6 +93,13 @@ const dataset = [
         slug: {current: 'solution'},
         resources: [ref('v-solution')],
       },
+    ],
+  }),
+  lesson('ws-public-solution', 'v-none', {
+    _type: 'exercise',
+    resources: [
+      ref('v-none'),
+      {_type: 'solution', _key: 's4', visibility: 'public', resources: []},
     ],
   }),
   lesson('ws-also-a-tip', 'v-shared-with-tip'),
@@ -881,6 +889,30 @@ describe('the text of a lesson', () => {
       [...workshopViewers].sort(),
     )
     expect(await whoCanRead('tut-shared')).toEqual(signedInOrSubscribed)
+  })
+
+  test('and of its solution are decided apart', async () => {
+    expect((await whoCanRead('ws-public-solution')).sort()).toEqual(
+      [...workshopViewers].sort(),
+    )
+    expect(await whoCanRead('ws-public-solution', true)).toEqual(everyone)
+  })
+
+  test('is found by the id of the lesson, not by its slug', async () => {
+    const viewer = await getViewer(toContext(viewers.admin).req)
+    expect(await canViewLesson(viewer, {id: 'a-goodbye'})).toBe(true)
+    // a slug that two lessons share
+    await expect(canViewLesson(viewer, {id: 'goodbye'})).rejects.toThrow(
+      'Unable to check access',
+    )
+  })
+
+  test('is looked up once a minute', async () => {
+    const viewer = await getViewer(toContext(viewers.stranger).req)
+    jest.mocked(sanityClient.fetch).mockClear()
+    await canViewLesson(viewer, {id: 'ws-paid'})
+    await canViewLesson(viewer, {id: 'ws-paid'})
+    expect(sanityClient.fetch).toHaveBeenCalledTimes(1)
   })
 
   test('needs no video', async () => {

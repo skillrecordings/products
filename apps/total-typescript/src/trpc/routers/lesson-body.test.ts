@@ -97,6 +97,10 @@ test.each([
   })
   expect(await ask(isSolution)).toBeTruthy()
   expect(console.warn).toHaveBeenCalledWith(line)
+
+  // and only for someone who may read it
+  jest.mocked(canViewLesson).mockResolvedValue(false)
+  expect(await ask(isSolution)).toBeNull()
 })
 
 test.each([

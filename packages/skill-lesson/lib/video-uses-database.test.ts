@@ -45,7 +45,8 @@ const rows = [
   row('list', 'list'),
   row('list-post', 'post'),
   row('draft-post', 'post', {state: 'draft'}),
-  row('published-post', 'post', {state: 'published'}),
+  row('published-post', 'post', {state: 'published', slug: 'another-slug'}),
+  row('deleted-post', 'post', {state: 'published'}),
 ]
 // child, parent
 const edges = [
@@ -105,8 +106,18 @@ const execute = async (sql: string, params: string[]) => {
     return [video?.type === 'videoResource' ? [stored(video)] : []]
   }
   if (sql.includes('SELECT id, type, fields')) {
-    const lesson = find(params[0])
-    return [lesson ? [stored(lesson)] : []]
+    return [
+      rows
+        .filter(
+          ({id, fields}) =>
+            same(id, params[0]) ||
+            (sql.includes('$.slug') && fields.slug === params[0]),
+        )
+        .filter(
+          ({id}) => id !== 'deleted-post' || !sql.includes('deletedAt IS NULL'),
+        )
+        .map(stored),
+    ]
   }
   if (sql.includes('LIMIT 1')) {
     return [
@@ -210,7 +221,14 @@ test.each([
 )
 
 test('only lessons have text to ask for', async () => {
-  for (const id of ['v-free', 'tutorial', 'tutorial-section', 'nothing']) {
+  for (const id of [
+    'v-free',
+    'tutorial',
+    'tutorial-section',
+    'nothing',
+    'another-slug',
+    'deleted-post',
+  ]) {
     await expect(canViewLesson(admin, {id})).rejects.toThrow(
       'Unable to check access',
     )
@@ -355,6 +373,14 @@ describe('when the database is down', () => {
       .mocked(mysql.createConnection)
       .mockResolvedValue({execute, destroy} as any)
     await expect(canViewVideo(stranger, video)).resolves.toBe(true)
+  })
+
+  test('a lesson that Sanity would refuse is an error, not a no', async () => {
+    mockSanity(sanityWorkshop())
+    await expect(canViewLesson(stranger, {id: 'lesson'})).rejects.toThrow(
+      'Unable to check access',
+    )
+    await expect(canViewLesson(admin, {id: 'lesson'})).resolves.toBe(true)
   })
 
   test('someone Sanity lets in still watches', async () => {
