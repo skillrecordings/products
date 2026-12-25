@@ -1,8 +1,6 @@
 import {prisma} from '@skillrecordings/database'
 import {PURCHASE_TAGGING_FAILED_EVENT} from '@skillrecordings/inngest'
-import {WebClient} from '@slack/web-api'
 import type {Inngest} from 'inngest'
-import {postToSlack} from '../../../server'
 import {convertkitTagPurchase} from './convertkit-tag-purchase'
 
 /**
@@ -17,10 +15,10 @@ export const retryPurchaseTagging = (inngest: Inngest.Any) =>
       retries: 10,
       // Nothing runs after the last try, so someone has to look.
       onFailure: async ({event}) => {
-        await postToSlack({
-          webClient: new WebClient(process.env.SLACK_TOKEN),
-          channel: process.env.SLACK_ANNOUNCE_CHANNEL_ID,
-          text: `Kit tag failed for purchase ${event.data.event.data.purchaseId}`,
+        // An alarm watches for this name.
+        console.error('kit.purchase_tag.gave_up', {
+          shop: inngest.id,
+          purchaseId: event.data.event.data.purchaseId,
         })
       },
     },

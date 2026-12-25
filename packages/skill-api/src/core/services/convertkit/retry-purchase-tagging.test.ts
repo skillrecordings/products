@@ -1,6 +1,5 @@
 import {prisma} from '@skillrecordings/database'
 import {PURCHASE_TAGGING_FAILED_EVENT} from '@skillrecordings/inngest'
-import {postToSlack} from '../../../server'
 import {convertkitTagPurchase} from './convertkit-tag-purchase'
 import {retryPurchaseTagging} from './retry-purchase-tagging'
 
@@ -11,11 +10,9 @@ jest.mock('./convertkit-tag-purchase', () => ({
   convertkitTagPurchase: jest.fn(),
 }))
 
-jest.mock('../../../server', () => ({postToSlack: jest.fn()}))
-
 const createFunction = jest.fn((_config, _trigger, run) => run)
 const run = () =>
-  (retryPurchaseTagging({createFunction} as any) as any)({
+  (retryPurchaseTagging({id: 'shop', createFunction} as any) as any)({
     event: {data: {purchaseId: 'purchase'}},
     step: {run: (_name: string, work: () => unknown) => work()},
   })
@@ -68,8 +65,8 @@ it.each(['Refunded', 'Disputed', 'Banned', 'Transferred'])(
   },
 )
 
-it('tries 11 times, then tells Slack which purchase, and nothing else', async () => {
-  process.env.SLACK_ANNOUNCE_CHANNEL_ID = 'sales'
+it('tries 11 times, then logs which purchase, and nothing else', async () => {
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {})
   await run()
   const [{retries, onFailure}] = createFunction.mock.calls[0]
   expect(retries).toBe(10)
@@ -77,13 +74,8 @@ it('tries 11 times, then tells Slack which purchase, and nothing else', async ()
   const event = {data: {purchaseId: 'purchase'}, user: {email: 'private'}}
   const error = new Error('private')
   await onFailure({event: {data: {event, error}}, error})
-  expect(jest.mocked(postToSlack).mock.calls).toEqual([
-    [
-      {
-        webClient: expect.anything(),
-        channel: 'sales',
-        text: 'Kit tag failed for purchase purchase',
-      },
-    ],
+  expect(log.mock.calls).toEqual([
+    ['kit.purchase_tag.gave_up', {shop: 'shop', purchaseId: 'purchase'}],
   ])
+  log.mockRestore()
 })
