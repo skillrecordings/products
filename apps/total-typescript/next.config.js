@@ -1,3 +1,5 @@
+const path = require('path')
+
 /** @type {import('next').NextConfig} */
 const withMDX = require('@next/mdx')({
   extension: /\.mdx?$/,
@@ -30,10 +32,28 @@ const IMAGE_HOST_DOMAINS = [
   process.env.NEXT_PUBLIC_HOST,
 ]
 
+// The code highlighter reads its colors and languages from files that tracing
+// doesn't find. Without them it downloads them while a reader waits.
+const highlighter = path.relative(
+  __dirname,
+  path.resolve(
+    require.resolve('@code-hike/lighter', {
+      paths: [require.resolve('@code-hike/mdx')],
+    }),
+    '../..',
+  ),
+)
+
 /**
  * @type {import('next').NextConfig}
  */
 const nextConfig = {
+  outputFileTracingIncludes: {
+    '/api/trpc/*': [
+      `${highlighter}/themes/dark-plus.json`,
+      `${highlighter}/grammars/*.json`,
+    ],
+  },
   transpilePackages: ['@skillrecordings/skill-lesson', '@skillrecordings/ui'],
   pageExtensions: ['js', 'jsx', 'ts', 'tsx', 'md', 'mdx'],
   eslint: {ignoreDuringBuilds: true},
