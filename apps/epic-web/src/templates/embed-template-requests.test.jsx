@@ -24,6 +24,9 @@ jest.mock('@skillrecordings/skill-lesson/video/module-progress', () => ({
   ModuleProgressProvider: ({children}) => <>{children}</>,
 }))
 
+// Half a minute goes by in small steps, which can take long on a busy machine.
+jest.setTimeout(60_000)
+
 const canWatch = [{action: 'view', subject: 'Content'}]
 const playable = {_id: 'video', muxPlaybackId: 'playback'}
 const refused = {_id: 'video', muxPlaybackId: null}
@@ -48,10 +51,22 @@ const answer = (rules, video) => {
   answers = {'modules.rules': rules, 'videoResource.byId': video}
 }
 
-const pass = (ms) =>
-  act(async () => {
+// A test that runs out of time keeps going, and would step through the next one.
+let testNumber = 0
+let lastStep
+
+const step = async (ms) => {
+  await act(async () => {
     await jest.advanceTimersByTimeAsync(ms)
   })
+}
+
+const pass = async (ms) => {
+  const startedIn = testNumber
+  lastStep = step(ms)
+  await lastStep
+  if (startedIn !== testNumber) throw new Error('This test is over')
+}
 
 /** Everything the embed shows over the next while, in order. */
 const watch = async (seconds) => {
@@ -100,7 +115,11 @@ const buyerPage = {abilityRules: canWatch, videoResource: playable}
 const strangerPage = {abilityRules: [], videoResource: false}
 
 beforeEach(() => jest.useFakeTimers())
-afterEach(() => jest.useRealTimers())
+afterEach(async () => {
+  testNumber++
+  await lastStep
+  jest.useRealTimers()
+})
 
 test('keeps playing for a buyer while no request has worked yet', async () => {
   answer(DOWN, DOWN)
