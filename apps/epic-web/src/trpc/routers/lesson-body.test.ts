@@ -66,6 +66,10 @@ test('answers without a video too, and logs it', async () => {
   jest.mocked(getExercise).mockResolvedValue({...lesson, videoResourceId: null})
   expect(await ask()).toEqual({compiledSource: 'the lesson'})
   expect(console.warn).toHaveBeenCalledWith('[exercises.body] no video: lesson')
+
+  // and only for someone who may read it
+  jest.mocked(canViewLesson).mockResolvedValue(false)
+  expect(await ask()).toBeNull()
 })
 
 test('answers null for someone who may not', async () => {
