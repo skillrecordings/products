@@ -281,6 +281,34 @@ describe('when the database is down', () => {
     ],
   })
 
+  test('a book page does not open a video that may be sold', async () => {
+    const [own] = sanityWorkshop().lessons
+    const chapter = {...own.modules[0], _id: 'chapter', moduleType: 'chapter'}
+    // the book shows the video; the course that sells it holds another copy
+    jest
+      .mocked(sanityClient.fetch as jest.Mock)
+      .mockImplementation(async (_query, {lessonTypes, id}) =>
+        lessonTypes
+          ? {
+              hasContent: true,
+              interviewModules: [],
+              lessons: [id === 'v' ? {...own, modules: [chapter]} : own],
+            }
+          : {hasContent: true, copyIds: ['v', 'v-copy']},
+      )
+    const video = {_id: 'v', muxPlaybackId: 'playback'}
+    await expect(canViewVideo(stranger, video)).rejects.toThrow(
+      'Unable to check access',
+    )
+    await expect(canViewVideo(admin, video)).resolves.toBe(true)
+
+    // the book is free reading again once the database answers
+    jest
+      .mocked(mysql.createConnection)
+      .mockResolvedValue({execute, destroy} as any)
+    await expect(canViewVideo(stranger, video)).resolves.toBe(true)
+  })
+
   test('someone Sanity lets in still watches', async () => {
     mockSanity(sanityWorkshop({visibility: 'public'}))
     await expect(canViewVideo(stranger, {_id: 'v'})).resolves.toBe(true)
