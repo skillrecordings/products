@@ -76,6 +76,9 @@ const moduleStructureQuery = groq`*[_type == "module" && (slug.current == $slug 
   }
 }`
 
+/** Nothing has this slug or id, as opposed to a lookup that failed. */
+export class ModuleNotFoundError extends Error {}
+
 export const getModuleStructure = async ({
   id = '',
   slug = '',
@@ -84,6 +87,9 @@ export const getModuleStructure = async ({
   slug?: string
 }) => {
   const result = await sanityClient.fetch(moduleStructureQuery, {slug, id})
+  if (result === null) {
+    throw new ModuleNotFoundError(`No module found for ${slug || id}`)
+  }
 
   return ModuleSchema.parse(result)
 }

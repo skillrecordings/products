@@ -67,7 +67,7 @@ export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
 
     const existingPurchase = bulkPurchases[0] || individualPurchase
 
-    productId = existingPurchase.productId
+    productId = existingPurchase?.productId
   }
 
   if (!productId) {
