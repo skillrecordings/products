@@ -40,8 +40,7 @@ const subscribe = async (req: NextApiRequest, res: NextApiResponse) => {
           return data.subscription.subscriber
         })
 
-      console.log(fields)
-      console.log(subscriber)
+      console.log('subscribed to Kit', subscriber?.id)
 
       if (subscriber && fields) {
         await convertkitAxios.put(`/subscribers/${subscriber.id}`, {
@@ -64,7 +63,8 @@ const subscribe = async (req: NextApiRequest, res: NextApiResponse) => {
 
       res.status(200).json({...subscriber, email, first_name})
     } catch (error: any) {
-      console.log(error)
+      // The whole error holds the request: the address and what was posted.
+      console.log({name: error?.name, code: error?.code})
       res.status(200).end(error.message)
     }
   } else {

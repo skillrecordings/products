@@ -16,6 +16,12 @@ export function formatDate(date: Date) {
   return format(date, 'yyyy-MM-dd HH:mm:ss z')
 }
 
+/** What a log may say about a failed Kit call. The message can hold the whole address. */
+const errorFacts = (error: any) => ({
+  name: error?.name,
+  code: error?.code ?? error?.type,
+})
+
 const TagSubscriberResponseSchema = z.object({
   subscription: z.object({
     subscriber: z.object({
@@ -111,7 +117,7 @@ export async function setConvertkitSubscriberFields(
   subscriber: {id: string | number; fields?: Record<string, string | null>},
   fields: Record<string, string>,
 ) {
-  console.log('setConvertkitSubscriberFields', subscriber, fields)
+  console.log('setConvertkitSubscriberFields', subscriber?.id)
   for (const field in fields) {
     await createConvertkitCustomField(field, subscriber)
   }
@@ -137,7 +143,7 @@ export async function createConvertkitCustomField(
       return
     }
 
-    console.log('create fields subscriber', subscriber)
+    console.log('create fields subscriber', subscriber?.id)
     console.log('create fields customField', customField)
     subscriber = await fetchSubscriber(subscriber.id)
 
@@ -163,7 +169,7 @@ export async function createConvertkitCustomField(
       })
     }
   } catch (e) {
-    console.log({e})
+    console.log(errorFacts(e))
     console.debug(`convertkit field not created: ${customField}`)
   }
 }
@@ -308,13 +314,15 @@ export async function fetchSubscriber(convertkitId: string | number) {
       })
       .then((res: any) => {
         if (res === 'Retry Later') {
-          throw new Error('convertkit-rate-limited')
+          throw Object.assign(new Error('convertkit-rate-limited'), {
+            code: 'convertkit-rate-limited',
+          })
         }
         const subscriber = res.subscriber
         return subscriber
       })
       .catch((e) => {
-        console.error('CONVERTKIT_FETCH_SUBSCRIBER_ERROR', e)
+        console.error('CONVERTKIT_FETCH_SUBSCRIBER_ERROR', errorFacts(e))
         return undefined
       })
   }
