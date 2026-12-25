@@ -1,5 +1,6 @@
 import * as React from 'react'
 import {render} from '@testing-library/react'
+import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {LessonBody} from 'components/lesson-body'
 import BonusLesson from 'pages/bonuses/[module]/[lesson]'
 import TutorialLesson from 'pages/tutorials/[module]/[section]/[lesson]'
@@ -25,7 +26,7 @@ jest.mock('lib/workshops', () => ({}))
 jest.mock('lib/bonuses', () => ({}))
 jest.mock('lib/exercises', () => ({}))
 jest.mock('lib/sections', () => ({}))
-jest.mock('utils/mdx', () => ({}))
+jest.mock('utils/mdx', () => ({PreWithButtons: 'the code block'}))
 jest.mock('utils/get-og-image', () => ({getOgImage: () => null}))
 jest.mock('@skillrecordings/skill-lesson/markdown/serialize-mdx', () => ({}))
 jest.mock('@skillrecordings/next-seo', () => ({
@@ -80,12 +81,16 @@ const lesson = {
 }
 const solution = {
   ...shared,
-  solution: {_key: 'key', _type: 'solution', title: 'One', slug: 'solution'},
+  solution: {_key: 'key', _type: 'solution', title: 'Answer', slug: 'answer'},
   solutionBodySerialized: body,
   solutionBodyPreviewSerialized: preview,
 }
+let shownLesson
 const textOf = (Page, props) => {
-  LessonBody.mockReturnValue(null)
+  LessonBody.mockImplementation(() => {
+    shownLesson = useLesson().lesson
+    return null
+  })
   render(<Page {...props} />)
   return LessonBody.mock.calls[0]?.[0]
 }
@@ -95,12 +100,27 @@ test('a tutorial page has only a preview to pass on', () => {
   const text = textOf(TutorialLesson, props)
   expect(text.preview).toBe(preview)
   expect(text.body).toBeUndefined()
+  expect(text.exerciseId).toBeUndefined()
+})
+
+test('a tutorial solution page passes on whose solution it is, too', () => {
+  const {solutionBodySerialized, ...props} = solution
+  const text = textOf(TutorialSolution, props)
+  expect(text.preview).toBe(preview)
+  expect(text.body).toBeUndefined()
+  expect(text.exerciseId).toBe('lesson')
+  // The text is asked for by the exercise's slug.
+  expect(shownLesson).toEqual({...solution.solution, slug: 'one'})
+})
+
+test('the text gets the code blocks with buttons', () => {
+  const {mdxComponents} = textOf(TutorialLesson, lesson)
+  expect(mdxComponents.pre).toBe('the code block')
 })
 
 test.each([
   ['workshop', WorkshopLesson, lesson],
   ['workshop solution', WorkshopSolution, solution],
-  ['tutorial solution', TutorialSolution, solution],
   ['bonus', BonusLesson, lesson],
 ])('a %s page comes with all of its text', (_name, Page, props) => {
   const text = textOf(Page, props)

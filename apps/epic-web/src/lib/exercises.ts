@@ -109,7 +109,8 @@ export const getExerciseMedia = async (exerciseSlug: string) => {
 /**
  * A lesson by slug. More than one can have it, so pass the `listedId` that
  * `findInModule` gives when the module is known. By slug alone it finds only
- * published lessons, so old addresses keep working.
+ * published lessons, so old addresses keep working. A page wants
+ * `getListedExercise`.
  */
 export const getExercise = async (
   slug: string,
@@ -119,12 +120,36 @@ export const getExercise = async (
   (listedId && (await findExercise(slug, listedId))) ||
   (await findExercise(slug))
 
+/**
+ * The lesson that the module in the address lists, by the id `findInModule`
+ * gives. Null when the module doesn't list it, whoever else has the slug.
+ */
+export const getListedExercise = async (
+  slug: string,
+  listedId: string | undefined,
+): Promise<Exercise | null> =>
+  listedId ? await findExercise(slug, listedId) : null
+
 const findExercise = async (
   slug: string,
   id: string | null = null,
-): Promise<Exercise | null> => {
-  const connection = await mysql.createConnection(access)
+): Promise<Exercise | null> =>
+  (await findDatabaseExercise(slug, id)) || (await findSanityExercise(slug, id))
 
+const findDatabaseExercise = async (slug: string, id: string | null) => {
+  const connection = await mysql.createConnection(access)
+  try {
+    return await readDatabaseExercise(connection, slug, id)
+  } finally {
+    await connection.end()
+  }
+}
+
+const readDatabaseExercise = async (
+  connection: mysql.Connection,
+  slug: string,
+  id: string | null,
+): Promise<Exercise | null> => {
   const [rows] = await connection.execute(
     `SELECT * FROM zEW_ContentResource 
      WHERE (type = 'post' OR type = 'lesson' OR type = 'exercise' OR type = 'explainer')
@@ -305,8 +330,6 @@ const findExercise = async (
       }
     }
 
-    await connection.end()
-
     const exercise = {
       _id: lessonRow.id,
       _type: lessonRow.type === 'post' ? 'lesson' : lessonRow.type || 'lesson',
@@ -325,11 +348,16 @@ const findExercise = async (
       solution,
     }
 
-    return ExerciseSchema.nullable().parse(exercise)
+    return ExerciseSchema.parse(exercise)
   }
 
-  await connection.end()
+  return null
+}
 
+const findSanityExercise = async (
+  slug: string,
+  id: string | null,
+): Promise<Exercise | null> => {
   const exercise = await sanityClient.fetch(
     `*[_type in ['exercise', 'explainer', 'interview', 'lesson'] && slug.current == $slug && _id == coalesce($id, _id)][0]{
       _id,

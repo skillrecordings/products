@@ -6,8 +6,10 @@ import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
 import {getExercise} from 'lib/exercises'
 import {getLessonVideoForDevice} from 'lib/lessons'
+import {getAllTutorials} from 'lib/tutorials'
 import {getPropsForEmbed} from 'utils/get-props-for-embeds'
 import * as mysql from 'mysql2/promise'
+import * as bonusLesson from 'pages/bonuses/[module]/[lesson]'
 import * as tutorialLesson from 'pages/tutorials/[module]/[section]/[lesson]'
 import * as tutorialSolution from 'pages/tutorials/[module]/[section]/[lesson]/solution'
 import * as workshopLesson from 'pages/workshops/[module]/[section]/[lesson]'
@@ -91,6 +93,14 @@ const lesson = (_id: string, slug: string) => [
     ],
   },
 ]
+/** Most lessons have no solution. */
+const plainLesson = (_id: string, slug: string, _type: string) => ({
+  _id,
+  _type,
+  _updatedAt: '2024-01-01T00:00:00Z',
+  title: _id,
+  slug: {current: slug},
+})
 const section = (_id: string, slug: string, lessons: string[]) => ({
   _id,
   _type: 'section',
@@ -98,14 +108,14 @@ const section = (_id: string, slug: string, lessons: string[]) => ({
   slug: {current: slug},
   resources: lessons.map(ref),
 })
-const moduleDoc = (_id: string, moduleType: string, sections: string[]) => ({
+const moduleDoc = (_id: string, moduleType: string, resources: string[]) => ({
   _id,
   _type: 'module',
   moduleType,
   state: 'published',
   title: _id,
   slug: {current: _id},
-  resources: sections.map(ref),
+  resources: resources.map(ref),
 })
 // The lessons that come first in the dataset belong to the first workshop.
 const dataset = [
@@ -113,13 +123,17 @@ const dataset = [
   ...lesson('a-goodbye', 'goodbye'),
   ...lesson('b-overview', 'overview'),
   ...lesson('c-goodbye', 'goodbye'),
+  plainLesson('a-plain', 'plain', 'explainer'),
+  plainLesson('c-plain', 'plain', 'lesson'),
+  plainLesson('d-goodbye', 'goodbye', 'interview'),
   section('a-parts', 'parts', ['a-overview']),
-  section('a-end', 'end', ['a-goodbye']),
+  section('a-end', 'end', ['a-goodbye', 'a-plain']),
   section('b-parts', 'three-parts', ['b-overview']),
-  section('c-end', 'end', ['c-goodbye']),
+  section('c-end', 'end', ['c-goodbye', 'c-plain']),
   moduleDoc('workshop-a', 'workshop', ['a-parts', 'a-end']),
   moduleDoc('workshop-b', 'workshop', ['b-parts']),
   moduleDoc('tutorial-c', 'tutorial', ['c-end']),
+  moduleDoc('bonus-d', 'bonus', ['d-goodbye']),
 ]
 const places = [
   ['workshop', 'workshop-a', 'parts', 'overview', 'a-overview', 'a-parts'],
@@ -139,14 +153,17 @@ const pages = {
   tutorial: [tutorialLesson, tutorialSolution],
 }
 
+const notFound = {notFound: true, revalidate: 60}
+
 const execute = jest.fn()
+const end = jest.fn()
 beforeEach(() => {
+  end.mockClear()
+  jest.mocked(mysql.createConnection).mockClear()
   jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.mocked(canViewVideo).mockResolvedValue(true)
   execute.mockResolvedValue([[]])
-  jest
-    .mocked(mysql.createConnection)
-    .mockResolvedValue({execute, end: async () => {}} as any)
+  jest.mocked(mysql.createConnection).mockResolvedValue({execute, end} as any)
   jest
     .mocked(sanityClient.fetch as jest.Mock)
     .mockImplementation(async (query, params = {}) =>
@@ -154,19 +171,28 @@ beforeEach(() => {
     )
 })
 
+// Also when a lookup fails.
+afterEach(() =>
+  expect(end).toHaveBeenCalledTimes(
+    jest.mocked(mysql.createConnection).mock.calls.length,
+  ),
+)
+
 test.each(places)(
   '%s %s/%s/%s is the lesson its module lists',
   async (type, module, section, slug, lessonId, sectionId) => {
     const params = {module, section, lesson: slug}
     const [page, solutionPage] = pages[type]
 
-    const {props} = (await page.getStaticProps({params})) as any
+    const {props, revalidate} = (await page.getStaticProps({params})) as any
+    expect(revalidate).toBe(10)
     expect(props.lesson._id).toBe(lessonId)
     expect(props.section._id).toBe(sectionId)
     expect(props.videoResourceId).toBe(`video-${lessonId}`)
 
-    const solution = ((await solutionPage.getStaticProps({params})) as any)
-      .props
+    const {props: solution, revalidate: solutionRevalidate} =
+      (await solutionPage.getStaticProps({params})) as any
+    expect(solutionRevalidate).toBe(10)
     expect(solution.lesson._id).toBe(lessonId)
     expect(solution.section._id).toBe(sectionId)
     expect(solution.videoResourceId).toBe(`video-${lessonId}-solution`)
@@ -203,10 +229,108 @@ test.each(places)(
   },
 )
 
+test.each([
+  ['workshop', workshopLesson, 'workshop-a', 'plain', 'a-plain'],
+  ['tutorial', tutorialLesson, 'tutorial-c', 'plain', 'c-plain'],
+  ['bonus', bonusLesson, 'bonus-d', 'goodbye', 'd-goodbye'],
+])(
+  'a %s page shows a lesson that has no solution, text or video',
+  async (_name, page, module, lesson, id) => {
+    const params = {module, section: 'end', lesson}
+    const {props, revalidate} = (await page.getStaticProps({params})) as any
+    expect(props.lesson._id).toBe(id)
+    expect(revalidate).toBe(10)
+  },
+)
+
+test.each([
+  ['workshop', workshopLesson, 'workshop-b', 'goodbye'],
+  ['workshop solution', workshopSolution, 'workshop-b', 'goodbye'],
+  ['tutorial', tutorialLesson, 'tutorial-c', 'overview'],
+  ['tutorial solution', tutorialSolution, 'tutorial-c', 'overview'],
+  ['bonus', bonusLesson, 'bonus-d', 'overview'],
+])(
+  'a %s page is not found for a lesson its module does not list',
+  async (_name, page, module, slug) => {
+    const get = (module: string, lesson: string) =>
+      page.getStaticProps({params: {module, section: 'end', lesson}})
+
+    // Another module has it, published.
+    expect(await getExercise(slug)).toBeTruthy()
+    expect(await get(module, slug)).toEqual(notFound)
+    expect(await get('no-such-module', slug)).toEqual(notFound)
+  },
+)
+
+test.each([
+  ['workshop', workshopSolution, 'workshop-a'],
+  ['tutorial', tutorialSolution, 'tutorial-c'],
+])(
+  'a %s lesson without a solution has no solution page',
+  async (_name, page, module) => {
+    const params = {module, section: 'end', lesson: 'plain'}
+    expect(await page.getStaticProps({params})).toEqual(notFound)
+  },
+)
+
+test('only an exercise gets its tutorial solution page built', async () => {
+  const {paths} = await tutorialSolution.getStaticPaths({})
+  expect(paths).toEqual([
+    {params: {module: 'tutorial-c', section: 'end', lesson: 'goodbye'}},
+  ])
+})
+
+test('a section that was renamed still leads to the lesson', async () => {
+  const params = {
+    module: 'workshop-b',
+    section: 'its-old-name',
+    lesson: 'overview',
+  }
+  const {props} = (await workshopLesson.getStaticProps({params})) as any
+  expect(props.lesson._id).toBe('b-overview')
+})
+
+test.each([
+  ['workshop', workshopLesson, 'workshop-a'],
+  ['workshop solution', workshopSolution, 'workshop-a'],
+  ['tutorial', tutorialLesson, 'tutorial-c'],
+  ['tutorial solution', tutorialSolution, 'tutorial-c'],
+  ['bonus', bonusLesson, 'bonus-d'],
+])(
+  'a %s page that cannot look its lesson up is an error',
+  async (_name, page, module) => {
+    execute.mockImplementation(async (sql: string) => {
+      if (sql.includes(`type = 'post'`)) throw new Error('down')
+      return [[]]
+    })
+    const params = {module, section: 'end', lesson: 'goodbye'}
+    await expect(page.getStaticProps({params})).rejects.toThrow('down')
+  },
+)
+
+test('an outline that cannot be read is an error, not an empty tutorial', async () => {
+  const fields = {title: 'E', slug: 'tutorial-e', state: 'published'}
+  execute.mockImplementation(async (sql: string) => {
+    if (sql.includes('zEW_ContentResourceResource')) throw new Error('down')
+    if (!sql.includes(`type = 'tutorial'`)) return [[]]
+    return [[{id: 'tutorial-e', type: 'tutorial', fields}]]
+  })
+  const params = {module: 'tutorial-e', section: 'end', lesson: 'goodbye'}
+  for (const page of [tutorialLesson, tutorialSolution]) {
+    await expect(page.getStaticProps({params})).rejects.toThrow('down')
+  }
+  await expect(getAllTutorials()).rejects.toThrow('down')
+
+  // A list that shows no lessons doesn't need it.
+  expect(await getAllTutorials(true, false)).toContainEqual(
+    expect.objectContaining({_id: 'tutorial-e', sections: []}),
+  )
+})
+
 describe('a lesson in the course database', () => {
-  const row = (id: string) => ({
+  const row = (id: string, type = 'lesson') => ({
     id,
-    type: 'lesson',
+    type,
     fields: {title: id, slug: 'overview'},
   })
   const mockRows = (...rows: unknown[]) =>

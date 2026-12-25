@@ -2,8 +2,9 @@ import React from 'react'
 import ExerciseTemplate from 'templates/exercise-template'
 import {GetStaticPaths, GetStaticProps} from 'next'
 import {getAllTutorials, getTutorial} from 'lib/tutorials'
-import {getExercise} from 'lib/exercises'
-import {getPageLesson, serializeBodyPreview} from 'lib/lesson-body'
+import {getListedExercise} from 'lib/exercises'
+import {serializeBodyPreview} from 'lib/lesson-body'
+import {getPageLesson} from 'lib/page-lesson'
 import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
@@ -22,7 +23,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
     lesson: lessonSlug,
   })
   const section = await getSection(sectionSlug, sectionId)
-  const lesson = await getExercise(lessonSlug, false, lessonId)
+  const lesson = await getListedExercise(lessonSlug, lessonId)
 
   if (!lesson) {
     const msg = `Unable to find Exercise for slug (${lessonSlug}). Context: module (${params?.module}) and section (${sectionSlug})`

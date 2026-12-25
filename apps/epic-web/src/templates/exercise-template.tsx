@@ -43,12 +43,15 @@ import {LessonBody} from 'components/lesson-body'
 const ExerciseTemplate: React.FC<{
   workshopApp?: Workshop['workshopApp']
   transcript: any[]
+  /** The exercise's id, on its solution page. */
+  exerciseId?: string
   /** Only from a page that shows the text to everyone. */
   lessonBodySerialized?: MDXRemoteSerializeResult
   lessonBodyPreviewSerialized: MDXRemoteSerializeResult | null
 }> = ({
   workshopApp,
   transcript,
+  exerciseId,
   lessonBodySerialized,
   lessonBodyPreviewSerialized,
 }) => {
@@ -211,6 +214,7 @@ const ExerciseTemplate: React.FC<{
                 )}
                 {lessonBodyPreviewSerialized && (
                   <LessonBody
+                    exerciseId={exerciseId}
                     body={lessonBodySerialized}
                     preview={lessonBodyPreviewSerialized}
                     mdxComponents={{
