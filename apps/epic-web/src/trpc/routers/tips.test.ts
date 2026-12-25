@@ -15,7 +15,8 @@ jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('../../lib/tips.server', () => ({
   TipSchema: {parse: (tip: unknown) => tip},
   getAllTips: async () => [{slug: 'new', state: 'draft'}],
-  getTip: async () => ({slug: 'new', state: 'draft'}),
+  getTip: async (_slug: string, onlyPublished = true) =>
+    onlyPublished ? null : {slug: 'new', state: 'draft'},
 }))
 
 const callerFor = (role?: string) =>

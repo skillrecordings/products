@@ -1,0 +1,89 @@
+/** @jest-environment node */
+import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import * as mysql from 'mysql2/promise'
+import {getAllTips, getTip} from './tips.server'
+
+jest.mock('mysql2/promise', () => ({createConnection: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({prisma: {}}))
+jest.mock('@sindresorhus/slugify', () => (text: string) => text)
+jest.mock('@skillrecordings/skill-lesson/utils/sanity-client', () => ({
+  sanityClient: {fetch: jest.fn()},
+}))
+
+const row = (id: string, state?: string) => ({
+  id,
+  type: 'post',
+  fields: {slug: 'tip', title: id, postType: 'tip', ...(state && {state})},
+})
+const execute = jest.fn()
+const inDatabase = (...rows: unknown[]) => execute.mockResolvedValue([rows])
+const inSanity = (tip: unknown) =>
+  (sanityClient.fetch as jest.Mock).mockResolvedValue(tip)
+
+beforeEach(() => {
+  jest
+    .mocked(mysql.createConnection)
+    .mockResolvedValue({execute, end: jest.fn()} as any)
+  inSanity(null)
+})
+
+test.each([['published'], [undefined]])(
+  'a tip with state %s is found by slug',
+  async (state) => {
+    inDatabase(row('out', state))
+    expect(await getTip('tip')).toMatchObject({_id: 'out'})
+  },
+)
+
+test.each(['draft', 'new', 'processing', 'reviewing', 'retired', 'unlisted'])(
+  'a tip with state %s is not',
+  async (state) => {
+    inDatabase(row('not-out', state))
+    await expect(getTip('tip')).rejects.toThrow()
+
+    // and it does not hide one that is out
+    inDatabase(row('not-out', state), row('out', 'published'))
+    expect(await getTip('tip')).toMatchObject({_id: 'out'})
+  },
+)
+
+test('the people who make tips find drafts', async () => {
+  inDatabase(row('draft', 'draft'))
+  expect(await getTip('tip', false)).toMatchObject({_id: 'draft'})
+})
+
+test('a tip in Sanity is found when the database has only a draft', async () => {
+  inDatabase(row('draft', 'draft'))
+  inSanity({
+    _id: 'sanity',
+    _type: 'tip',
+    title: 'Tip',
+    slug: 'tip',
+    state: 'published',
+  })
+  expect(await getTip('tip')).toMatchObject({_id: 'sanity'})
+})
+
+test('the public list has only tips that are out', async () => {
+  inSanity([])
+  inDatabase(
+    row('draft', 'draft'),
+    row('unlisted', 'unlisted'),
+    row('out', 'published'),
+    row('old'),
+  )
+  expect((await getAllTips()).map(({_id}) => _id)).toEqual(['out', 'old'])
+})
+
+test('deleted tips are never asked for', async () => {
+  inSanity([])
+  inDatabase(row('out', 'published'))
+  await getTip('tip')
+  await getTip('tip', false)
+  await getAllTips()
+  await getAllTips(false)
+  expect(execute).toHaveBeenCalledTimes(4)
+  for (const [sql] of execute.mock.calls) {
+    expect(sql).toContain('tip.deletedAt IS NULL')
+  }
+})
