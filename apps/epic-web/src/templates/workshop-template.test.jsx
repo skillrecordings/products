@@ -40,7 +40,13 @@ jest.mock(
   }),
 )
 jest.mock('@skillrecordings/skill-lesson/path-to-purchase/pricing', () => ({
-  Pricing: () => <div>buy this</div>,
+  Pricing: ({product, allowPurchase}) =>
+    allowPurchase && (
+      <>
+        <div>buy this</div>
+        <div>{product.title}</div>
+      </>
+    ),
 }))
 
 const workshop = {
@@ -50,15 +56,36 @@ const workshop = {
   lessons: [{slug: 'one'}],
   product: {title: 'Product', state: 'active', modules: []},
 }
-const show = (rules) => {
+const show = (rules, product = workshop.product) => {
   jest.mocked(trpc.modules.rules.useQuery).mockReturnValue(rules)
-  render(<WorkshopTemplate workshop={workshop} />)
+  render(<WorkshopTemplate workshop={{...workshop, product}} />)
 }
+const no = {status: 'success', data: []}
+const bundle = {title: 'Bundle', state: 'active', modules: []}
 
 test('offers to sell when the rules say no', () => {
   show({status: 'success', data: []})
   expect(screen.getByText('buy this')).toBeTruthy()
   expect(screen.getByText('Get Access')).toBeTruthy()
+})
+
+test.each(['active', 'unavailable'])(
+  'offers the bundle when the workshop alone is %s',
+  (state) => {
+    show(no, {title: 'Product', state, modules: [], upgradableTo: bundle})
+    expect(screen.getByText('Bundle')).toBeTruthy()
+    expect(screen.queryByText('Product')).toBeNull()
+    expect(screen.getByText('Get Access')).toBeTruthy()
+  },
+)
+
+test.each([
+  ['nothing else has it', undefined],
+  ['the bundle is not for sale either', {...bundle, state: 'unavailable'}],
+])('offers nothing that is not for sale when %s', (_name, upgradableTo) => {
+  show(no, {title: 'Product', state: 'unavailable', modules: [], upgradableTo})
+  expect(screen.queryByText('buy this')).toBeNull()
+  expect(screen.queryByText('Get Access')).toBeNull()
 })
 
 test('does not sell to someone who may own it when the rules failed', () => {

@@ -33,13 +33,14 @@ jest.mock('@skillrecordings/skill-lesson/path-to-purchase/use-coupon', () => ({
 }))
 jest.mock(
   '@skillrecordings/skill-lesson/path-to-purchase/pricing-check-context',
-  () => ({PriceCheckProvider: () => null}),
+  () => ({PriceCheckProvider: ({children}) => <>{children}</>}),
 )
 jest.mock('@skillrecordings/skill-lesson/path-to-purchase/pricing', () => ({
-  Pricing: () => null,
+  Pricing: ({product, allowPurchase}) =>
+    allowPurchase ? <div>buy {product.title}</div> : null,
 }))
 
-const lessonsShownWhen = (status) => {
+const show = (status, product) => {
   jest.mocked(trpc.moduleProgress.bySlug.useQuery).mockReturnValue({status})
   render(
     <TutorialTemplate
@@ -48,12 +49,33 @@ const lessonsShownWhen = (status) => {
         moduleType: 'tutorial',
         slug: {current: 'tutorial'},
         lessons: [{slug: 'one'}],
+        product,
       }}
     />,
   )
+}
+const lessonsShownWhen = (status) => {
+  show(status)
   // one in the sections, one in the list without sections
   return screen.queryAllByText('a lesson').length
 }
+
+const bundle = {title: 'Bundle', state: 'active', modules: []}
+test.each([
+  ['active', bundle, ['buy Bundle']],
+  ['unavailable', bundle, ['buy Bundle']],
+  ['unavailable', {...bundle, state: 'unavailable'}, []],
+  ['active', undefined, ['buy Product']],
+  ['unavailable', undefined, []],
+])(
+  'with its own product %s, what is for sale is offered',
+  (state, upgradableTo, offers) => {
+    show('success', {title: 'Product', state, modules: [], upgradableTo})
+    expect(
+      screen.queryAllByText(/^buy /).map(({textContent}) => textContent),
+    ).toEqual(offers)
+  },
+)
 
 test.each([
   ['success', 2],

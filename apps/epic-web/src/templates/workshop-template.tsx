@@ -74,8 +74,11 @@ const WorkshopTemplate: React.FC<{
     (validCoupon ? commerceProps?.couponFromCode?.id : undefined)
   const purchases = commerceProps?.purchases || []
   const purchasedProductIds = purchases.map((purchase) => purchase.productId)
+  // The bundle is what this page sells, even when the workshop isn't sold alone.
   const ALLOW_PURCHASE =
-    router.query.allowPurchase === 'true' || product.state === 'active'
+    router.query.allowPurchase === 'true' ||
+    product.state === 'active' ||
+    upgradableTo?.state === 'active'
   const hasPurchasedUpgrade =
     upgradableTo && purchasedProductIds.includes(upgradableTo.productId)
 
@@ -263,7 +266,9 @@ const Header: React.FC<{module: Workshop; canView: boolean}> = ({
   const firstLesson = first(firstSection?.lessons || module.lessons)
   const router = useRouter()
   const ALLOW_PURCHASE =
-    router.query.allowPurchase === 'true' || product.state === 'active'
+    router.query.allowPurchase === 'true' ||
+    product.state === 'active' ||
+    product.upgradableTo?.state === 'active'
 
   return (
     <>
