@@ -127,6 +127,7 @@ for (const [name, statuses] of [
   ['a team', ['Valid']],
   ['a regional team', ['Restricted']],
   ['a team whose first of two purchases was refunded', ['Refunded', 'Valid']],
+  ['a regional team that was refunded once', ['Refunded', 'Restricted']],
 ] as const)
   test(`${name} can claim a seat`, {skip}, async () => {
     const id = statuses.join('-')
