@@ -79,6 +79,12 @@ export async function redeemGoldenTicket({
     const coupon = couponId ? await getCouponWithBulkPurchases(couponId) : null
 
     const couponValidation = validateCoupon(coupon, productIds)
+    const couponInvalid = () =>
+      new CouponRedemptionError(
+        `coupon-is-invalid-${couponId}`,
+        couponId,
+        email,
+      )
 
     if (coupon && couponValidation.isRedeemable) {
       // if the Coupon is the Bulk Coupon of a Bulk Purchase,
@@ -115,35 +121,46 @@ export async function redeemGoldenTicket({
         (coupon.restrictedToProductId as string) ||
         process.env.NEXT_PUBLIC_DEFAULT_PRODUCT_ID
 
-      // To prevent double-purchasing, check if this user already has a
-      // Purchase record for this product that is valid and wasn't a bulk
-      // coupon purchase.
-      const existingPurchase = await prisma.purchase.findFirst({
-        where: {
-          userId: user.id,
-          productId,
-          bulkCouponId: null,
-          status: PurchaseStatus.Valid,
-        },
-        select: {
-          id: true,
-        },
-      })
-
-      if (existingPurchase)
-        throw new CouponRedemptionError(
-          `already-purchased-${email}`,
-          couponId,
-          email,
-          existingPurchase.id,
-        )
-
       const purchaseId = v4()
 
       // To ensure consistency when "redeeming a coupon", we use a DB
       // transaction to create the purchase record and update the coupon's
       // usage count atomically.
       const purchase = await prisma.$transaction(async (tx) => {
+        // Others may have used this code since it was read. Hold it until this
+        // seat is saved, so that claims are counted one at a time.
+        const [uses] = await tx.$queryRaw<
+          {maxUses: number; usedCount: number}[]
+        >`
+          SELECT maxUses, usedCount FROM Coupon
+          WHERE id = ${coupon.id}
+          FOR UPDATE`
+        if (!validateCoupon({...coupon, ...uses}, productIds).isRedeemable)
+          throw couponInvalid()
+
+        // To prevent double-purchasing, check if this user already has a
+        // Purchase record for this product that is valid and wasn't a bulk
+        // coupon purchase.
+        const existingPurchase = await tx.purchase.findFirst({
+          where: {
+            userId: user.id,
+            productId,
+            bulkCouponId: null,
+            status: PurchaseStatus.Valid,
+          },
+          select: {
+            id: true,
+          },
+        })
+
+        if (existingPurchase)
+          throw new CouponRedemptionError(
+            `already-purchased-${email}`,
+            couponId,
+            email,
+            existingPurchase.id,
+          )
+
         if (teamPurchases.length > 0) {
           // The team's purchase may have changed since it was read. Look again,
           // and hold it still until the seat is saved.
@@ -229,11 +246,7 @@ export async function redeemGoldenTicket({
         body: {purchase: {id: purchase.id}, redeemingForCurrentUser},
       }
     } else {
-      throw new CouponRedemptionError(
-        `coupon-is-invalid-${couponId}`,
-        couponId,
-        email,
-      )
+      throw couponInvalid()
     }
   } catch (error: any) {
     return {

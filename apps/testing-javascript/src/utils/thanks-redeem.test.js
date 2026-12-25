@@ -30,8 +30,11 @@ it.each([[{}], [{purchaseId: ['a', 'b']}]])(
   },
 )
 
-it('answers 404 for an unknown purchase', async () => {
-  getPurchaseWithUser.mockResolvedValue(null)
+it.each([
+  ['an unknown purchase', null],
+  ['a purchase that belongs to nobody', {id: 'x', user: null}],
+])('answers 404 for %s', async (_, purchase) => {
+  getPurchaseWithUser.mockResolvedValue(purchase)
   expect(await getServerSideProps({query: {purchaseId: 'x'}})).toEqual({
     notFound: true,
   })
