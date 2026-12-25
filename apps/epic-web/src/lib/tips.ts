@@ -15,21 +15,13 @@ export const TipPostSchema = z.object({
     body: z.string().nullish(),
     summary: z.string().nullish(),
     slug: z.string().nullish(),
-    state: z
-      .union([
-        z.literal('new'),
-        z.literal('processing'),
-        z.literal('reviewing'),
-        z.literal('published'),
-        z.literal('retired'),
-        z.literal('draft'),
-        z.literal(''),
-      ])
-      .nullish(),
+    // Course Builder sets these two. A value we don't know must not fail a
+    // whole list.
+    state: z.string().nullish(),
     title: z.string().nullish(),
     github: z.string().nullish(),
     postType: z.literal('tip').nullish(),
-    visibility: z.literal('public').nullish(),
+    visibility: z.string().nullish(),
     description: z.string().nullish(),
   }),
   currentVersionId: z.string().nullish(),
@@ -90,7 +82,10 @@ const allowedTipStates = [
 export const transformTipPost = (
   post: TipPost & {videoFields?: any; videoResourceId?: string | null},
 ): Tip => {
-  const rawState = post.fields.state || 'published'
+  const {state: storedState} = post.fields
+  const rawState = ['archived', 'deleted'].includes(storedState || '')
+    ? 'retired'
+    : storedState || 'published'
   const state = (
     allowedTipStates.includes(rawState as any) ? rawState : 'published'
   ) as (typeof allowedTipStates)[number]

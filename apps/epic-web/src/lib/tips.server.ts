@@ -14,7 +14,7 @@ import slugify from '@sindresorhus/slugify'
 import {prisma} from '@skillrecordings/database'
 import type {Contributor} from './contributors'
 import {ContributorSchema} from './contributors'
-import {isPublished} from './course-rows'
+import {isListed, isOpenByAddress} from './course-rows'
 
 // Establish connection options for the course-builder database (same as articles)
 const access: mysql.ConnectionOptions = {
@@ -124,7 +124,7 @@ const readDatabaseTips = async (
 
   const tipPosts = z
     .array(TipPostSchema.passthrough())
-    .parse(onlyPublished ? (rows as any[]).filter(isPublished) : rows)
+    .parse(onlyPublished ? (rows as any[]).filter(isListed) : rows)
 
   const instructorsMap: Record<string, Contributor | null> = {}
   for (const post of tipPosts) {
@@ -341,7 +341,7 @@ export const getTip = async (
 
   const tipPostsParsed = z
     .array(TipPostSchema.passthrough())
-    .safeParse(onlyPublished ? (rows as any[]).filter(isPublished) : rows)
+    .safeParse(onlyPublished ? (rows as any[]).filter(isOpenByAddress) : rows)
 
   if (tipPostsParsed.success && tipPostsParsed.data.length > 0) {
     const dbTip = transformTipPost(tipPostsParsed.data[0])

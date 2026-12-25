@@ -7,3 +7,15 @@ export const isPublished = (row: any) => {
   const {state} = parseFields(row.fields)
   return !state || state === 'published'
 }
+
+const isOutAnd = (row: any, visibilities: string[]) => {
+  const {visibility} = parseFields(row.fields)
+  return isPublished(row) && (!visibility || visibilities.includes(visibility))
+}
+
+/** For public lists. An `unlisted` tip or article is only for its address. */
+export const isListed = (row: any) => isOutAnd(row, ['public'])
+
+/** For its own page. A `private` one is for staff. */
+export const isOpenByAddress = (row: any) =>
+  isOutAnd(row, ['public', 'unlisted'])

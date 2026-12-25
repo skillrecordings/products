@@ -4,6 +4,7 @@ import groq from 'groq'
 import * as mysql from 'mysql2/promise'
 import getReadingTime from 'reading-time'
 import {ContributorResource, ContributorResourcesSchema} from './contributors'
+import {isListed} from './course-rows'
 
 // Whole-minute reading estimate for an article body, or null when there's no
 // body (matches how /articles and /[article] surface "~ N minutes").
@@ -40,9 +41,10 @@ const getContributorCourseBuilderArticles = async (
     )
 
     if (!Array.isArray(rows)) return []
+    const listed = (rows as any[]).filter(isListed)
 
     return Promise.all(
-      (rows as any[]).map(async (row): Promise<ContributorResource> => {
+      listed.map(async (row): Promise<ContributorResource> => {
         const fields =
           typeof row.fields === 'string'
             ? JSON.parse(row.fields)

@@ -98,3 +98,53 @@ test('deleted tips are never asked for', async () => {
     expect(sql).toContain('tip.deletedAt IS NULL')
   }
 })
+
+const withVisibility = (visibility: string, id = visibility) => {
+  const published = row(id, 'published')
+  return {...published, fields: {...published.fields, visibility}}
+}
+
+test('the public list leaves out unlisted and private tips, and still loads', async () => {
+  inSanity([])
+  inDatabase(
+    withVisibility('unlisted'),
+    withVisibility('private'),
+    withVisibility('public'),
+    row('old'),
+  )
+  expect((await getAllTips()).map(({_id}) => _id)).toEqual(['public', 'old'])
+})
+
+test.each(['public', 'unlisted'])('a %s tip opens by slug', async (name) => {
+  inDatabase(withVisibility(name))
+  expect(await getTip('tip')).toMatchObject({_id: name})
+})
+
+test('a private tip opens only for the people who make tips', async () => {
+  inDatabase(withVisibility('private'))
+  await expect(getTip('tip')).rejects.toThrow()
+  expect(await getTip('tip', false)).toMatchObject({_id: 'private'})
+
+  // and it does not hide one that is out
+  inDatabase(withVisibility('private'), row('out', 'published'))
+  expect(await getTip('tip')).toMatchObject({_id: 'out'})
+})
+
+test('the people who make tips see every tip, whatever its state', async () => {
+  inSanity([])
+  inDatabase(
+    withVisibility('unlisted'),
+    withVisibility('private'),
+    row('archived', 'archived'),
+    row('deleted', 'deleted'),
+    row('out', 'published'),
+  )
+  const tips = await getAllTips(false)
+  expect(tips.map(({_id, state}) => [_id, state])).toEqual([
+    ['unlisted', 'published'],
+    ['private', 'published'],
+    ['archived', 'retired'],
+    ['deleted', 'retired'],
+    ['out', 'published'],
+  ])
+})

@@ -2,6 +2,7 @@ import {sanityClient} from '../utils/sanity-client'
 import groq from 'groq'
 import z from 'zod'
 import {ContributorSchema} from './contributors'
+import {isListed, isOpenByAddress} from './course-rows'
 import * as mysql from 'mysql2/promise'
 // import * as Sentry from '@sentry/nextjs'
 
@@ -56,7 +57,7 @@ export const ArticlePostSchema = z.object({
     title: z.string().nullish(),
     github: z.string().nullish(),
     postType: z.literal('article').nullish(),
-    visibility: z.literal('public').nullish(),
+    visibility: z.string().nullish(),
     description: z.string().nullish(),
     thumbnailTime: z.number().nullish(),
   }),
@@ -143,7 +144,9 @@ const readAllArticles = async (
     ['article', 'published'],
   )
 
-  const articlePosts = ArticlePostsSchema.parse(rows)
+  const articlePosts = ArticlePostsSchema.parse(
+    (rows as any[]).filter(isListed),
+  )
 
   const data =
     await sanityClient.fetch(groq`*[_type == "article" && state == "published"] | order(_createdAt desc) {
@@ -265,7 +268,9 @@ export const getArticle = async (slug: string): Promise<Article | null> => {
     ['article', slug, 'published'],
   )
 
-  const articlePost = ArticlePostsSchema.parse(rows)[0]
+  const [articlePost] = ArticlePostsSchema.parse(
+    (rows as any[]).filter(isOpenByAddress),
+  )
 
   if (articlePost) {
     const article = await transformArticlePost(articlePost)
