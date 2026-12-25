@@ -595,10 +595,11 @@ const Lesson = React.forwardRef<LessonElement, LessonProps>(
 
     // relying on ability would mark tutorials as locked because it's correctly checking for user
     // we don't want that for tutorials hence the moduleType check
+    // a request that failed isn't a no, so only a real answer shows the lock
     const canShowVideo =
       module.moduleType === 'tutorial' ||
       ability.can('view', 'Content') ||
-      abilityRulesStatus === 'loading'
+      abilityRulesStatus !== 'success'
 
     const isHighlighted =
       (isNextLesson && completedLessons && completedLessons.length > 0) || false

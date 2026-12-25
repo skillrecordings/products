@@ -5,7 +5,6 @@ import {
 } from '@skillrecordings/skill-lesson/utils/ability'
 
 import {publicProcedure, router} from '@skillrecordings/skill-lesson'
-import {getProducts} from '@skillrecordings/skill-lesson/lib/products'
 
 export const abilitiesRouter = router({
   getAbilities: publicProcedure.query(async ({ctx, input}) => {
@@ -15,18 +14,10 @@ export const abilitiesRouter = router({
       'US'
     const token = await getToken({req: ctx.req})
 
-    let purchasedModules = []
-
-    if (token) {
-      const user = UserSchema.parse(token)
-      const productsPurchased =
-        user.purchases?.map((purchase) => purchase.productId) || []
-      purchasedModules = await getProducts(productsPurchased)
-    }
-
+    // These rules are about the account: invoices, team, admin. They come from
+    // the session alone, so the menu keeps working when Sanity doesn't.
     return defineRulesForPurchases({
       ...(token && {user: UserSchema.parse(token)}),
-      purchasedModules,
       country,
     }) as any
   }),

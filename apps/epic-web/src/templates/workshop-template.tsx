@@ -63,7 +63,10 @@ const WorkshopTemplate: React.FC<{
     trpc.pricing.propsForCommerce.useQuery({})
   const {validCoupon} = useCoupon(commerceProps?.couponFromCode)
   const product = workshop?.product as unknown as SanityProduct
-  const canView = ability.can('view', 'Content')
+  // A request that failed isn't a no, so don't sell to someone who may own
+  // this. The lesson page checks for itself.
+  const canView =
+    ability.can('view', 'Content') || abilityRulesStatus === 'error'
   const router = useRouter()
   const upgradableTo = product?.upgradableTo
   const couponId =
