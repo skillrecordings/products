@@ -19,6 +19,11 @@ let intercept: Intercept | undefined
 let prisma: PrismaClient
 /** The refund arrives on a connection of its own. */
 let other: PrismaClient
+let updatePurchaseStatusForCharge: ReturnType<
+  typeof import('../src/prisma-api').getSdk
+>['updatePurchaseStatusForCharge']
+/** What Stripe says about each charge. */
+const charges: Record<string, {amount: number; amount_refunded: number}> = {}
 let redeemGoldenTicket: (
   options: object,
 ) => Promise<{status: number; body: any}>
@@ -37,7 +42,16 @@ before(async () => {
   })
   delete process.env.INNGEST_EVENT_KEY
   const fromApi = createRequire(require.resolve('../../skill-api/package.json'))
-  prisma = fromApi('@skillrecordings/database').prisma
+  const database = fromApi('@skillrecordings/database')
+  prisma = database.prisma
+  ;({updatePurchaseStatusForCharge} = database.getSdk())
+  const fromDatabase = createRequire(require.resolve('../package.json'))
+  const {stripe} = fromDatabase('@skillrecordings/stripe-sdk').defaultContext
+  stripe.charges.retrieve = async (id: string) => ({
+    ...charges[id],
+    refunded: charges[id].amount_refunded >= charges[id].amount,
+    balance_transaction: {net: 900, fee: 100},
+  })
   prisma.$use((params, next) =>
     intercept ? intercept(params, next) : next(params),
   )
@@ -153,6 +167,67 @@ test('a seat claimed before the refund is kept', {skip}, async () => {
   assert.equal(seat.status, 'Valid')
   assert.equal(await used('kept'), 1)
 })
+
+/** Gives a team's purchase a charge, so that a refund can find it. */
+async function chargeFor(id: string, amount: number) {
+  const user = await prisma.user.create({
+    data: {email: `buyer-${id}@example.test`},
+  })
+  const merchantAccount = {create: {identifier: `account-${id}`}}
+  charges[id] = {amount, amount_refunded: 0}
+  await prisma.merchantCharge.create({
+    data: {
+      identifier: id,
+      amount,
+      user: {connect: {id: user.id}},
+      merchantAccount,
+      merchantProduct: {
+        create: {
+          identifier: `product-${id}`,
+          product: {connect: {id: 'course'}},
+          merchantAccount: {create: {identifier: `product-account-${id}`}},
+        },
+      },
+      merchantCustomer: {
+        create: {
+          identifier: `customer-${id}`,
+          user: {connect: {id: user.id}},
+          merchantAccount: {create: {identifier: `customer-account-${id}`}},
+        },
+      },
+      purchase: {connect: {id: `${id}-0`}},
+    },
+  })
+}
+
+test(
+  'a team keeps its link until the whole charge is refunded',
+  {skip},
+  async () => {
+    for (const status of ['Valid', 'Restricted']) {
+      const id = `part-${status}`
+      await teamCode(id, [status])
+      await chargeFor(id, 1000)
+
+      for (const [amount_refunded, stands] of [
+        [200, true],
+        [999, true],
+        [1000, false],
+      ] as const) {
+        charges[id].amount_refunded = amount_refunded
+        const updated = await updatePurchaseStatusForCharge(id, 'Refunded')
+        assert.equal(updated?.id, `${id}-0`)
+        assert.equal(updated?.status, stands ? status : 'Refunded')
+        const charge = {where: {identifier: id}}
+        const saved = await prisma.merchantCharge.findUniqueOrThrow(charge)
+        assert.equal(saved.refundAmount, amount_refunded)
+        const answer = await claim(id, `${amount_refunded}-${id}@example.test`)
+        assert.equal(answer.status, stands ? 200 : 500)
+      }
+      assert.equal((await seats(id)).length, 2, 'Claimed seats are kept')
+    }
+  },
+)
 
 test('a refund between the read and the claim stops it', {skip}, async () => {
   await teamCode('between', ['Valid'])

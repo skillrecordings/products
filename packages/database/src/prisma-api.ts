@@ -217,10 +217,17 @@ export function getSdk(
           balance_transaction: Stripe.BalanceTransaction
         }
 
+        // Stripe reports a refund of part of a charge the same way. A team
+        // keeps its purchase until the whole charge is refunded.
+        const purchasesToUpdate =
+          status === 'Refunded' && !charge.refunded
+            ? purchases.filter((item) => !item.bulkCouponId)
+            : purchases
+
         const activeStatuses = ['Valid', 'Restricted']
         const revokesAccess = status === 'Refunded' || status === 'Disputed'
         const bundlePurchases = revokesAccess
-          ? purchases.filter(
+          ? purchasesToUpdate.filter(
               (item) => item.productId === MEGA_BUNDLE_2024_PRODUCT_ID,
             )
           : []
@@ -238,7 +245,7 @@ export function getSdk(
           }),
           ctx.prisma.purchase.updateMany({
             where: {
-              id: {in: purchases.map(({id}) => id)},
+              id: {in: purchasesToUpdate.map(({id}) => id)},
               ...(revokesAccess && {status: {in: activeStatuses}}),
             },
             data: {status},
@@ -258,7 +265,7 @@ export function getSdk(
               ]
             : []),
         ])
-        if (process.env.INNGEST_EVENT_KEY) {
+        if (process.env.INNGEST_EVENT_KEY && purchasesToUpdate.length) {
           const inngest = new Inngest({
             id:
               process.env.INNGEST_APP_NAME ||
