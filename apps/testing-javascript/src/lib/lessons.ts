@@ -21,8 +21,7 @@ export const getLesson = async (
       },
       ...resources[@->._type == 'videoResource'][0]-> {
         "videoResourceId": _id,
-        "durationInSeconds": duration,
-        "transcript": castingwords.transcript
+        "durationInSeconds": duration
       },
     } | {
       ...,
