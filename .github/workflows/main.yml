@@ -17,6 +17,20 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       PRISMA_SKIP_POSTINSTALL_GENERATE: false # We do this manually for architecture reasons
 
+    services:
+      # Empty, and thrown away with the job. Only the database tests use it.
+      mysql:
+        image: mysql:8.0.37
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports:
+          - 47331:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v3
@@ -35,3 +49,5 @@ jobs:
 
       - name: Test & Lint
         run: pnpm -- turbo run test lint
+        env:
+          DATABASE_TEST_MYSQL_SERVER: mysql://root@127.0.0.1:47331

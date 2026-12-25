@@ -19,6 +19,7 @@
     "format": "prisma format",
     "generate": "DATABASE_URL=\"mysql://root@127.0.0.1:3306/turborepo\" prisma generate",
     "lint": "eslint ./src --fix",
+    "test": "bash scripts/test.sh",
     "validate": "DATABASE_URL=\"mysql://root@127.0.0.1:3306/turborepo\" npx prisma validate"
   },
   "dependencies": {
