@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from '@sentry/nextjs'
+import {sendLessToSentry} from '@skillrecordings/skill-lesson/utils/send-less-to-sentry'
 // import '@sentry/tracing'
 
 const SENTRY_DSN = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN
@@ -11,8 +12,11 @@ Sentry.init({
   dsn:
     SENTRY_DSN ||
     'https://936f0f7cc2484582b9a4ed2b8381248d@o1184810.ingest.sentry.io/6763299',
-  // Adjust this value in production, or use tracesSampler for greater control
-  tracesSampleRate: 0.2,
+  // Send errors only, and less of each one. See send-less-to-sentry.ts.
+  // A sampler, because a caller's `sentry-trace` header beats a rate of 0.
+  tracesSampler: () => 0,
+  maxBreadcrumbs: 0,
+  beforeSend: sendLessToSentry,
   ignoreErrors: ['ResizeObserver'],
   // ...
   // Note: if you want to override the automatic release value, do not set a

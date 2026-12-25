@@ -8,6 +8,8 @@ const withMDX = require('@next/mdx')({
 
 const {withSentryConfig} = require('@sentry/nextjs')
 
+// Sentry is off while this is unset. Before turning it on, add the cleaner from
+// badass-courses/ai-hero: apps/ai-hero/src/lib/telemetry-secrets.ts
 const sentryWebpackPluginOptions = process.env.SENTRY_AUTH_TOKEN && {
   // Additional config options for the Sentry Webpack plugin. Keep in mind that
   // the following options are set automatically, and overriding them is not
