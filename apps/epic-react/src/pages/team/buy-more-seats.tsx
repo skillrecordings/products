@@ -47,11 +47,10 @@ export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
   const token = await getToken({req})
   const {getPurchasesForUser, getProduct} = getSdk()
 
-  let productId: string | undefined = undefined
+  // `?productId=a&productId=b` is a list. Use the first.
+  let [productId] = [query.productId].flat()
 
-  if (query.productId) {
-    productId = query.productId as string
-  } else {
+  if (!productId) {
     const purchases = await getPurchasesForUser(token?.sub)
 
     // try to find a bulk purchase first

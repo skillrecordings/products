@@ -35,6 +35,7 @@ import {snakeCase} from 'lodash'
 import pluralize from 'pluralize'
 import isNumber from 'lodash/isNumber'
 import {formatUsd} from './format-usd'
+import {withPlainSlugs} from '../utils/with-plain-slugs'
 
 export {formatUsd} from './format-usd'
 
@@ -222,8 +223,8 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
     purchaseButtonRenderer || defaultPurchaseButtonRenderer
   const [isBuyingForTeam, setIsBuyingForTeam] = React.useState(false)
   const debouncedQuantity: number = useDebounce<number>(quantity, 250)
-  const {productId, name, image, modules, features, lessons, action, title} =
-    product
+  const {productId, name, image, features, lessons, action, title} = product
+  const modules = withPlainSlugs(product.modules)
   const {subscriber, loadingSubscriber} = useConvertkit()
   const router = useRouter()
   const [autoApplyPPP, setAutoApplyPPP] = React.useState<boolean>(false)

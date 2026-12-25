@@ -18,6 +18,7 @@ import first from 'lodash/first'
 import {useLesson} from '../hooks/use-lesson'
 import {useVideoResource} from '../hooks/use-video-resource'
 import {getBaseUrl} from '../utils/get-base-url'
+import {withPlainSlugs} from '../utils/with-plain-slugs'
 import {type Lesson} from '../schemas/lesson'
 import {confirmSubscriptionToast, useConvertkit} from '../hooks/use-convertkit'
 import SelfRedeemButton from '../team/self-redeem-button'
@@ -549,14 +550,11 @@ const BuyProduct: React.FC<{product?: SanityProduct}> = ({product}) => {
   const {module} = useLesson()
   const productImage = product?.image?.url || product?.image || module?.image
   const canViewRegionRestriction = ability.can('view', 'RegionRestriction')
-  const workshops =
-    product?.modules &&
-    product.modules.filter(
-      ({moduleType}) => moduleType === 'workshop' || moduleType === 'tutorial',
-    )
-  const bonuses =
-    product?.modules &&
-    product.modules.filter(({moduleType}) => moduleType === 'bonus')
+  const modules = withPlainSlugs(product?.modules)
+  const workshops = modules?.filter(
+    ({moduleType}) => moduleType === 'workshop' || moduleType === 'tutorial',
+  )
+  const bonuses = modules?.filter(({moduleType}) => moduleType === 'bonus')
 
   const {merchantCoupon} = usePriceCheck()
   const showBonuses = bonuses?.length && !Boolean(merchantCoupon)
@@ -625,12 +623,7 @@ const BuyProduct: React.FC<{product?: SanityProduct}> = ({product}) => {
                             module.moduleType === 'tutorial'
                               ? 'tutorials'
                               : 'workshops'
-                          }/${
-                            typeof module.slug === 'string'
-                              ? module.slug
-                              : // @ts-expect-error
-                                module.slug.current
-                          }`}
+                          }/${module.slug}`}
                           target="_blank"
                         >
                           {module?.image?.url || module?.image ? (

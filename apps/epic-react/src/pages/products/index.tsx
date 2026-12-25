@@ -6,7 +6,10 @@ import React from 'react'
 import {Purchase} from '@skillrecordings/database'
 import {GetServerSideProps} from 'next'
 import {getToken} from 'next-auth/jwt'
-import {propsForCommerce} from '@skillrecordings/commerce-server'
+import {
+  firstQueryValue,
+  propsForCommerce,
+} from '@skillrecordings/commerce-server'
 import {
   Button,
   Card,
@@ -53,8 +56,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
       z
         .string()
         .optional()
-        .parse(query?.coupon || query?.code),
-    )) || (query?.coupon as string)
+        .parse(firstQueryValue(query?.coupon || query?.code)),
+    )) || firstQueryValue(query?.coupon)
 
   const allowPurchase =
     pricingActive ||

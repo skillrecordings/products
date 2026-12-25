@@ -30,12 +30,15 @@ export const GoldenTicketProvider = ({
   couponImageUrl?: string
   children: React.ReactNode
 }) => {
-  const router = useRouter()
+  const {query} = useRouter()
+  // `?code=a&code=b` is a list. Use the first, like the server does.
+  const [code] = [query.code].flat()
+  const [coupon] = [query.coupon].flat()
 
   const {data: couponData} =
     trpcSkillLessons.coupons.getForCodeOrCoupon.useQuery({
-      code: router.query.code ? (router.query.code as string) : undefined,
-      coupon: router.query.coupon ? (router.query.coupon as string) : undefined,
+      code: code || undefined,
+      coupon: coupon || undefined,
     })
 
   const {data: product} = trpcSkillLessons.products.getProductById.useQuery({

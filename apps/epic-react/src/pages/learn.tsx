@@ -11,7 +11,10 @@ import {motion} from 'framer-motion'
 import {trpc} from '@/trpc/trpc.client'
 
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
-import {propsForCommerce} from '@skillrecordings/commerce-server'
+import {
+  firstQueryValue,
+  propsForCommerce,
+} from '@skillrecordings/commerce-server'
 import {
   getLegacyModulesForProduct,
   LegacyModule,
@@ -50,8 +53,8 @@ export const getServerSideProps: GetServerSideProps = async ({
       z
         .string()
         .optional()
-        .parse(query?.coupon || query?.code),
-    )) || (query?.coupon as string)
+        .parse(firstQueryValue(query?.coupon || query?.code)),
+    )) || firstQueryValue(query?.coupon)
 
   const allowPurchase =
     pricingActive ||

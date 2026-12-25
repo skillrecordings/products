@@ -1,3 +1,4 @@
+export * from './first-query-value'
 export * from './format-prices-for-product'
 export * from './parity-coupon'
 export * from './get-calculated-price'
