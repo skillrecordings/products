@@ -132,7 +132,12 @@ const transformArticlePost = async (post: ArticlePost): Promise<Article> => {
 
 export const getAllArticles = async (): Promise<Article[]> => {
   const connection = await mysql.createConnection(access)
+  return readAllArticles(connection).finally(() => connection.end())
+}
 
+const readAllArticles = async (
+  connection: mysql.Connection,
+): Promise<Article[]> => {
   const [rows] = await connection.execute(
     'SELECT * FROM zEW_ContentResource WHERE JSON_EXTRACT(fields, "$.postType") = ? AND JSON_EXTRACT(fields, "$.state") = ?',
     ['article', 'published'],
@@ -249,7 +254,6 @@ export const getAllArticles = async (): Promise<Article[]> => {
     ),
   )
 
-  await connection.end()
   return allArticles
 }
 
