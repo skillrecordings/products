@@ -2,7 +2,7 @@ import {getSdk} from '@skillrecordings/database'
 import {validateCoupon} from './validate-coupon'
 
 export async function getCouponForCode(
-  code: string,
+  code: string | undefined,
   productIds: string[] = [],
 ) {
   const {getCoupon} = getSdk()

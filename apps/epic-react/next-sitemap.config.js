@@ -18,6 +18,7 @@ module.exports = {
     '/thanks/*',
     '/welcome',
     '/team',
+    '/team/*',
     '/error',
     '/check-your-email',
     '/activate',

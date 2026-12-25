@@ -16,15 +16,24 @@ jest.mock('@skillrecordings/skill-lesson/utils/sanity-client', () => ({
 }))
 
 const redirect = {destination: '/products', permanent: false}
+const getProduct = jest.fn(async () => null)
+
+beforeEach(() => {
+  getProduct.mockClear()
+  getSdk.mockReturnValue({getPurchasesForUser: async () => [], getProduct})
+})
 
 it.each([
   ['a visitor', null],
   ['someone with no purchase', {sub: 'user'}],
 ])('sends %s to the products page', async (_, token) => {
   getToken.mockResolvedValue(token)
-  getSdk.mockReturnValue({
-    getPurchasesForUser: async () => [],
-    getProduct: async () => null,
-  })
   expect(await getServerSideProps({req: {}, query: {}})).toEqual({redirect})
+})
+
+it('looks for one product when the address names two', async () => {
+  getToken.mockResolvedValue(null)
+  const query = {productId: ['a', 'b']}
+  expect(await getServerSideProps({req: {}, query})).toEqual({redirect})
+  expect(getProduct.mock.calls).toEqual([[{where: {id: 'a'}}]])
 })

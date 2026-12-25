@@ -1,6 +1,7 @@
 import {ParsedUrlQuery} from 'querystring'
 import {getSdk} from '@skillrecordings/database'
 import {convertToSerializeForNextResponse} from './prisma-next-serializer'
+import {firstQueryValue} from './first-query-value'
 import {getCouponForCode} from './get-coupon-for-code'
 import type {SanityProduct} from './@types'
 
@@ -15,7 +16,8 @@ export async function propsForCommerce({
 }) {
   const productIds = products.map((product) => product.productId)
 
-  const codeFromQueryParams = (query.code as string) || (query.coupon as string)
+  const coupon = firstQueryValue(query.coupon)
+  const codeFromQueryParams = firstQueryValue(query.code) || coupon
   const couponFromCode = await getCouponForCode(codeFromQueryParams, productIds)
 
   const allowPurchase =
@@ -29,7 +31,7 @@ export async function propsForCommerce({
     : false
 
   const couponIdFromCoupon =
-    (query.coupon as string) || (couponFromCode?.isValid && couponFromCode.id)
+    coupon || (couponFromCode?.isValid && couponFromCode.id)
 
   return {
     props: {

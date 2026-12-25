@@ -8,6 +8,7 @@ import {useReducedMotion} from 'framer-motion'
 import type {CommerceProps} from '@skillrecordings/commerce-server/dist/@types'
 import {
   convertToSerializeForNextResponse,
+  firstQueryValue,
   getValidPurchases,
   propsForCommerce,
 } from '@skillrecordings/commerce-server'
@@ -59,8 +60,8 @@ export const getServerSideProps: GetServerSideProps = async ({
       z
         .string()
         .optional()
-        .parse(query?.coupon || query?.code),
-    )) || (query?.coupon as string)
+        .parse(firstQueryValue(query?.coupon || query?.code)),
+    )) || firstQueryValue(query?.coupon)
   const interviewImages = await readDirectoryContents('assets/interviews')
   const allowPurchase =
     pricingActive ||
