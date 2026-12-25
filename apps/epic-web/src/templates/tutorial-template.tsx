@@ -52,7 +52,9 @@ const TutorialTemplate: React.FC<{
   const upgradableTo = product?.upgradableTo
   const pricingProduct = (upgradableTo || product) as SanityProduct | undefined
   const ALLOW_PURCHASE =
-    router.query.allowPurchase === 'true' || product?.state === 'active'
+    router.query.allowPurchase === 'true' ||
+    product?.state === 'active' ||
+    upgradableTo?.state === 'active'
   const hasPurchased =
     pricingProduct && purchasedProductIds.includes(pricingProduct.productId)
 
