@@ -84,12 +84,11 @@ beforeEach(() => {
 })
 
 /** A code with one team purchase for each status given. */
-async function teamCode(id: string, statuses: string[], used = 0) {
+async function teamCode(id: string, statuses: string[], maxUses = 5) {
   await prisma.coupon.create({
     data: {
       id,
-      maxUses: 5,
-      usedCount: used,
+      maxUses,
       percentageDiscount: 1,
       restrictedToProductId: 'course',
     },
@@ -376,3 +375,109 @@ test('five people claiming at once all get a seat', {skip}, async () => {
   assert.equal(await used('rush'), 5)
   assert.equal((await seats('rush')).length, 5)
 })
+
+/** How many of these claims, all made at once, got each answer. */
+async function claimTogether(id: string, people: string[]) {
+  const answers = await Promise.all(people.map((who) => claim(id, who)))
+  const counts: Record<string, number> = {}
+  for (const {status, body} of answers) {
+    const answer = status === 200 ? 'seat' : body.message
+    counts[answer] = (counts[answer] ?? 0) + 1
+  }
+  return counts
+}
+const twelve = (id: string) =>
+  Array.from({length: 12}, (_, n) => `${id}${n}@example.test`)
+
+for (const [name, id, statuses] of [
+  ['a team link', 'full', ['Valid']],
+  ['a team link two purchases paid for', 'full-twice', ['Valid', 'Valid']],
+  ['a code with no team', 'full-free', []],
+] as const)
+  test(`${name} never gives more seats than it has`, {skip}, async () => {
+    await teamCode(id, [...statuses])
+    assert.deepEqual(await claimTogether(id, twelve(id)), {
+      seat: 5,
+      [`coupon-is-invalid-${id}`]: 7,
+    })
+    assert.equal(await used(id), 5)
+    const saved = statuses.length
+      ? await seats(id)
+      : await prisma.purchase.findMany({where: {couponId: id}})
+    assert.equal(saved.length, 5)
+  })
+
+test('a code with no limit gives everyone a seat', {skip}, async () => {
+  await teamCode('unlimited', [], -1)
+  const answers = await claimTogether('unlimited', twelve('unlimited'))
+  assert.deepEqual(answers, {seat: 12})
+  assert.equal(await used('unlimited'), 12)
+})
+
+test('seats bought during a claim count', {skip}, async () => {
+  await teamCode('bought', ['Valid'], 1)
+  let bought = false
+  intercept = async (params, next) => {
+    const result = await next(params)
+    if (params.model === 'Coupon' && params.action === 'findUnique') {
+      // Someone else takes the only seat, and the team buys five more.
+      await other.coupon.update({
+        where: {id: 'bought'},
+        data: {maxUses: 6, usedCount: 1},
+      })
+      bought = true
+    }
+    return result
+  }
+  assert.equal((await claim('bought')).status, 200)
+  assert.ok(bought)
+  assert.equal(await used('bought'), 2)
+})
+
+test('one person claiming twice at once gets one seat', {skip}, async () => {
+  await teamCode('twice', ['Valid'])
+  const who = 'twice@example.test'
+  await prisma.user.create({data: {email: who}})
+  assert.deepEqual(await claimTogether('twice', [who, who]), {
+    seat: 1,
+    [`already-purchased-${who}`]: 1,
+  })
+  assert.equal(await used('twice'), 1)
+})
+
+for (const [name, id, purchase] of [
+  [
+    'someone whose own purchase was refunded',
+    'came-back',
+    {productId: 'course', status: 'Refunded'},
+  ],
+  [
+    'someone who owns another course',
+    'other-course',
+    {productId: 'other', status: 'Valid'},
+  ],
+  [
+    'the person who bought the team seats',
+    'team-buyer',
+    {productId: 'course', status: 'Valid', bulkCouponId: 'team-buyer'},
+  ],
+] as const)
+  test(`${name} can claim a seat`, {skip}, async () => {
+    await teamCode(id, ['Valid'])
+    await prisma.product.upsert({
+      where: {id: 'other'},
+      create: {id: 'other', name: 'Other'},
+      update: {},
+    })
+    const email = `${id}@example.test`
+    const user = await prisma.user.create({data: {email}})
+    await prisma.purchase.create({
+      data: {...purchase, userId: user.id, totalAmount: 100},
+    })
+    assert.equal((await claim(id, email)).status, 200)
+    assert.deepEqual(
+      (await seats(id)).map(({userId}) => userId),
+      [user.id],
+    )
+    assert.equal(await used(id), 1)
+  })

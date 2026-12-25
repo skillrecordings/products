@@ -3,11 +3,13 @@ import {redeemGoldenTicket} from './redeem-golden-ticket'
 
 jest.mock('@skillrecordings/database', () => ({
   getSdk: jest.fn(),
-  prisma: {purchase: {findFirst: jest.fn()}, $transaction: jest.fn()},
+  prisma: {$transaction: jest.fn()},
   Prisma: {join: (ids: string[]) => ids},
 }))
 jest.mock('@skillrecordings/commerce-server', () => ({
-  validateCoupon: () => ({isRedeemable: true}),
+  validateCoupon: ({usedCount}: {usedCount: number}) => ({
+    isRedeemable: usedCount < 5,
+  }),
 }))
 jest.mock('../../server', () => ({sendServerEmail: jest.fn()}))
 jest.mock('../../server/post-to-slack', () => ({}))
@@ -16,17 +18,21 @@ jest.mock('uuid', () => ({v4: () => 'seat'}))
 const findOrCreateUser = jest.fn()
 const tx = {
   $queryRaw: jest.fn(),
-  purchase: {create: jest.fn()},
+  purchase: {create: jest.fn(), findFirst: jest.fn()},
   coupon: {update: jest.fn()},
   purchaseUserTransfer: {create: jest.fn()},
 }
 
-/** Claim with the team's purchases as first read, then as they are now. */
-const claim = (read: string[], now = read) => {
+/**
+ * Claim with the team's purchases as first read, then as they are now, and
+ * with this many of the five seats used by now.
+ */
+const claim = (read: string[], now = read, usedCount = 0) => {
   jest.mocked(getSdk).mockReturnValue({
     findOrCreateUser,
     getCouponWithBulkPurchases: async () => ({
       id: 'code',
+      usedCount: 0,
       restrictedToProductId: 'course',
       bulkCouponPurchases: read.map((status, index) => ({
         id: `team-${index}`,
@@ -35,7 +41,11 @@ const claim = (read: string[], now = read) => {
       })),
     }),
   } as any)
-  tx.$queryRaw.mockResolvedValue(now.map((status) => ({status})))
+  tx.$queryRaw.mockImplementation(async ([sql]) =>
+    sql.includes('FROM Coupon')
+      ? [{usedCount}]
+      : now.map((status) => ({status})),
+  )
   return redeemGoldenTicket({
     params: {
       req: {body: {email: 'a@example.test', couponId: 'code'}},
@@ -78,6 +88,14 @@ it.each(['Refunded', 'Disputed', 'Banned'])(
 it('looks at the team again before saving the seat', async () => {
   await expect(claim(['Valid'], ['Refunded'])).resolves.toMatchObject({
     status: 500,
+  })
+  expect(tx.purchase.create).not.toHaveBeenCalled()
+})
+
+it('counts the seats again before saving one', async () => {
+  await expect(claim(['Valid'], ['Valid'], 5)).resolves.toEqual({
+    status: 500,
+    body: {error: true, message: 'coupon-is-invalid-code'},
   })
   expect(tx.purchase.create).not.toHaveBeenCalled()
 })
