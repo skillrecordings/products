@@ -1,13 +1,14 @@
 import {
-  setConvertkitSubscriberFields,
+  saveSubscriberFields,
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
+import {postToSlack} from '../../../server'
 import {liveSanityClient} from '../../../lib/sanity-client'
 import {convertkitTagPurchase} from './convertkit-tag-purchase'
 
 jest.mock('@skillrecordings/convertkit-sdk', () => ({
   tagSubscriber: jest.fn(),
-  setConvertkitSubscriberFields: jest.fn(),
+  saveSubscriberFields: jest.fn(),
 }))
 jest.mock('../../../lib/sanity-client', () => ({
   liveSanityClient: {fetch: jest.fn()},
@@ -27,7 +28,7 @@ beforeEach(() => {
   delete process.env.SKIP_CK_TAGGING
   process.env.CONVERTKIT_PURCHASED_TAG_ID = 'default-tag'
   jest.mocked(tagSubscriber).mockResolvedValue({id: 'subscriber'} as any)
-  jest.mocked(setConvertkitSubscriberFields).mockResolvedValue({})
+  jest.mocked(saveSubscriberFields).mockResolvedValue(true)
   jest.spyOn(console, 'log').mockImplementation(() => {})
 })
 
@@ -68,7 +69,7 @@ it.each([
     tagged: true,
   })
   expect(tagSubscriber).toHaveBeenCalledWith('buyer@example.test', tag)
-  expect(setConvertkitSubscriberFields).toHaveBeenCalledWith(
+  expect(saveSubscriberFields).toHaveBeenCalledWith(
     {id: 'subscriber'},
     {[field]: expect.any(String)},
   )
@@ -103,4 +104,14 @@ it('says why when a product has no tag at all', async () => {
     reason: 'convertkitPurchasedTagId is not set',
   })
   expect(tagSubscriber).not.toHaveBeenCalled()
+})
+
+it('says so when Slack cannot be told that a product has no tag', async () => {
+  delete process.env.CONVERTKIT_PURCHASED_TAG_ID
+  ;(process.env as any).NODE_ENV = 'production'
+  jest.mocked(postToSlack).mockRejectedValue(new Error('Slack is down'))
+  await expect(buy({hasContent: true, product: null})).resolves.toMatchObject({
+    tagged: false,
+  })
+  expect(postToSlack).toHaveBeenCalledTimes(1)
 })
