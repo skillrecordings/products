@@ -492,20 +492,27 @@ test(
   'a refund that arrives while its upgrade is being saved',
   {skip},
   async () => {
-    const email = 'early-refund@example.test'
-    const old = await restrictedBuyer(email)
-    const {redirect} = await lift(email, old.id)
-    intercept = async (params, next) => {
-      const result = await next(params)
-      if (isRead(params)) {
-        intercept = undefined
-        assert.deepEqual(await app.pay(redirect), success)
+    // The payment lands after the refund's first, second or third read, or
+    // after its answer if it never gets that far.
+    for (const landsAfter of [1, 2, 3]) {
+      const email = `early-refund${landsAfter}@example.test`
+      const old = await restrictedBuyer(email)
+      const {redirect} = await lift(email, old.id)
+      let reads = 0
+      intercept = async (params, next) => {
+        const result = await next(params)
+        if (isRead(params) && ++reads === landsAfter) {
+          intercept = undefined
+          assert.deepEqual(await app.pay(redirect), success)
+        }
+        return result
       }
-      return result
+      await assert.rejects(app.refund(redirect), /no-purchase-found-for-charge/)
+      intercept = undefined
+      assert.deepEqual(await app.pay(redirect), success)
+      assert.deepEqual(await app.refund(redirect), success)
+      assert.equal((await app.purchaseFor(redirect)).status, 'Refunded')
     }
-    await assert.rejects(app.refund(redirect), /no-purchase-found-for-charge/)
-    assert.deepEqual(await app.refund(redirect), success)
-    assert.equal((await app.purchaseFor(redirect)).status, 'Refunded')
   },
 )
 
