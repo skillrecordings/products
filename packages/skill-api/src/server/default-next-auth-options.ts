@@ -231,6 +231,9 @@ export function defaultNextAuthOptions(options: {
 
           const parsedModules = z
             .object({
+              // A token that may not read the dataset gets empty lists, not an
+              // error. Keep the cookie the person has instead of emptying it.
+              hasContent: z.literal(true),
               free: z.array(z.string()).default([]),
               paid: z.array(z.string()).default([]),
             })
@@ -238,6 +241,7 @@ export function defaultNextAuthOptions(options: {
               await sanityClient
                 .fetch(
                   `{
+              "hasContent": count(*[!(_id in path("_.**"))][0...1]) > 0,
               "free": *[_type == 'module' && moduleType == 'tutorial'].slug.current,
               "paid": array::unique(*[_type == 'product' && productId in $productIds].modules[]->slug.current)
             }`,

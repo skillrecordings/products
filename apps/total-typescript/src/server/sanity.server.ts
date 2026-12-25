@@ -1,8 +1,9 @@
 import {Logger} from 'next-axiom'
 import {
-  ANY_DOCUMENT_QUERY,
   CHECK_TIMEOUT_MS,
   createDatasetCheck,
+  type ProvenAnswer,
+  withContentProof,
 } from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 
 type SanityQueryOptions = {
@@ -20,17 +21,26 @@ const defaultSanityQueryOptions = {
   cache: 'default' as RequestCache,
 }
 
-const checkDataset = createDatasetCheck(() =>
-  sanityQuery<number>(ANY_DOCUMENT_QUERY, {
-    useCdn: false,
-    cache: 'no-store',
-    timeout: CHECK_TIMEOUT_MS,
-  }),
-)
+const checkDataset = createDatasetCheck()
 
 export async function sanityQuery<T = any>(
   query: string,
   options: SanityQueryOptions = defaultSanityQueryOptions,
+): Promise<T> {
+  const result = await sendQuery<T>(query, options)
+  if (!process.env.SANITY_API_READ_TOKEN) return result
+  return checkDataset(result, () =>
+    sendQuery<ProvenAnswer>(withContentProof(query), {
+      useCdn: false,
+      cache: 'no-store',
+      timeout: CHECK_TIMEOUT_MS,
+    }),
+  )
+}
+
+async function sendQuery<T>(
+  query: string,
+  options: SanityQueryOptions,
 ): Promise<T> {
   const log = new Logger()
 
@@ -67,10 +77,6 @@ export async function sanityQuery<T = any>(
         )
       }
       const {result} = await response.json()
-
-      if (process.env.SANITY_API_READ_TOKEN && query !== ANY_DOCUMENT_QUERY) {
-        await checkDataset(result)
-      }
 
       return result as T
     })

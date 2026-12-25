@@ -1,6 +1,7 @@
 import {inngest} from 'inngest/inngest.server'
 import {STRIPE_CHECKOUT_COMPLETED_EVENT} from '@skillrecordings/inngest'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {ANY_DOCUMENT_QUERY} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import * as yaml from 'js-yaml'
 import {prisma} from '@skillrecordings/database'
 import {z} from 'zod'
@@ -145,9 +146,8 @@ export const stripeCheckoutCompleted = inngest.createFunction(
     } else {
       const date = epochToISOString(created)
       const availableBonuses = await step.run('get bonuses', async () => {
-        // In an object, so an empty answer is always checked against the
-        // dataset. An empty list alone can trust a check up to a minute old.
         const query = `{
+              "hasContent": ${ANY_DOCUMENT_QUERY} > 0,
               "bonuses": *[_type == "bonus" && expiresAt > $date && validFrom < $validFrom]{
                 title,
                 "slug": slug.current,
@@ -156,10 +156,12 @@ export const stripeCheckoutCompleted = inngest.createFunction(
                 expiresAt
               }
             }`
-        const {bonuses} = await sanityClient.fetch(query, {
+        const {hasContent, bonuses} = await sanityClient.fetch(query, {
           date,
           validFrom: new Date().toISOString(),
         })
+        // Throwing retries this step. Carrying on would skip a paid bonus.
+        if (!hasContent) throw new Error('Sanity returned no content at all')
         return bonuses
       })
 

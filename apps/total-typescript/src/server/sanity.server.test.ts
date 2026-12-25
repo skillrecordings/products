@@ -60,10 +60,21 @@ it('prefers the read token and asks for published documents', async () => {
 
 it('tells a missing document from a dataset it cannot read', async () => {
   process.env.SANITY_API_READ_TOKEN = 'made-up-read-token'
-  answer(null, 1)
+  answer(null, {hasContent: true, result: null})
   await expect(sanityQuery('*[0]')).resolves.toBeNull()
-  answer(null, 0)
+  answer(null, {hasContent: false, result: null})
   await expect(sanityQuery('*[0]')).rejects.toThrow('no documents at all')
+})
+
+it('looks past an empty answer the CDN kept from before', async () => {
+  process.env.SANITY_API_READ_TOKEN = 'made-up-read-token'
+  answer(null, {hasContent: true, result: {_id: 'lesson'}})
+  await expect(sanityQuery('*[0]')).resolves.toEqual({_id: 'lesson'})
+  const hosts = fetchMock.mock.calls.map(([url]) => new URL(url).host)
+  expect(hosts).toEqual([
+    'testproject.apicdn.sanity.io',
+    'testproject.api.sanity.io',
+  ])
 })
 
 it('keeps a video id inside its GROQ string', async () => {

@@ -44,8 +44,10 @@ const fetchContributorFromSanityByUserId = async (
   userId: string,
 ): Promise<Contributor | null> => {
   try {
-    const contributor = await sanityClient.fetch(
-      groq`*[_type == "contributor" && userId == $userId][0] {
+    // `[0...1]`: an author without a profile is normal here. An empty list,
+    // unlike a null, can use a recent check.
+    const [contributor] = await sanityClient.fetch(
+      groq`*[_type == "contributor" && userId == $userId][0...1] {
         _id,
         _type,
         _updatedAt,

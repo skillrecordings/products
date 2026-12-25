@@ -1,6 +1,5 @@
 import {evaluate, parse} from 'groq-js'
 import {sanityClient} from '../utils/sanity-client'
-import {ANY_DOCUMENT_QUERY} from '../utils/sanity-read-client'
 import {canViewVideo} from './video-access'
 import {clearVideoUsesCache} from './video-uses'
 
@@ -84,8 +83,10 @@ const buyer = {
 const paid = {_id: 'v-paid', muxPlaybackId: 'playback-v-paid'}
 const paidCopy = {_id: 'v-paid-copy', muxPlaybackId: 'playback-v-paid'}
 
+/** The client's own check, not a query that carries its proof with it. */
+const isCheck = (query: string) => query.includes('"result": ')
 const checks = () =>
-  mockFetch.mock.calls.filter(([query]) => query === ANY_DOCUMENT_QUERY).length
+  mockFetch.mock.calls.filter(([query]) => isCheck(query)).length
 
 /** A search that finds nothing, so the client remembers a good check. */
 const rememberGoodCheck = async () => {
@@ -102,8 +103,7 @@ beforeEach(() => {
   isCached = () => false
   checkFails = false
   mockFetch.mockReset().mockImplementation(async (query, params = {}) => {
-    const isCheck = query === ANY_DOCUMENT_QUERY
-    if (isCheck && checkFails) throw new Error('timed out')
+    if (isCheck(query) && checkFails) throw new Error('timed out')
     const canRead = access === 'good' || isCached(query)
     if (!canRead && access === 'refused') {
       throw Object.assign(new Error('Unauthorized'), {statusCode: 401})

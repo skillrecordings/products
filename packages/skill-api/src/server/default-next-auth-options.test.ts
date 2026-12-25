@@ -128,14 +128,25 @@ describe('session', () => {
   }
 
   it('sets the skill cookie from Sanity', async () => {
-    jest
-      .mocked(sanityClient.fetch)
-      .mockResolvedValue({free: ['one'], paid: ['two']} as never)
+    jest.mocked(sanityClient.fetch).mockResolvedValue({
+      hasContent: true,
+      free: ['one'],
+      paid: ['two'],
+    } as never)
     const {setHeader} = await loadSession()
     expect(setHeader).toHaveBeenCalledWith(
       'Set-Cookie',
       expect.stringContaining('skill=one,two;'),
     )
+  })
+
+  it('keeps the skill cookie when the token can read nothing', async () => {
+    jest
+      .mocked(sanityClient.fetch)
+      .mockResolvedValue({hasContent: false, free: [], paid: []} as never)
+    const {session, setHeader} = await loadSession()
+    expect(setHeader).not.toHaveBeenCalled()
+    expect(session).toMatchObject({user: {purchases: mockUser.purchases}})
   })
 
   it('keeps people signed in when Sanity rejects the token', async () => {

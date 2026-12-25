@@ -2,11 +2,11 @@ import {createServer, type Server} from 'http'
 import {type AddressInfo} from 'net'
 import {createClient, type ClientConfig} from '@sanity/client'
 import {
-  ANY_DOCUMENT_QUERY,
   createDatasetCheck,
   createSanityReadClient,
   rethrowIfSanityRefused,
   SanityDatasetUnreadableError,
+  withContentProof,
 } from './sanity-read-client'
 
 type SeenRequest = {
@@ -26,6 +26,8 @@ let seen: SeenRequest[]
 /** Which tokens this private dataset lets in. */
 let readers: string[]
 let checkStatus: number
+/** Answers Sanity's CDN still holds. Only the check goes past them. */
+let cached: Record<string, unknown>
 
 /** Answers like Sanity's query API does before version 2025-02-19. */
 beforeAll(async () => {
@@ -48,14 +50,21 @@ beforeAll(async () => {
               perspective !== 'published' || !_id.startsWith('drafts.'),
           )
         : []
-      const isCheck = query === ANY_DOCUMENT_QUERY
+      const answer = (asked: string) =>
+        asked.startsWith('*[_id == "missing"]')
+          ? null
+          : asked === '*[_id in $ids]'
+          ? []
+          : visible
+      const isCheck = checks([{query}]).length > 0
       const result = isCheck
-        ? Math.min(visible.length, 1)
-        : query.startsWith('*[_id == "missing"]')
-        ? null
-        : query === '*[_id in $ids]'
-        ? []
-        : visible
+        ? {
+            hasContent: visible.length > 0,
+            result: answer(query.split('"result": ')[1].trimEnd().slice(0, -2)),
+          }
+        : query in cached
+        ? cached[query]
+        : answer(query)
       res.writeHead(isCheck ? checkStatus : 200, {
         'content-type': 'application/json',
       })
@@ -79,6 +88,7 @@ beforeEach(() => {
   seen = []
   readers = [TOKEN]
   checkStatus = 200
+  cached = {}
   process.env.SANITY_API_READ_TOKEN = TOKEN
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -93,6 +103,9 @@ afterAll(async () => {
   else process.env.SANITY_API_READ_TOKEN = previousToken
   await new Promise((resolve) => server.close(resolve))
 })
+
+const checks = (requests: {query: string | null}[] = seen) =>
+  requests.filter(({query}) => query?.startsWith('{"hasContent":'))
 
 const longQuery = `* // ${'x'.repeat(12000)}`
 
@@ -147,9 +160,23 @@ it('still answers "not found" when only that document is missing', async () => {
   await expect(client.fetch('*[_id == "missing"][0]')).resolves.toBeNull()
   expect(seen.map(({query}) => query)).toEqual([
     '*[_id == "missing"][0]',
-    ANY_DOCUMENT_QUERY,
+    withContentProof('*[_id == "missing"][0]'),
   ])
+  expect(seen[1]).toMatchObject({
+    authorization: `Bearer ${TOKEN}`,
+    perspective: 'published',
+  })
 })
+
+it('looks past an empty answer the CDN kept from before', async () => {
+  cached = {'*': [], '*[0]': null}
+  const client = createSanityReadClient(config)
+  await expect(client.fetch('*')).resolves.toEqual([{_id: 'lesson'}])
+  await expect(client.fetch('*[0]')).resolves.toEqual([{_id: 'lesson'}])
+})
+
+const good = (result: unknown) => ({hasContent: true, result})
+const blind = {hasContent: false, result: null}
 
 it.each([
   null,
@@ -160,40 +187,41 @@ it.each([
   {free: [], paid: []},
   {readable: false, product: null, count: 0},
 ])('asks again every time a read answers %j', async (empty) => {
-  const countAnyDocument = jest.fn().mockResolvedValue(1)
-  const check = createDatasetCheck(countAnyDocument)
-  await expect(check(empty)).resolves.toEqual(empty)
-  countAnyDocument.mockResolvedValue(0)
-  await expect(check(empty)).rejects.toThrow(SanityDatasetUnreadableError)
+  const askAgain = jest.fn().mockResolvedValue(good(empty))
+  const check = createDatasetCheck()
+  await expect(check(empty, askAgain)).resolves.toEqual(empty)
+  askAgain.mockResolvedValue(blind)
+  await expect(check(empty, askAgain)).rejects.toThrow(
+    SanityDatasetUnreadableError,
+  )
 })
 
 it.each([true, 1, '', {free: ['one'], paid: []}, [null]])(
   'takes %j as an answer',
   async (answer) => {
-    const countAnyDocument = jest.fn()
-    await expect(createDatasetCheck(countAnyDocument)(answer)).resolves.toEqual(
+    const askAgain = jest.fn()
+    await expect(createDatasetCheck()(answer, askAgain)).resolves.toEqual(
       answer,
     )
-    expect(countAnyDocument).not.toHaveBeenCalled()
+    expect(askAgain).not.toHaveBeenCalled()
   },
 )
 
 it('trusts a good check for a minute when a lookup finds nothing', async () => {
   const now = jest.spyOn(Date, 'now').mockReturnValue(0)
-  const countAnyDocument = jest.fn().mockResolvedValue(1)
-  const check = createDatasetCheck(countAnyDocument)
-  await check([], true)
+  const askAgain = jest.fn().mockResolvedValue(good([]))
+  const check = createDatasetCheck()
+  await check([], askAgain, true)
   now.mockReturnValue(59_999)
-  await check([], true)
-  expect(countAnyDocument).toHaveBeenCalledTimes(1)
+  await check([], askAgain, true)
+  expect(askAgain).toHaveBeenCalledTimes(1)
   now.mockReturnValue(60_000)
-  await check([], true)
-  expect(countAnyDocument).toHaveBeenCalledTimes(2)
+  await check([], askAgain, true)
+  expect(askAgain).toHaveBeenCalledTimes(2)
 })
 
 it('treats only queries with parameters as lookups', async () => {
   const client = createSanityReadClient(config)
-  const checks = () => seen.filter(({query}) => query === ANY_DOCUMENT_QUERY)
   await client.fetch('*[_id == "missing"][0]')
   expect(checks()).toHaveLength(1)
   await client.fetch('*[_id in $ids]', {ids: []})
@@ -206,19 +234,16 @@ it('treats only queries with parameters as lookups', async () => {
 })
 
 it('forgets a good check as soon as one finds nothing', async () => {
-  const countAnyDocument = jest.fn().mockResolvedValue(1)
-  const check = createDatasetCheck(countAnyDocument)
-  await check([])
-  countAnyDocument.mockResolvedValue(0)
-  await expect(check(null)).rejects.toThrow(SanityDatasetUnreadableError)
-  await expect(check([], true)).rejects.toThrow(SanityDatasetUnreadableError)
-})
-
-it('shares one check between reads that come back together', async () => {
-  const countAnyDocument = jest.fn().mockResolvedValue(1)
-  const check = createDatasetCheck(countAnyDocument)
-  await Promise.all([check(null), check([]), check(false)])
-  expect(countAnyDocument).toHaveBeenCalledTimes(1)
+  const askAgain = jest.fn().mockResolvedValue(good([]))
+  const check = createDatasetCheck()
+  await check([], askAgain)
+  askAgain.mockResolvedValue(blind)
+  await expect(check(null, askAgain)).rejects.toThrow(
+    SanityDatasetUnreadableError,
+  )
+  await expect(check([], askAgain, true)).rejects.toThrow(
+    SanityDatasetUnreadableError,
+  )
 })
 
 it('checks once, without retries, when Sanity is busy', async () => {
