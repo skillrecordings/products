@@ -30,6 +30,9 @@ export class CouponRedemptionError extends Error {
   }
 }
 
+/** The request body is whatever was sent. Keep it only if it is text. */
+const textOrEmpty = (value: unknown) => (typeof value === 'string' ? value : '')
+
 /** A team's code hands out seats for as long as one of its purchases stands. */
 const hasStandingPurchase = (purchases: {status: string}[]) =>
   purchases.some(
@@ -51,14 +54,19 @@ export async function redeemGoldenTicket({
     } = params
     const {findOrCreateUser, getCouponWithBulkPurchases} = getSdk()
 
-    const {email: baseEmail, couponId, sendEmail = true, productIds} = req.body
+    const {sendEmail = true} = req.body
+    const baseEmail = textOrEmpty(req.body.email)
+    const couponId = textOrEmpty(req.body.couponId)
+    const productIds: string[] = Array.isArray(req.body.productIds)
+      ? req.body.productIds.filter((id) => typeof id === 'string')
+      : []
 
     if (!baseEmail) throw new Error(`invaild-email-${baseEmail}`)
 
     // something in the chain strips out the plus and leaves a space
-    const email = String(baseEmail).replace(' ', '+')
+    const email = baseEmail.replace(' ', '+')
 
-    const coupon = await getCouponWithBulkPurchases(couponId)
+    const coupon = couponId ? await getCouponWithBulkPurchases(couponId) : null
 
     const couponValidation = validateCoupon(coupon, productIds)
 
@@ -73,7 +81,7 @@ export async function redeemGoldenTicket({
       const teamPurchaseInactive = () =>
         new CouponRedemptionError(
           `team-purchase-inactive-${couponId}`,
-          couponId as string,
+          couponId,
           email,
         )
 
@@ -87,7 +95,7 @@ export async function redeemGoldenTicket({
       if (!user)
         throw new CouponRedemptionError(
           `unable-to-create-user-${email}`,
-          couponId as string,
+          couponId,
           email,
         )
 
@@ -115,7 +123,7 @@ export async function redeemGoldenTicket({
       if (existingPurchase)
         throw new CouponRedemptionError(
           `already-purchased-${email}`,
-          couponId as string,
+          couponId,
           email,
           existingPurchase.id,
         )
@@ -212,7 +220,7 @@ export async function redeemGoldenTicket({
     } else {
       throw new CouponRedemptionError(
         `coupon-is-invalid-${couponId}`,
-        couponId as string,
+        couponId,
         email,
       )
     }
