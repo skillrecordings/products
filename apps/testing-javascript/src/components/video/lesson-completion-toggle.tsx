@@ -28,7 +28,7 @@ const LessonCompletionToggle = () => {
 
   const handleToggleLessonProgress = () => {
     return toggleProgressMutation.mutate(
-      {lessonSlug: lessonSlug as string},
+      {lessonSlug: lessonSlug as string, moduleSlug: module.slug.current},
       {
         onError: (error) => {
           toast.error(`Error setting lesson progress.`)
