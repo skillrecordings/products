@@ -105,9 +105,21 @@ export const getExerciseMedia = async (exerciseSlug: string) => {
   return exerciseMedia
 }
 
+/**
+ * A lesson by slug. More than one can have it, so pass the `listedId` that
+ * `findInModule` gives when the module is known.
+ */
 export const getExercise = async (
   slug: string,
   includeMedia: boolean = true,
+  listedId?: string,
+): Promise<Exercise | null> =>
+  (listedId && (await findExercise(slug, listedId))) ||
+  (await findExercise(slug))
+
+const findExercise = async (
+  slug: string,
+  id: string | null = null,
 ): Promise<Exercise | null> => {
   const connection = await mysql.createConnection(access)
 
@@ -118,9 +130,9 @@ export const getExercise = async (
      AND deletedAt IS NULL`,
     [slug],
   )
+  const lessonRow = (rows as any[]).find((row) => !id || row.id === id)
 
-  if (Array.isArray(rows) && rows.length > 0) {
-    const lessonRow = rows[0] as any
+  if (lessonRow) {
     const fields =
       typeof lessonRow.fields === 'string'
         ? JSON.parse(lessonRow.fields)
@@ -318,7 +330,7 @@ export const getExercise = async (
   await connection.end()
 
   const exercise = await sanityClient.fetch(
-    `*[_type in ['exercise', 'explainer', 'interview', 'lesson'] && slug.current == $slug][0]{
+    `*[_type in ['exercise', 'explainer', 'interview', 'lesson'] && slug.current == $slug && _id == coalesce($id, _id)][0]{
       _id,
       _type,
       _updatedAt,
@@ -350,7 +362,7 @@ export const getExercise = async (
         },
       }
     }`,
-    {slug},
+    {slug, id},
   )
 
   return ExerciseSchema.nullable().parse(exercise)

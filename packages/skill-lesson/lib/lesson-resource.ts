@@ -32,7 +32,27 @@ export const LessonSchema = z
 
 export type Lesson = z.infer<typeof LessonSchema>
 
-export const getLesson = async (slug: string): Promise<Lesson> => {
+/**
+ * A lesson by slug. More than one can have it, so pass the `listedId` that
+ * `findInModule` gives when the module is known.
+ */
+export const getLesson = async (
+  slug: string,
+  listedId?: string,
+): Promise<Lesson> => {
+  const listed = listedId && (await findLesson(slug, listedId))
+  const lesson = listed || (await findLesson(slug))
+
+  if (!lesson) {
+    throw new Error(`Lesson not found with slug: ${slug}`)
+  }
+  return lesson
+}
+
+const findLesson = async (
+  slug: string,
+  id: string | null = null,
+): Promise<Lesson | null> => {
   if (process.env.COURSE_BUILDER_DATABASE_URL) {
     let connection: any = null
     try {
@@ -45,9 +65,9 @@ export const getLesson = async (slug: string): Promise<Lesson> => {
          AND deletedAt IS NULL`,
         [slug],
       )
+      const lessonRow = (rows as any[]).find((row) => !id || row.id === id)
 
-      if (Array.isArray(rows) && rows.length > 0) {
-        const lessonRow = rows[0] as any
+      if (lessonRow) {
         const fields =
           typeof lessonRow.fields === 'string'
             ? JSON.parse(lessonRow.fields)
@@ -122,7 +142,7 @@ export const getLesson = async (slug: string): Promise<Lesson> => {
   }
 
   const exercise = await sanityClient.fetch(
-    `*[_type in ['lesson', 'exercise', 'explainer', 'tip', 'interview', 'talk'] && slug.current == $slug][0]{
+    `*[_type in ['lesson', 'exercise', 'explainer', 'tip', 'interview', 'talk'] && slug.current == $slug && _id == coalesce($id, _id)][0]{
       _id,
       _type,
       _updatedAt,
@@ -142,14 +162,10 @@ export const getLesson = async (slug: string): Promise<Lesson> => {
         "slug": slug.current,
       }
     }`,
-    {slug},
+    {slug, id},
   )
 
-  if (!exercise) {
-    throw new Error(`Lesson not found with slug: ${slug}`)
-  }
-
-  return LessonSchema.parse(exercise)
+  return exercise ? LessonSchema.parse(exercise) : null
 }
 
 export const getAllLessons = async (): Promise<Lesson[]> => {

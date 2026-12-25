@@ -5,6 +5,8 @@ import {trpcSkillLessons} from '../utils/trpc-skill-lessons'
 type VideoResourceContextType = {
   videoResource?: ViewerVideoResource
   loadingVideoResource: boolean
+  /** The request failed, which says nothing about access. */
+  videoResourceFailed: boolean
   refetchingVideoResource: boolean
   refetchVideoResource: () => Promise<unknown>
   videoResourceId: string
@@ -39,6 +41,7 @@ export const VideoResourceProvider: React.FC<VideoResourceProviderProps> = ({
     videoResourceId,
     videoResource,
     loadingVideoResource: status === 'loading',
+    videoResourceFailed: status === 'error',
     refetchingVideoResource: isRefetching,
     refetchVideoResource: refetch,
   }

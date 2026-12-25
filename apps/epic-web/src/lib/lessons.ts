@@ -7,6 +7,7 @@ import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
 import {AppAbility, getCurrentAbility} from '@skillrecordings/skill-lesson'
 import {Lesson} from '@skillrecordings/skill-lesson/schemas/lesson'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import groq from 'groq'
 import {z} from 'zod'
 import * as Sentry from '@sentry/nextjs'
@@ -48,8 +49,12 @@ export async function getLessonVideoForDevice({
   country,
 }: GetLessonProps): Promise<(VideoResource & {httpUrl: string}) | Error> {
   const module = await getModule(moduleSlug)
-  const section = await getSection(sectionSlug)
-  const lessonData = await getExercise(lessonSlug, false)
+  const {sectionId, lessonId} = findInModule(module, {
+    section: sectionSlug,
+    lesson: lessonSlug,
+  })
+  const section = await getSection(sectionSlug, sectionId)
+  const lessonData = await getExercise(lessonSlug, false, lessonId)
 
   if (lessonData) {
     const lesson = useSolution ? (lessonData.solution as Lesson) : lessonData
@@ -68,20 +73,6 @@ export async function getLessonVideoForDevice({
     })
 
     if (ability.can('view', 'Content')) {
-      // The module, section and lesson come from the URL and need not belong
-      // together, so check the video itself too.
-      if (
-        lesson.videoResourceId &&
-        !(await canViewVideo(
-          {user, subscribed: false, country},
-          lesson.videoResourceId,
-        ))
-      ) {
-        return {
-          error: 'unauthorized-to-view-lesson',
-        }
-      }
-
       const sanityResponse = await sanityClient.fetch(
         groq`*[_type in ['videoResource'] && _id == $id][0]{
       "transcript": transcript.text,
@@ -133,6 +124,21 @@ export async function getLessonVideoForDevice({
 
       if (result.success) {
         const videoResource = result.data
+
+        // The module, section and lesson come from the URL and need not belong
+        // together, so check the video itself too.
+        const canView = await canViewVideo(
+          {user, subscribed: false, country},
+          {
+            _id: lesson.videoResourceId as string,
+            muxPlaybackId: videoResource.muxPlaybackId,
+          },
+        )
+        if (!canView) {
+          return {
+            error: 'unauthorized-to-view-lesson',
+          }
+        }
 
         return {
           ...videoResource,

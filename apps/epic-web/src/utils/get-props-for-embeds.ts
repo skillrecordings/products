@@ -18,6 +18,7 @@ import {
   getVideoForViewer,
   withoutTranscripts,
 } from '@skillrecordings/skill-lesson/lib/video-access'
+import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import {getWorkshop} from 'lib/workshops'
 import {ParsedUrlQuery} from 'querystring'
 import {getTutorial} from 'lib/tutorials'
@@ -39,7 +40,11 @@ export const getPropsForEmbed = async (
   const sectionSlug = params?.section as string
   const moduleSlug = params?.module as string
   const module = await getModule(resourceType, moduleSlug)
-  const section = await getSection(sectionSlug)
+  const {sectionId, lessonId} = findInModule(module, {
+    section: sectionSlug,
+    lesson: lessonSlug,
+  })
+  const section = await getSection(sectionSlug, sectionId)
   const getLesson = async () => {
     switch (resourceType) {
       case 'tip':
@@ -47,7 +52,7 @@ export const getPropsForEmbed = async (
       case 'talk':
         return (await getTalk(lessonSlug)) as Exercise
       default:
-        return await getExercise(lessonSlug, false)
+        return await getExercise(lessonSlug, false, lessonId)
     }
   }
   const lesson = await getLesson()

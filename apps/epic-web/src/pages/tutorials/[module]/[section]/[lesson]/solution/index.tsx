@@ -10,6 +10,7 @@ import {getSection} from 'lib/sections'
 import {serialize} from 'next-mdx-remote/serialize'
 import {remarkCodeBlocksShiki} from '@kentcdodds/md-temp'
 import {removePreContainerDivs, trimCodeBlocks} from 'utils/mdx'
+import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import * as Sentry from '@sentry/nextjs'
 import {getAllTutorials, getTutorial} from 'lib/tutorials'
 
@@ -19,8 +20,12 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const sectionSlug = params?.section as string
 
   const module = await getTutorial(params?.module as string)
-  const section = await getSection(sectionSlug)
-  const exercise = await getExercise(exerciseSlug)
+  const {sectionId, lessonId} = findInModule(module, {
+    section: sectionSlug,
+    lesson: exerciseSlug,
+  })
+  const section = await getSection(sectionSlug, sectionId)
+  const exercise = await getExercise(exerciseSlug, true, lessonId)
 
   if (!exercise) {
     const msg = `Unable to find Exercise for slug (${exerciseSlug}). Context: module (${params?.module}) and section (${sectionSlug})`

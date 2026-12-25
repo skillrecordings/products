@@ -5,6 +5,7 @@ import {getViewer} from '@skillrecordings/skill-lesson/lib/viewer'
 import {getToken} from 'next-auth/jwt'
 import {loadUserForToken} from '@/lib/users'
 import {prisma} from '@skillrecordings/database'
+import {isDraftId} from '@skillrecordings/skill-lesson/utils/draft-id'
 import groq from 'groq'
 import {z} from 'zod'
 
@@ -113,7 +114,7 @@ export default async function handler(
       groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId]._id`,
       {playbackId},
     )
-    videoResourceIds.push(...sanityIds)
+    videoResourceIds.push(...sanityIds.filter((id) => !isDraftId(id)))
 
     if (videoResourceIds.length === 0) {
       return res.status(404).json({error: 'Video not found'})
@@ -126,7 +127,12 @@ export default async function handler(
       deviceToken,
     })
     const viewer = {...(await getViewer(req)), ...(user && {user})}
-    if (!(await canViewVideo(viewer, ...videoResourceIds))) {
+    const checks = await Promise.all(
+      videoResourceIds.map((_id) =>
+        canViewVideo(viewer, {_id, muxPlaybackId: playbackId}),
+      ),
+    )
+    if (!checks.some(Boolean)) {
       return res
         .status(user ? 403 : 401)
         .json({error: 'You do not have access to this video'})

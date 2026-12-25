@@ -50,20 +50,6 @@ export async function getLessonVideoForDevice({
   })
 
   if (ability.can('view', 'Content')) {
-    // The module, section and lesson come from the URL and need not belong
-    // together, so check the video itself too.
-    if (
-      lesson.videoResourceId &&
-      !(await canViewVideo(
-        {user, subscribed: false, country},
-        lesson.videoResourceId,
-      ))
-    ) {
-      return {
-        error: 'unauthorized-to-view-lesson',
-      }
-    }
-
     const videoResource = await sanityClient.fetch(
       groq`*[_type in ['videoResource'] && _id == $id][0]{
       "transcript": transcript.text,
@@ -72,6 +58,23 @@ export async function getLessonVideoForDevice({
     }`,
       {id: lesson.videoResourceId as string},
     )
+
+    // The module, section and lesson come from the URL and need not belong
+    // together, so check the video itself too.
+    if (
+      lesson.videoResourceId &&
+      !(await canViewVideo(
+        {user, subscribed: false, country},
+        {
+          _id: lesson.videoResourceId,
+          muxPlaybackId: videoResource?.muxPlaybackId,
+        },
+      ))
+    ) {
+      return {
+        error: 'unauthorized-to-view-lesson',
+      }
+    }
 
     return {
       ...videoResource,

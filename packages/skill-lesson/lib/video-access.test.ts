@@ -96,7 +96,12 @@ const dataset = [
   lesson('ws-also-in-drafts', 'v-shared-with-drafts'),
 
   // the first lesson is free, its solution is not
-  moduleDoc('workshop-2', 'workshop', ['ws2-first', 'ws2-second']),
+  moduleDoc('workshop-2', 'workshop', [
+    'ws2-first',
+    'ws2-second',
+    'ws2-chapter-copy',
+    'ws2-tip-copy',
+  ]),
   lesson('ws2-first', 'v-ws2-first', {
     _type: 'exercise',
     resources: [
@@ -150,7 +155,58 @@ const dataset = [
   {...lesson('tip', 'v-tip'), _type: 'tip', state: 'published'},
   {...lesson('tip-shared', 'v-shared-with-tip'), _type: 'tip'},
   {...lesson('talk', 'v-talk'), _type: 'talk', state: 'published'},
-  lesson('no-module', 'v-no-module'),
+  lesson('no-module', 'v-no-module', {visibility: 'public'}),
+  lesson('no-module-solution', 'v-none', {
+    _type: 'exercise',
+    resources: [
+      {_type: 'solution', _key: 's3', resources: [ref('v-no-module-solution')]},
+    ],
+  }),
+  {
+    _id: 'section-no-module',
+    _type: 'section',
+    slug: {current: 'section-no-module'},
+    resources: [ref('in-section-no-module')],
+  },
+  lesson('in-section-no-module', 'v-section-no-module', {_type: 'explainer'}),
+  {
+    ...lesson('interview-elsewhere', 'v-interview-elsewhere'),
+    _type: 'interview',
+  },
+  moduleDoc('other-interviews', 'workshop', ['x', 'interview-elsewhere']),
+  lesson('drafts.ws-paid', 'v-paid', {visibility: 'public'}),
+  lesson('versions.r1.ws-paid', 'v-paid', {visibility: 'public'}),
+
+  // two lessons and two sections with one slug, in different modules
+  moduleDoc('course-a', 'workshop', ['a-first', 'a-section']),
+  lesson('a-first', 'v-a-first'),
+  {
+    _id: 'a-section',
+    _type: 'section',
+    title: 'Goodbye',
+    slug: {current: 'goodbye'},
+    resources: [ref('a-goodbye')],
+  },
+  lesson('a-goodbye', 'v-a-goodbye', {slug: {current: 'goodbye'}}),
+  moduleDoc('course-b', 'workshop', ['b-section']),
+  {
+    _id: 'b-section',
+    _type: 'section',
+    title: 'Goodbye',
+    slug: {current: 'goodbye'},
+    resources: [ref('b-goodbye')],
+  },
+  lesson('b-goodbye', 'v-b-goodbye', {
+    slug: {current: 'goodbye'},
+    visibility: 'public',
+  }),
+
+  // the same recording, stored more than once
+  video('v-paid-copy', {muxAsset: {muxPlaybackId: 'playback-v-paid'}}),
+  video('v-chapter-copy', {muxAsset: {muxPlaybackId: 'playback-v-chapter'}}),
+  lesson('ws2-chapter-copy', 'v-chapter-copy'),
+  video('v-tip-copy', {muxAsset: {muxPlaybackId: 'playback-v-tip'}}),
+  lesson('ws2-tip-copy', 'v-tip-copy'),
 
   ...[
     'v-first',
@@ -178,7 +234,14 @@ const dataset = [
     'v-tip',
     'v-talk',
     'v-no-module',
+    'v-no-module-solution',
+    'v-section-no-module',
+    'v-interview-elsewhere',
+    'v-a-goodbye',
+    'v-b-goodbye',
     'v-unused',
+    'drafts.v-paid',
+    'versions.r1.v-paid',
   ].map((id) => video(id)),
 
   {
@@ -304,10 +367,10 @@ const openToEveryone = [
   ['a talk', 'v-talk'],
   ['a book chapter', 'v-chapter'],
   ['a video used by nothing', 'v-unused'],
-  ['a lesson in no module', 'v-no-module'],
   ['a paid lesson that is also a tip', 'v-shared-with-tip'],
   ['the first lesson of a tutorial', 'v-tut-first'],
   ['the first lesson of a bonus', 'v-bonus-first'],
+  ['a copy of a tip in a workshop', 'v-tip-copy'],
 ]
 const openTo: [string, string, ViewerName[]][] = [
   ['a paid lesson', 'v-paid', workshopViewers],
@@ -317,6 +380,15 @@ const openTo: [string, string, ViewerName[]][] = [
   ['a paid lesson reused by drafts', 'v-shared-with-drafts', workshopViewers],
   ['a legacy module lesson', 'v-legacy-second', workshopViewers],
   ['an interview', 'v-interview', workshopViewers],
+  [
+    'an interview listed in another module',
+    'v-interview-elsewhere',
+    workshopViewers,
+  ],
+  ['a lesson in no module', 'v-no-module', staff],
+  ['a solution in no module', 'v-no-module-solution', staff],
+  ['a lesson in a section in no module', 'v-section-no-module', staff],
+  ['an unused copy of a paid lesson', 'v-paid-copy', workshopViewers],
   ['a lesson in a module with a twin', 'v-twin-second', workshopViewers],
   ['a bonus lesson', 'v-bonus-second', ['buyer', 'team member', ...staff]],
   ['another workshop', 'v-ws2-second', ['buyer of another product', ...staff]],
@@ -415,12 +487,13 @@ const lookups = () =>
 
 test('looks up where a video is used once a minute', async () => {
   const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
-  await Promise.all([byId({}, {id: 'v-paid'}), byId({}, {id: 'v-paid'})])
+  const id = 'v-in-section'
+  await Promise.all([byId({}, {id}), byId({}, {id})])
   now.mockReturnValue(1_059_000)
-  await byId(viewers.buyer, {id: 'v-paid'})
+  await byId(viewers.buyer, {id})
   expect(lookups()).toBe(1)
   now.mockReturnValue(1_061_000)
-  await byId({}, {id: 'v-paid'})
+  await byId({}, {id})
   expect(lookups()).toBe(2)
 })
 
@@ -434,14 +507,16 @@ test('counts the queries each viewer adds', async () => {
         subscribed: false,
         country: 'US',
       },
-      id,
+      {_id: id, muxPlaybackId: `playback-${id}`},
     )
     return jest.mocked(sanityClient.fetch).mock.calls.length
   }
-  expect(await count(viewers.stranger, 'v-paid')).toBe(1)
-  expect(await count(viewers.admin, 'v-paid')).toBe(1)
-  expect(await count(viewers.buyer, 'v-first')).toBe(1)
-  expect(await count(viewers.buyer, 'v-paid')).toBe(3)
+  // where it is used and which other videos are the same recording
+  expect(await count(viewers.stranger, 'v-in-section')).toBe(2)
+  expect(await count(viewers.admin, 'v-in-section')).toBe(2)
+  expect(await count(viewers.buyer, 'v-first')).toBe(2)
+  // and what they bought
+  expect(await count(viewers.buyer, 'v-in-section')).toBe(4)
 })
 
 test('a failed lookup is an error to retry, and is not remembered', async () => {
@@ -472,10 +547,69 @@ test('a failed lookup is an error to retry, and is not remembered', async () => 
   ).resolves.toBeNull()
 })
 
-test('checks every copy of one recording together', async () => {
-  const viewer = {subscribed: false, country: 'US'}
-  await expect(canViewVideo(viewer, 'v-unused')).resolves.toBe(true)
-  await expect(canViewVideo(viewer, 'v-unused', 'v-paid')).resolves.toBe(false)
+test('content that can no longer be read opens and locks nothing', async () => {
+  const lostAccess = async (query: string, params: any) =>
+    params.id && !params.lessonTypes
+      ? await runGroq(query, params)
+      : (await evaluate(parse(query, {params}), {dataset: [], params})).get()
+  jest.mocked(sanityClient.fetch).mockImplementation(lostAccess as any)
+  for (const id of ['v-unused', 'v-paid', 'v-no-module', 'v-first']) {
+    for (const viewer of [viewers.stranger, viewers.buyer, viewers.admin]) {
+      await expect(byId(viewer, {id})).rejects.toThrow('Unable to check access')
+    }
+  }
+
+  // and it is asked again as soon as the content is back
+  jest.mocked(sanityClient.fetch).mockImplementation(runGroq as any)
+  expect((await byId({}, {id: 'v-unused'})).muxPlaybackId).not.toBeNull()
+  expect((await byId({}, {id: 'v-paid'})).muxPlaybackId).toBeNull()
+})
+
+test('a paid copy never closes a video that is shown openly', async () => {
+  expect(await whoCanWatch('v-chapter')).toEqual(everyone)
+  expect(await whoCanWatch('v-tip')).toEqual(everyone)
+})
+
+test.each(['drafts.v-paid', 'versions.r1.v-paid', 'DRAFTS.v-paid'])(
+  '%s is refused before anything is read',
+  async (id) => {
+    await expect(byId(viewers.admin, {id})).rejects.toThrow('not found')
+    await expect(
+      canViewVideo({subscribed: false, country: 'US'}, {_id: id}),
+    ).resolves.toBe(false)
+    expect(sanityClient.fetch).not.toHaveBeenCalled()
+  },
+)
+
+test('says which videos it left open or locked without a module', async () => {
+  const logged = async (id: string, request: Request = {}) => {
+    jest.mocked(console.warn).mockClear()
+    await byId(request, {id})
+    return jest.mocked(console.warn).mock.calls.map(([line]) => line)
+  }
+  expect(await logged('v-unused')).toEqual([
+    '[canViewVideo] open: v-unused is used by nothing',
+  ])
+  expect(await logged('v-no-module')).toEqual([
+    '[canViewVideo] locked: v-no-module is only in lessons with no module',
+  ])
+  expect(await logged('v-no-module', viewers.admin)).toEqual([])
+  expect(await logged('v-paid')).toEqual([])
+  expect(await logged('v-tip')).toEqual([])
+})
+
+test('the page rules read the lesson its own module lists', async () => {
+  const canView = async (moduleSlug: string) => {
+    const rules = await modulesRouter
+      .createCaller(toContext({}))
+      .rules({moduleSlug, lessonSlug: 'goodbye', sectionSlug: 'goodbye'})
+    return createAppAbility(rules).can('view', 'Content')
+  }
+  // only the lesson in the second course is public
+  expect(await canView('course-a')).toBe(false)
+  expect(await canView('course-b')).toBe(true)
+  expect((await byId({}, {id: 'v-a-goodbye'})).muxPlaybackId).toBeNull()
+  expect((await byId({}, {id: 'v-b-goodbye'})).muxPlaybackId).not.toBeNull()
 })
 
 test('agrees with the rules the page asks for', async () => {
