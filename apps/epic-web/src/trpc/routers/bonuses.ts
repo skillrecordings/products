@@ -4,6 +4,7 @@ import {z} from 'zod'
 import {getToken} from 'next-auth/jwt'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import {v4} from 'uuid'
+import type {PrismaClient} from '@skillrecordings/database'
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL!,
@@ -58,6 +59,20 @@ async function createBonusPurchase({
     })
 }
 
+/** Whether this is their purchase, and it hasn't been refunded or revoked. */
+async function hasStandingPurchase(
+  prisma: PrismaClient,
+  purchaseId: string,
+  userId?: string,
+) {
+  if (!userId) return false
+  const purchase = await prisma.purchase.findFirst({
+    where: {id: purchaseId, userId, status: {in: ['Valid', 'Restricted']}},
+    select: {id: true},
+  })
+  return Boolean(purchase)
+}
+
 export const bonusesRouter = router({
   availableBonusesForPurchase: publicProcedure
     .input(
@@ -68,6 +83,8 @@ export const bonusesRouter = router({
     .query(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
       if (!token || !input.purchaseId) return []
+      if (!(await hasStandingPurchase(ctx.prisma, input.purchaseId, token.sub)))
+        return []
 
       const availableBonuses: string | null = await redis.get(
         `bonus::available::${token.id}::${input.purchaseId}`,
@@ -95,7 +112,9 @@ export const bonusesRouter = router({
     )
     .mutation(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
-      if (!token || !input.purchaseId) return {status: "error"}
+      if (!token || !input.purchaseId) return {status: 'error'}
+      if (!(await hasStandingPurchase(ctx.prisma, input.purchaseId, token.sub)))
+        return {status: 'error'}
 
       const availableBonuses: string | null = await redis.get(
         `bonus::available::${token.id}::${input.purchaseId}`,
