@@ -17,6 +17,10 @@ export const MEGA_BUNDLE_2024_PRODUCT_ID =
 
 type SDKOptions = {ctx?: Context}
 
+/** Lookups by id take non-empty text and nothing else. */
+const isTextId = (id: unknown): id is string =>
+  typeof id === 'string' && id !== ''
+
 export function getSdk(
   {ctx = defaultContext}: SDKOptions = {ctx: defaultContext},
 ) {
@@ -506,6 +510,7 @@ export function getSdk(
       return progressCountsByDate
     },
     async getPurchaseWithUser(purchaseId: string) {
+      if (!isTextId(purchaseId)) return null
       return await ctx.prisma.purchase.findFirst({
         where: {
           id: purchaseId as string,
