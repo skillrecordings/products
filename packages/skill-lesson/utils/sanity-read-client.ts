@@ -7,6 +7,13 @@ import {
 /** Any document at all, leaving out Sanity's own system documents. */
 export const ANY_DOCUMENT_QUERY = `count(*[!(_id in path("_.**"))][0...1])`
 
+/** What `withContentProof` answers with. */
+export type ProvenAnswer = {hasContent: boolean; result: unknown}
+
+/** The same question, with proof that the dataset can be read at all. */
+export const withContentProof = (query: string) =>
+  `{"hasContent": ${ANY_DOCUMENT_QUERY} > 0, "result": ${query}\n}`
+
 /** How long the check below may hold up a read. */
 export const CHECK_TIMEOUT_MS = 2000
 
@@ -34,31 +41,34 @@ const isEmpty = (result: unknown): boolean => {
 
 /**
  * Sanity answers a read it won't allow with a 200 and an empty result, which
- * looks the same as "no such lesson". So when a read comes back empty, ask
- * whether the dataset holds anything, and throw if it doesn't. A page rebuild
- * that throws leaves the last good page up; one that finds nothing replaces it
- * with Not Found.
+ * looks the same as "no such lesson". So when a read comes back empty, ask it
+ * again with proof that the dataset holds something, and throw if it doesn't. A
+ * page rebuild that throws leaves the last good page up; one that finds nothing
+ * replaces it with Not Found.
+ *
+ * The second answer is the one to use. Sanity's CDN can keep an empty answer
+ * from before access came back, so ask the API, which doesn't cache.
  *
  * An empty list from a lookup is everyday traffic: no purchases, no search
  * results. A lookup trusts a good answer for a minute. Any other empty result
  * can turn into a cached empty page or a skipped purchase, so it asks again.
  */
-export const createDatasetCheck = (countAnyDocument: () => Promise<number>) => {
+export const createDatasetCheck = () => {
   let goodUntil = 0
-  let running: Promise<number> | undefined
 
-  return async <T>(result: T, isLookup = false): Promise<T> => {
+  return async <T>(
+    result: T,
+    askAgain: () => Promise<ProvenAnswer>,
+    isLookup = false,
+  ): Promise<T> => {
     if (!isEmpty(result)) return result
     if (isLookup && Array.isArray(result) && Date.now() < goodUntil) {
       return result
     }
 
-    let count: number
+    let proven: ProvenAnswer
     try {
-      running ??= countAnyDocument().finally(() => {
-        running = undefined
-      })
-      count = await running
+      proven = await askAgain()
     } catch (error) {
       // The check failing says nothing about the read, so let the read stand.
       console.error(
@@ -67,9 +77,9 @@ export const createDatasetCheck = (countAnyDocument: () => Promise<number>) => {
       )
       return result
     }
-    if (count > 0) {
+    if (proven.hasContent) {
       goodUntil = Date.now() + REMEMBER_GOOD_CHECK_MS
-      return result
+      return proven.result as T
     }
     goodUntil = 0
     const error = new SanityDatasetUnreadableError()
@@ -141,18 +151,22 @@ export const createSanityReadClient = (config: ClientConfig): SanityClient => {
   }
 
   const {client, safeRead} = createSafeClient()
-  // Straight from the API: a cached answer could hide lost access.
+  // Straight from the API: a cached answer could hide lost or restored access.
   const checker = createSafeClient({
     useCdn: false,
     timeout: CHECK_TIMEOUT_MS,
     maxRetries: 0,
   })
-  const checkDataset = createDatasetCheck(
-    () => checker.safeRead(ANY_DOCUMENT_QUERY) as Promise<number>,
-  )
-  client.fetch = (async (query: unknown, params?: {}, ...rest: unknown[]) =>
+  const checkDataset = createDatasetCheck()
+  client.fetch = (async (query: string, params?: {}, ...rest: unknown[]) =>
     checkDataset(
       await safeRead(query, params, ...rest),
+      () =>
+        checker.safeRead(
+          withContentProof(query),
+          params,
+          ...rest,
+        ) as Promise<ProvenAnswer>,
       // Index pages list everything, so their queries take no parameters.
       Object.keys(params ?? {}).length > 0,
     )) as typeof client.fetch

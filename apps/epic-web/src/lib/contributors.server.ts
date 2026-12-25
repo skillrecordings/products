@@ -1,4 +1,5 @@
 import {sanityClient} from '../utils/sanity-client'
+import {ANY_DOCUMENT_QUERY} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import groq from 'groq'
 import * as mysql from 'mysql2/promise'
 import getReadingTime from 'reading-time'
@@ -104,8 +105,10 @@ export const getContributorResources = async (
   id: string,
   userId?: string | null,
 ): Promise<ContributorResource[] | null> => {
-  const sanityResources = await sanityClient.fetch(
-    groq`*[$id in contributors[].contributor._ref && _type in ["article", "tip", "module", "talk"] && state == 'published'] | order(_createdAt desc) {
+  const {hasContent, resources: sanityResources} = await sanityClient.fetch(
+    groq`{
+    "hasContent": ${ANY_DOCUMENT_QUERY} > 0,
+    "resources": *[$id in contributors[].contributor._ref && _type in ["article", "tip", "module", "talk"] && state == 'published'] | order(_createdAt desc) {
             _id,
             _type,
             _updatedAt,
@@ -118,9 +121,11 @@ export const getContributorResources = async (
             "moduleType": moduleType,
             "image": coalesce(image.asset->url, image.secure_url),
             "muxPlaybackId": resources[@->._type == 'videoResource'][0]-> muxAsset.muxPlaybackId,
-    }`,
+    }}`,
     {id},
   )
+  // The page is saved, so an empty list has to be a real one.
+  if (!hasContent) throw new Error('Sanity returned no content at all')
 
   // Compute reading time from the article body, then drop the body so it never
   // ships to the client (the schema parse below also strips it).

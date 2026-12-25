@@ -1,5 +1,6 @@
 import {trpc} from '@/trpc/trpc.client'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {ANY_DOCUMENT_QUERY} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import groq from 'groq'
 import {useRouter} from 'next/router'
 import z from 'zod'
@@ -89,8 +90,10 @@ export const getOtherArticles = async (
   const limit = validateLimit(options?.limit)
   const querySlice = limit ? `[0...${limit}]` : ''
 
-  const articles = await sanityClient.fetch(
-    groq`*[_type == "article" && state == "published" && slug.current != $slug] | order(_createdAt desc) {
+  const {hasContent, articles} = await sanityClient.fetch(
+    groq`{
+    "hasContent": ${ANY_DOCUMENT_QUERY} > 0,
+    "articles": *[_type == "article" && state == "published" && slug.current != $slug] | order(_createdAt desc) {
         _id,
         _type,
         _updatedAt,
@@ -102,9 +105,11 @@ export const getOtherArticles = async (
         "image": image.asset->url,
         summary,
         body
-  }${querySlice}`,
+  }${querySlice}}`,
     {slug},
   )
+  // The page is saved, so an empty list has to be a real one.
+  if (!hasContent) throw new Error('Sanity returned no content at all')
 
   const parsedArticles = ArticlesSchema.safeParse(articles)
   return parsedArticles.success ? parsedArticles.data : []
