@@ -68,3 +68,20 @@ test('after a solution, gives only what a link to the next lesson needs', async 
     slug: 'next',
   })
 })
+
+test('says there is no next lesson after something that is not a lesson', async () => {
+  jest.mocked(getLesson).mockRejectedValue(new Error('Lesson not found'))
+  jest.mocked(getModule).mockResolvedValue(null)
+  jest.mocked(getModuleWithResources).mockResolvedValue(null)
+  jest.spyOn(console, 'log').mockImplementation(() => {})
+  await expect(
+    getNextLesson({type: 'interview', slug: 'a-speaker', module: 'speakers'}),
+  ).resolves.toBeNull()
+})
+
+test('still fails for an exercise that cannot be found', async () => {
+  jest.mocked(getLesson).mockRejectedValue(new Error('Lesson not found'))
+  await expect(
+    getNextLesson({type: 'exercise', slug: 'missing', module: 'module'}),
+  ).rejects.toThrow('Lesson not found')
+})
