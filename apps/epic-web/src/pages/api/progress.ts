@@ -2,7 +2,7 @@ import {NextApiRequest, NextApiResponse} from 'next'
 import {getToken} from 'next-auth/jwt'
 import {loadUserForToken} from 'lib/users'
 import {getSdk, prisma} from '@skillrecordings/database'
-import {getLesson} from '@skillrecordings/skill-lesson/lib/lesson-resource'
+import {getWorkshopAppLesson} from 'lib/workshop-app-lesson'
 import {inngest} from 'inngest/inngest.server'
 import {LESSON_COMPLETED_EVENT} from '@skillrecordings/skill-lesson/inngest/events'
 
@@ -30,7 +30,7 @@ const lesson = async (req: NextApiRequest, res: NextApiResponse) => {
   } else if (req.method === 'POST') {
     if (user) {
       const lessonSlug = req.body.lessonSlug
-      const lesson = await getLesson(lessonSlug)
+      const lesson = await getWorkshopAppLesson(lessonSlug, user.id as string)
       if (req.body.remove) {
         const lessonProgress = await prisma.lessonProgress.findFirst({
           where: {

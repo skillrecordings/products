@@ -6,7 +6,10 @@ jest.mock('../../lib/module-progress', () => ({getModuleProgress: jest.fn()}))
 jest.mock('../../utils/sanity-client', () => ({
   sanityClient: {fetch: jest.fn()},
 }))
-jest.mock('inngest', () => ({}))
+const mockSend = jest.fn()
+jest.mock('inngest', () => ({
+  Inngest: jest.fn(() => ({send: (...args) => mockSend(...args)})),
+}))
 jest.mock('../trpc.server', () => {
   const t = jest.requireActual('@trpc/server').initTRPC.create()
   return {router: t.router, publicProcedure: t.procedure}
@@ -168,4 +171,64 @@ it('saves progress on the lesson that the module lists', async () => {
     'listed-by-workshop',
     'first-with-slug',
   ])
+})
+
+describe('once progress is saved', () => {
+  const progress = {completedAt: new Date(0)}
+  const lessonSlug = 'lesson'
+  const saved = jest.fn()
+  const previousEventKey = process.env.INNGEST_EVENT_KEY
+  beforeEach(() => {
+    process.env.INNGEST_EVENT_KEY = 'made-up'
+    getToken.mockResolvedValue({sub: 'session-user'})
+    getLesson.mockResolvedValue({_id: 'lesson', slug: lessonSlug})
+    getModuleProgress.mockResolvedValue({moduleCompleted: false})
+    saved.mockResolvedValue(progress)
+    require('inngest').Inngest.mockImplementation(() => ({send: mockSend}))
+    getSdk.mockReturnValue({
+      completeLessonProgressForUser: saved,
+      toggleLessonProgressForUser: saved,
+    })
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    if (previousEventKey === undefined) delete process.env.INNGEST_EVENT_KEY
+    else process.env.INNGEST_EVENT_KEY = previousEventKey
+    jest.restoreAllMocks()
+  })
+
+  it('a switch that names no module still says so', async () => {
+    await expect(caller(req).toggle({lessonSlug})).resolves.toEqual({
+      progress,
+      moduleProgress: null,
+    })
+    expect(getModuleProgress).not.toHaveBeenCalled()
+    expect(mockSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('a module that cannot be read does not undo it', async () => {
+    getModuleProgress.mockRejectedValue(new Error('No module found'))
+    await expect(
+      caller(req).toggle({lessonSlug, moduleSlug: 'module'}),
+    ).resolves.toEqual({progress, moduleProgress: null})
+    expect(mockSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('an event that cannot be sent does not undo it', async () => {
+    mockSend.mockRejectedValue(new Error('events are down'))
+    await expect(
+      caller(req).toggle({lessonSlug, moduleSlug: 'module'}),
+    ).resolves.toEqual({progress, moduleProgress: {moduleCompleted: false}})
+    await expect(caller(req).add({lessonSlug})).resolves.toBe(true)
+  })
+
+  it('a save that failed is still an error', async () => {
+    saved.mockRejectedValue(new Error('database is down'))
+    await expect(caller(req).toggle({lessonSlug})).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+    })
+    await expect(caller(req).add({lessonSlug})).resolves.toEqual({
+      error: 'database is down',
+    })
+  })
 })

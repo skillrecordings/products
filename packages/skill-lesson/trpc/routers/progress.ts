@@ -65,6 +65,20 @@ const findLesson = async ({
 }: z.infer<typeof LessonInputSchema>) =>
   await getLesson(lessonSlug, await getListedLessonId(lessonSlug, moduleSlug))
 
+/**
+ * For what follows a save. The progress is already stored, so a failure here
+ * must not look like one: the switch would flip back, and the next click would
+ * undo the save.
+ */
+const afterSaving = async <T>(work: () => Promise<T>): Promise<T | null> => {
+  try {
+    return await work()
+  } catch (error) {
+    console.error('[progress] saved, but what follows failed:', error)
+    return null
+  }
+}
+
 function progressError(error: unknown) {
   console.error(error)
   return {error: error instanceof Error ? error.message : 'Unknown Error'}
@@ -83,11 +97,13 @@ export const progressRouter = router({
           userId,
           lessonId: lesson._id,
         })
-        await sendInngestProgressEvent({
-          user: token,
-          lessonId: lesson._id,
-          lessonSlug: lesson.slug,
-        })
+        await afterSaving(() =>
+          sendInngestProgressEvent({
+            user: token,
+            lessonId: lesson._id,
+            lessonSlug: lesson.slug,
+          }),
+        )
         return true
       } catch (error) {
         return progressError(error)
@@ -111,17 +127,26 @@ export const progressRouter = router({
           lessonId: lesson._id,
           moduleId: input.moduleId,
         })
-        const moduleProgress = await getModuleProgress({
-          moduleId: input.moduleId ?? '',
-          moduleSlug: input.moduleSlug,
-          userId,
-        })
+        // Null when the caller names no module, or it can't be read right now.
+        const {moduleId, moduleSlug} = input
+        const moduleProgress =
+          moduleId || moduleSlug
+            ? await afterSaving(() =>
+                getModuleProgress({
+                  moduleId: moduleId ?? '',
+                  moduleSlug,
+                  userId,
+                }),
+              )
+            : null
         if (progress.completedAt) {
-          await sendInngestProgressEvent({
-            user: token,
-            lessonId: lesson._id,
-            lessonSlug: lesson.slug,
-          })
+          await afterSaving(() =>
+            sendInngestProgressEvent({
+              user: token,
+              lessonId: lesson._id,
+              lessonSlug: lesson.slug,
+            }),
+          )
         }
         return {progress, moduleProgress}
       } catch (cause) {

@@ -52,6 +52,9 @@ export const lessonCompleted = inngest.createFunction(
       },
     )
 
+    // These emails are about Sanity modules. The course database has others.
+    if (!lessonWithModule?.module) return 'lesson is in no Sanity module'
+
     const FIRST_LESSON_KEY = `first-lesson:${event.user.id}:${lessonWithModule.module.slug.current}`
 
     const hasReceivedFirstLessonEmail = await step.run(
