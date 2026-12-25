@@ -3,6 +3,7 @@ import {serialize} from 'cookie'
 import {
   createSubscriberCookie,
   formatDate,
+  saveSubscriberFields,
   setConvertkitSubscriberFields,
   subscribeToEndpoint,
   updateSubscriber,
@@ -81,11 +82,11 @@ export const convertkitRouter = router({
       const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return missingSubscriber
       try {
-        await setConvertkitSubscriberFields(
+        const success = await saveSubscriberFields(
           {id: subscriber.id, fields: subscriber.fields},
           {[question]: answer, last_surveyed_on: formatDate(new Date())},
         )
-        return {success: true}
+        return {success}
       } catch {
         return {success: false}
       }
@@ -119,11 +120,11 @@ export const convertkitRouter = router({
       const subscriber = await getSessionSubscriber(ctx.req)
       if (!subscriber) return {success: false}
       try {
-        await setConvertkitSubscriberFields(
+        const success = await saveSubscriberFields(
           {id: subscriber.id, fields: subscriber.fields},
           input.fields,
         )
-        return {success: true}
+        return {success}
       } catch {
         return {success: false}
       }
