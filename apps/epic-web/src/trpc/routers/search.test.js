@@ -34,6 +34,19 @@ test('search text from the request never becomes part of the query', async () =>
   })
 })
 
+test.each([
+  ['everything', {}],
+  ['one type', {resourceType: 'tip'}],
+  ['one kind of module', {resourceType: 'module', moduleTypes: ['workshop']}],
+  ['one instructor', {contributor: 'kent'}],
+])('finds only published pages when it searches %s', async (_name, input) => {
+  await searchRouter.createCaller({}).resultsForQuery({query: 'a', ...input})
+  const [query] = sanityClient.fetch.mock.lastCall
+  const [filter] = query.split('| score(')
+  expect(filter).toMatch(/^\s*\*\[[^|]* && state == 'published'\]\s*$/)
+  expect(filter).not.toContain('||')
+})
+
 test('searches the usual types by default', async () => {
   await searchRouter.createCaller({}).resultsForQuery({query: 'hooks'})
   const [query, params] = sanityClient.fetch.mock.calls[0]

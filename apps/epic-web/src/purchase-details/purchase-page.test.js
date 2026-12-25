@@ -24,6 +24,7 @@ test.each([
   ['home', null, {}, '/'],
   ['home, with an empty product', null, {productId: ''}, '/'],
   ['to their purchases', {sub: 'user'}, {}, '/purchases'],
+  ['home, with two products', null, {productId: ['a', 'a']}, '/'],
 ])('sends people without a product %s', async (_, token, query, to) => {
   getToken.mockResolvedValue(token)
   await expect(getServerSideProps({req: {}, query})).resolves.toEqual({
@@ -33,12 +34,28 @@ test.each([
 })
 
 test('shows the product people chose', async () => {
-  getProduct.mockResolvedValue({productId: 'product'})
+  const product = {productId: 'product', upgradableTo: [{productId: 'bundle'}]}
+  getProduct.mockResolvedValue(product)
   await expect(
     getServerSideProps({req: {}, query: {productId: 'product'}}),
-  ).resolves.toEqual({props: {product: {productId: 'product'}}})
+  ).resolves.toEqual({props: {product}})
   expect(getProduct).toHaveBeenCalledWith('product')
 })
+
+test.each([undefined, null, [], [null]])(
+  'sends people on when the product has no upgrade (%j)',
+  async (upgradableTo) => {
+    getProduct.mockResolvedValue({productId: 'product', upgradableTo})
+    const request = {req: {}, query: {productId: 'product'}}
+    await expect(getServerSideProps(request)).resolves.toEqual({
+      redirect: {destination: '/', permanent: false},
+    })
+    getToken.mockResolvedValue({sub: 'user'})
+    await expect(getServerSideProps(request)).resolves.toEqual({
+      redirect: {destination: '/purchases', permanent: false},
+    })
+  },
+)
 
 test('still fails when the product cannot be read', async () => {
   getProduct.mockRejectedValue(new Error('no answer'))

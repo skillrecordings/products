@@ -1,6 +1,7 @@
 import {z} from 'zod'
 import {getSdk} from '@skillrecordings/database'
 import {
+  firstQueryValue,
   formatPricesForProduct,
   getActiveMerchantCoupon,
   getValidPurchases,
@@ -134,14 +135,20 @@ const checkForAvailableCoupons = async ({
   }
 }
 
+/** Pages pass on what the address has, and a repeated parameter is a list. */
+const queryParamSchema = z
+  .union([z.string(), z.array(z.string())])
+  .transform(firstQueryValue)
+  .optional()
+
 export const pricing = router({
   propsForCommerce: publicProcedure
     .input(
       z.object({
-        code: z.string().optional(),
-        coupon: z.string().optional(),
-        allowPurchase: z.string().optional(),
-        productId: z.string().optional(),
+        code: queryParamSchema,
+        coupon: queryParamSchema,
+        allowPurchase: queryParamSchema,
+        productId: queryParamSchema,
       }),
     )
     .query(async ({ctx, input}) => {
