@@ -312,6 +312,24 @@ const NO_PURCHASE_FOUND_FOR_CHARGE = 'no-purchase-found-for-charge'
 type NextAuthOptions =
   SkillRecordingsHandlerParams['options']['nextAuthOptions']
 
+/** How long Stripe's answer may wait for the retry event to be taken. */
+const TAG_RETRY_EVENT_TIMEOUT_MS = 3_000
+
+const withTimeLimit = async <T>(promise: Promise<T>, limit: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`No answer in ${limit / 1000} seconds`)),
+      limit,
+    )
+  })
+  try {
+    return await Promise.race([promise, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Never throws. Stripe would send the whole event again, and with it the
  * buyer's email, the Slack post and every purchase job. The site's own job
@@ -325,13 +343,17 @@ const tagPurchase = async (email: string, purchase: Purchase) => {
     console.error('Could not tag the purchase in Kit', {purchaseId, error})
     if (!process.env.INNGEST_EVENT_KEY) return
     try {
-      await new Inngest({
+      const inngest = new Inngest({
         id:
           process.env.INNGEST_APP_NAME ||
           process.env.NEXT_PUBLIC_SITE_TITLE ||
           'Stripe Handler',
         eventKey: process.env.INNGEST_EVENT_KEY,
-      }).send({name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId}})
+      })
+      await withTimeLimit(
+        inngest.send({name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId}}),
+        TAG_RETRY_EVENT_TIMEOUT_MS,
+      )
     } catch (sendError) {
       console.error('Could not ask for the Kit tag again', {
         purchaseId,

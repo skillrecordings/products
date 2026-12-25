@@ -8,6 +8,12 @@ import type {ClientConfig, SanityClient} from '@sanity/client'
 const readToken =
   typeof window === 'undefined' ? process.env.SANITY_API_READ_TOKEN : undefined
 
+/**
+ * How long a read may take, retries included. Someone is always waiting: a
+ * person signing in, or Stripe for its answer about a purchase.
+ */
+const READ_TIMEOUT_MS = 5_000
+
 const createReadClient = (config: ClientConfig): SanityClient => {
   const client = createClient({
     projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
@@ -16,14 +22,15 @@ const createReadClient = (config: ClientConfig): SanityClient => {
     ...config,
     ...(readToken && {token: readToken, perspective: 'published'}),
   })
-  if (!readToken) return client
-
   const read = client.fetch.bind(client) as (
     ...args: unknown[]
   ) => Promise<unknown>
-  client.fetch = (async (...args: unknown[]) => {
+  client.fetch = (async (query: string, params?: {}, options?: {}) => {
     try {
-      return await read(...args)
+      // The client's own `timeout` stops counting once an answer starts, so a
+      // connection that drops halfway would leave the read waiting for good.
+      const signal = AbortSignal.timeout(READ_TIMEOUT_MS)
+      return await read(query, params, {signal, ...options})
     } catch (error) {
       // On the edge, a network error carries the whole request, Authorization
       // header included. Drop it before anyone can log the error.
@@ -38,12 +45,8 @@ const createReadClient = (config: ClientConfig): SanityClient => {
 
 export const sanityClient = createReadClient({useCdn: true})
 
-/**
- * Skips the CDN, for a read where an old answer would do harm. It gives up
- * quickly, because a paid checkout may be waiting.
- */
+/** Skips the CDN, for a read where an old answer would do harm. */
 export const liveSanityClient = createReadClient({
   useCdn: false,
-  timeout: 5_000,
   maxRetries: 0,
 })

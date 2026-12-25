@@ -1,3 +1,6 @@
+import {createServer, type Server} from 'http'
+import {type AddressInfo} from 'net'
+
 const previousEnv = {...process.env}
 
 const loadClient = (name = 'sanityClient') => {
@@ -31,13 +34,48 @@ it('reads published documents with the token when one is set', () => {
   })
 })
 
-it('has a client that skips the CDN and gives up quickly', () => {
+it('has a client that skips the CDN and never retries', () => {
   process.env.SANITY_API_READ_TOKEN = 'made-up-read-token'
   expect(loadClient('liveSanityClient').config()).toMatchObject({
     token: 'made-up-read-token',
     perspective: 'published',
     useCdn: false,
-    timeout: 5_000,
     maxRetries: 0,
+  })
+})
+
+describe('when Sanity sends half an answer and drops the connection', () => {
+  let server: Server
+  beforeAll(async () => {
+    server = createServer((_req, res) => {
+      res.writeHead(200, {'content-type': 'application/json'})
+      res.write('{"result": [')
+      setTimeout(() => res.destroy(), 20)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  })
+  afterAll(() => new Promise((resolve) => server.close(resolve)))
+  afterEach(() => jest.restoreAllMocks())
+
+  it.each([
+    ['sanityClient', 'made-up-read-token'],
+    ['sanityClient', undefined],
+    ['liveSanityClient', 'made-up-read-token'],
+    ['liveSanityClient', undefined],
+  ])('%s gives up after 5 seconds (token: %s)', async (name, token) => {
+    delete process.env.SANITY_API_READ_TOKEN
+    if (token) process.env.SANITY_API_READ_TOKEN = token
+    const start = AbortSignal.timeout.bind(AbortSignal)
+    const timeout = jest
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation(() => start(200))
+    const client = loadClient(name)
+    const {port} = server.address() as AddressInfo
+    client.config({
+      apiHost: `http://127.0.0.1:${port}`,
+      useProjectHostname: false,
+    })
+    await expect(client.fetch('*')).rejects.toThrow(/timeout|aborted/)
+    expect(timeout).toHaveBeenCalledWith(5_000)
   })
 })
