@@ -16,6 +16,7 @@ export const StackBlitzIframe: React.FC<{
   const {data: stackblitz, status} = trpc.stackblitz.byExerciseSlug.useQuery({
     slug: router.query.lesson as string,
     type: exercise._type,
+    moduleSlug: module.slug.current,
   })
 
   const [isLoading, setIsLoading] = React.useState(true)

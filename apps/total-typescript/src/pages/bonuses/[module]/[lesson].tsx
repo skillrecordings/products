@@ -6,6 +6,7 @@ import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-vid
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getAllBonuses, getBonus} from '@/lib/bonuses'
+import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
 
 export const getStaticProps: GetStaticProps = async (context) => {
@@ -13,7 +14,8 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const exerciseSlug = params?.lesson as string
 
   const module = await getBonus(params?.module as string)
-  const lesson = await getExercise(exerciseSlug)
+  const {lessonId} = findInModule(module, {lesson: exerciseSlug})
+  const lesson = await getExercise(lessonId || exerciseSlug)
 
   if (!lesson) {
     return {

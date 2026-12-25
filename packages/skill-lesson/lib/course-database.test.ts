@@ -1,7 +1,7 @@
 import * as mysql from 'mysql2/promise'
 import {sanityClient} from '../utils/sanity-client'
 import {getLesson} from './lesson-resource'
-import {getModule} from './modules'
+import {getListedLessonId, getModule} from './modules'
 import {getSection} from './sections'
 import {modulesRouter} from '../trpc/routers/modules'
 
@@ -113,6 +113,16 @@ test('a module comes with its sections and lessons', async () => {
     sections: [{_id: 's', lessons: [{_id: 'l', _type: 'lesson'}]}],
     lessons: [{_id: 'l'}],
   })
+})
+
+test('names the lesson a module lists, if it can', async () => {
+  expect(await getListedLessonId('made-up', 'made-up')).toBe('l')
+  expect(await getListedLessonId('other', 'made-up')).toBeUndefined()
+  expect(await getListedLessonId('made-up', 'other')).toBeUndefined()
+  expect(await getListedLessonId('made-up')).toBeUndefined()
+  // saving progress shouldn't fail because of this
+  isDown()
+  expect(await getListedLessonId('made-up', 'made-up')).toBeUndefined()
 })
 
 test('a page with no section asks for nothing', async () => {

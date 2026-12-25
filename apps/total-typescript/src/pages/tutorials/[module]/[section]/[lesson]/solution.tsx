@@ -9,6 +9,7 @@ import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getSection} from '@/lib/sections'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import truncateMarkdown from 'markdown-truncate'
 
 export const getStaticProps: GetStaticProps = async (context) => {
@@ -17,7 +18,11 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const sectionSlug = params?.section as string
 
   const module = await getTutorial(params?.module as string)
-  const exercise = await getExercise(exerciseSlug)
+  const {sectionId, lessonId} = findInModule(module, {
+    section: sectionSlug,
+    lesson: exerciseSlug,
+  })
+  const exercise = await getExercise(lessonId || exerciseSlug)
 
   if (!exercise) {
     return {
@@ -25,7 +30,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
     }
   }
 
-  const section = await getSection(sectionSlug)
+  const section = await getSection(sectionId || sectionSlug)
   const solution = exercise.solution
   const solutionBodySerialized =
     typeof solution?.body === 'string' &&
