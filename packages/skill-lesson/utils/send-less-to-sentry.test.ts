@@ -103,6 +103,19 @@ describe('sendLessToSentry', () => {
     })
   })
 
+  it('cuts an address at the `#` too', () => {
+    const {request} = sendLessToSentry({
+      request: {
+        url: 'https://site.test/login#token=x',
+        headers: {referer: 'https://site.test/reset#token=x'},
+      },
+    })
+    expect(request).toEqual({
+      url: 'https://site.test/login',
+      headers: {referer: 'https://site.test/reset'},
+    })
+  })
+
   it('cuts addresses named in the error', () => {
     const text = 'request to https://api.test/v3/people?key=x&q=1 failed'
     const sent = sendLessToSentry({
