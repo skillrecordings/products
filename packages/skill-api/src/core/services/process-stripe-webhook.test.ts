@@ -154,6 +154,34 @@ describe('a purchase that could not be tagged in Kit', () => {
     expect(postSaleToSlack).toHaveBeenCalledTimes(1)
   })
 
+  it('waits 3 seconds at most for the job to be taken', async () => {
+    const {setImmediate} = globalThis
+    jest.useFakeTimers()
+    try {
+      let asked = () => {}
+      const retryEvent = new Promise<void>((resolve) => (asked = resolve))
+      send.mockImplementation(async (event: any) => {
+        if (event.name !== PURCHASE_TAGGING_FAILED_EVENT) return {ids: []}
+        asked()
+        return new Promise(() => {})
+      })
+      const answer = buy()
+      await retryEvent
+      jest.advanceTimersByTime(2_999)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(postSaleToSlack).not.toHaveBeenCalled()
+      jest.advanceTimersByTime(1)
+      await expect(answer).resolves.toEqual({status: 200, body: 'success!'})
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(postSaleToSlack).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledWith(
+      'Could not ask for the Kit tag again',
+      {purchaseId: 'purchase-1', error: expect.any(Error)},
+    )
+  })
+
   it('still finishes on a site with no jobs', async () => {
     delete process.env.INNGEST_EVENT_KEY
     await expect(buy()).resolves.toEqual({status: 200, body: 'success!'})
