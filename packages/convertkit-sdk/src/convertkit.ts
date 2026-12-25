@@ -1,6 +1,6 @@
 import isEmpty from 'lodash/isEmpty'
 import find from 'lodash/find'
-import fetch from 'node-fetch'
+import fetch, {type Response} from 'node-fetch'
 import {format} from 'date-fns'
 import first from 'lodash/first'
 import {z} from 'zod'
@@ -21,6 +21,31 @@ const errorFacts = (error: any) => ({
   name: error?.name,
   code: error?.code ?? error?.type,
 })
+
+/**
+ * Reads from Kit. These reads carry the secret or an email in the address, and
+ * node-fetch names the address in its errors. The caller gets an error without
+ * it, because a caller may log the error or hand it to a job runner.
+ */
+async function readKit<T>(
+  url: string,
+  read: (res: Response) => Promise<T>,
+): Promise<T> {
+  let status: number | undefined
+  try {
+    const res = await fetch(url)
+    status = res.status
+    return await read(res)
+  } catch (e) {
+    const {name, code} = errorFacts(e)
+    const facts = [code ?? name, status && `status ${status}`].filter(Boolean)
+    throw Object.assign(new Error(`Kit request failed: ${facts.join(', ')}`), {
+      name,
+      code,
+      status,
+    })
+  }
+}
 
 const TagSubscriberResponseSchema = z.object({
   subscription: z.object({
@@ -267,12 +292,13 @@ export async function subscribeToForm(options: {
 export const getSubscriberByEmail = async <T = {email: string}>(
   email: string,
 ): Promise<T | undefined> => {
-  const {subscribers} = await fetch(
+  const {subscribers} = await readKit(
     `${convertkitBaseUrl}/subscribers?${new URLSearchParams({
       email_address: email,
       api_secret: process.env.CONVERTKIT_API_SECRET ?? '',
     })}`,
-  ).then((response) => response.json())
+    (response) => response.json(),
+  )
 
   return first<T>(subscribers)
 }
@@ -280,14 +306,20 @@ export const getSubscriberByEmail = async <T = {email: string}>(
 export async function hasActiveConvertkitSubscription(email: string) {
   const secret = process.env.CONVERTKIT_API_SECRET
   if (!secret?.trim()) throw new Error('Kit lookup is not configured')
-  const response = await fetch(
+  const {status, body} = await readKit(
     `${convertkitBaseUrl.replace(/\/$/, '')}/subscribers?${new URLSearchParams({
       email_address: email,
       api_secret: secret,
     })}`,
+    async (response) => ({
+      status: response.status,
+      body: response.ok ? await response.json() : undefined,
+    }),
   )
-  if (!response.ok) throw new Error('Kit subscriber lookup failed')
-  const {subscribers} = await response.json()
+  if (!body) {
+    throw Object.assign(new Error('Kit subscriber lookup failed'), {status})
+  }
+  const {subscribers} = body
   if (!Array.isArray(subscribers))
     throw new Error('Invalid Kit lookup response')
   return subscribers.some(
@@ -308,10 +340,9 @@ export async function fetchSubscriber(convertkitId: string | number) {
 
   if (convertkitId) {
     const subscriberUrl = `${convertkitBaseUrl}/subscribers/${convertkitId}?api_secret=${process.env.CONVERTKIT_API_SECRET}`
-    subscriber = await fetch(subscriberUrl)
-      .then((res) => {
-        return res.ok ? res.json() : res.text()
-      })
+    subscriber = await readKit(subscriberUrl, (res) =>
+      res.ok ? res.json() : res.text(),
+    )
       .then((res: any) => {
         if (res === 'Retry Later') {
           throw Object.assign(new Error('convertkit-rate-limited'), {
@@ -335,7 +366,7 @@ export async function fetchSubscriber(convertkitId: string | number) {
     process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN ||
     process.env.CONVERTKIT_PUBLIC_TOKEN
   }`
-  const tags = await fetch(tagsApiUrl).then((res) => res.json())
+  const tags = await readKit(tagsApiUrl, (res) => res.json())
 
   return {...subscriber, tags}
 }

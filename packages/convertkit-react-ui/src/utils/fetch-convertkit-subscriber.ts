@@ -23,6 +23,15 @@ function getTokenFromCookieHeaders(serverCookies: string = '') {
   return getConvertkitId(parsedCookie)
 }
 
+/** An axios error holds the whole request, and the address holds the secret. */
+const withoutRequest = (error: any) => {
+  throw Object.assign(new Error(error?.message ?? 'Kit request failed'), {
+    name: error?.name,
+    code: error?.code,
+    status: error?.response?.status,
+  })
+}
+
 /**
  * @deprecated ☠️ use the convertkit-sdk package instead!
  * @param header
@@ -40,6 +49,7 @@ export default async function fetchConvertkitSubscriberFromServerCookie(
     subscriber = await convertkitAxios
       .get(`/subscribers/${convertkitId}?api_secret=${CONVERTKIT_API_SECRET}`)
       .then(({data}) => data.subscriber)
+      .catch(withoutRequest)
   }
 
   if (isEmpty(subscriber))
@@ -48,6 +58,7 @@ export default async function fetchConvertkitSubscriberFromServerCookie(
   const tags = await convertkitAxios
     .get(`/subscribers/${subscriber.id}/tags?api_key=${CONVERTKIT_TOKEN}`)
     .then(({data}) => data.tags)
+    .catch(withoutRequest)
 
   subscriber = {...subscriber, tags}
 
