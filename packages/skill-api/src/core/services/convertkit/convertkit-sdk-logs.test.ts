@@ -1,7 +1,7 @@
 import http from 'http'
 import type {AddressInfo} from 'net'
 
-type Sdk = typeof import('../../../../../convertkit-sdk/src/convertkit')
+type Sdk = typeof import('@skillrecordings/convertkit-sdk')
 
 let sdk: Sdk
 let server: http.Server
@@ -27,7 +27,7 @@ beforeAll(async () => {
   }`
   process.env.CONVERTKIT_API_SECRET = 'made-up-secret'
   process.env.CONVERTKIT_PUBLIC_TOKEN = 'made-up-key'
-  sdk = await import('../../../../../convertkit-sdk/src/convertkit')
+  sdk = await import('@skillrecordings/convertkit-sdk')
 })
 
 afterAll(() => new Promise((done) => server.close(done)))
