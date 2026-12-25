@@ -1,5 +1,6 @@
 import groq from 'groq'
 import {sanityClient} from '../utils/sanity-client'
+import {findInModule} from '../utils/find-in-module'
 import {type Execute, findInCourseDatabaseOr} from './course-database'
 import {z} from 'zod'
 import slugify from '@sindresorhus/slugify'
@@ -330,6 +331,24 @@ export const getModule = async (slug: string): Promise<any> =>
     (execute) => findDatabaseModule(execute, slug),
     () => findSanityModule(slug),
   )
+
+/**
+ * The id of the lesson this module lists under a slug, for lookups where the
+ * slug alone may name another lesson. Undefined when the module can't say.
+ */
+export const getListedLessonId = async (
+  lessonSlug: string,
+  moduleSlug?: string,
+): Promise<string | undefined> => {
+  if (!moduleSlug) return undefined
+  try {
+    const module = await getModule(moduleSlug)
+    return findInModule(module, {lesson: lessonSlug}).lessonId
+  } catch (error) {
+    console.error('[getListedLessonId] failed:', error)
+    return undefined
+  }
+}
 
 export const getModuleById = async (id: string) =>
   await sanityClient.fetch(

@@ -1,6 +1,7 @@
 jest.mock('@skillrecordings/database', () => ({getSdk: jest.fn()}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('../../lib/lesson-resource', () => ({getLesson: jest.fn()}))
+jest.mock('../../lib/modules', () => ({getListedLessonId: jest.fn()}))
 jest.mock('../../lib/module-progress', () => ({getModuleProgress: jest.fn()}))
 jest.mock('../../utils/sanity-client', () => ({
   sanityClient: {fetch: jest.fn()},
@@ -16,6 +17,7 @@ const {getToken} = require('next-auth/jwt')
 const {progressRouter} = require('./progress')
 const {signSubscriberCookie} = require('@skillrecordings/convertkit-sdk')
 const {getLesson} = require('../../lib/lesson-resource')
+const {getListedLessonId} = require('../../lib/modules')
 const {getModuleProgress} = require('../../lib/module-progress')
 const {sanityClient} = require('../../utils/sanity-client')
 
@@ -138,4 +140,32 @@ it('adds, toggles and clears progress for the authenticated user despite a signe
     if (previousEventKey !== undefined)
       process.env.INNGEST_EVENT_KEY = previousEventKey
   }
+})
+
+it('saves progress on the lesson that the module lists', async () => {
+  getToken.mockResolvedValue({sub: 'session-user'})
+  getListedLessonId.mockImplementation(async (_slug, moduleSlug) =>
+    moduleSlug ? `listed-by-${moduleSlug}` : undefined,
+  )
+  getLesson.mockImplementation(async (slug, listedId = 'first-with-slug') => ({
+    _id: listedId,
+    slug,
+  }))
+  const saved = jest.fn().mockResolvedValue({completedAt: null})
+  getSdk.mockReturnValue({
+    completeLessonProgressForUser: saved,
+    toggleLessonProgressForUser: saved,
+  })
+  const lessonSlug = 'shared'
+  const moduleSlug = 'workshop'
+
+  await caller(req).add({lessonSlug, moduleSlug})
+  await caller(req).toggle({lessonSlug, moduleSlug})
+  // a page loaded before this change sends no module
+  await caller(req).add({lessonSlug})
+  expect(saved.mock.calls.map(([{lessonId}]) => lessonId)).toEqual([
+    'listed-by-workshop',
+    'listed-by-workshop',
+    'first-with-slug',
+  ])
 })

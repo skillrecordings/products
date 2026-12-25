@@ -32,9 +32,9 @@ const sectionsQuery = groq`*[_type == "module" && moduleType == 'section'] | ord
 export const getAllSections = async () =>
   await sanityClient.fetch(sectionsQuery)
 
-export const getSection = async (slug: string) =>
+export const getSection = async (slugOrId: string) =>
   await sanityClient.fetch(
-    groq`*[_type == "section" && slug.current == $slug][0]{
+    groq`*[_type == "section" && (slug.current == $slugOrId || _id == $slugOrId)][0]{
         "id": _id,
         _type,
         title,
@@ -75,5 +75,5 @@ export const getSection = async (slug: string) =>
         "resources": resources[@->._type in ['linkResource']]->,
         "image": image.asset->url
     }`,
-    {slug: `${slug}`},
+    {slugOrId: `${slugOrId}`},
   )

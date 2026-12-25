@@ -200,7 +200,10 @@ export const CompleteAndContinueButton = React.forwardRef<
 
           if (!isLessonCompleted) {
             addProgressMutation.mutate(
-              {lessonSlug: router.query.lesson as string},
+              {
+                lessonSlug: router.query.lesson as string,
+                moduleSlug: module.slug.current,
+              },
               {
                 onSettled: (data, error, variables, context) => {
                   handleContinue({
@@ -442,7 +445,10 @@ const FinishedOverlay = () => {
                 lessonType: lesson._type,
               })
               addProgressMutation.mutate(
-                {lessonSlug: router.query.lesson as string},
+                {
+                  lessonSlug: router.query.lesson as string,
+                  moduleSlug: module.slug.current,
+                },
                 {
                   onSettled: (data, error, variables, context) => {
                     handlePlayFromBeginning({

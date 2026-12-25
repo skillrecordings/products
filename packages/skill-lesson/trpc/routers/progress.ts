@@ -5,6 +5,7 @@ import {getSdk} from '@skillrecordings/database'
 import {publicProcedure, router} from '../trpc.server'
 import {getToken, type JWT} from 'next-auth/jwt'
 import {getLesson} from '../../lib/lesson-resource'
+import {getListedLessonId} from '../../lib/modules'
 import {LESSON_COMPLETED_EVENT} from '../../inngest/events'
 import {Inngest} from 'inngest'
 import {getModuleProgress} from '../../lib/module-progress'
@@ -52,6 +53,18 @@ async function lessonProgressForSession(token: JWT | null) {
   }
 }
 
+/** Pass the module when it is known: two lessons can have the same slug. */
+const LessonInputSchema = z.object({
+  lessonSlug: z.string(),
+  moduleSlug: z.string().optional(),
+})
+
+const findLesson = async ({
+  lessonSlug,
+  moduleSlug,
+}: z.infer<typeof LessonInputSchema>) =>
+  await getLesson(lessonSlug, await getListedLessonId(lessonSlug, moduleSlug))
+
 function progressError(error: unknown) {
   console.error(error)
   return {error: error instanceof Error ? error.message : 'Unknown Error'}
@@ -59,13 +72,13 @@ function progressError(error: unknown) {
 
 export const progressRouter = router({
   add: publicProcedure
-    .input(z.object({lessonSlug: z.string()}))
+    .input(LessonInputSchema)
     .mutation(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
       const userId = sessionUserId(token)
       if (!token || !userId) return {error: 'sign in to save progress'}
       try {
-        const lesson = await getLesson(input.lessonSlug)
+        const lesson = await findLesson(input)
         await getSdk().completeLessonProgressForUser({
           userId,
           lessonId: lesson._id,
@@ -81,7 +94,7 @@ export const progressRouter = router({
       }
     }),
   toggle: publicProcedure
-    .input(z.object({lessonSlug: z.string(), moduleId: z.string().optional()}))
+    .input(LessonInputSchema.extend({moduleId: z.string().optional()}))
     .mutation(async ({ctx, input}) => {
       const token = await getToken({req: ctx.req})
       const userId = sessionUserId(token)
@@ -92,7 +105,7 @@ export const progressRouter = router({
         })
       }
       try {
-        const lesson = await getLesson(input.lessonSlug)
+        const lesson = await findLesson(input)
         const progress = await getSdk().toggleLessonProgressForUser({
           userId,
           lessonId: lesson._id,
@@ -100,6 +113,7 @@ export const progressRouter = router({
         })
         const moduleProgress = await getModuleProgress({
           moduleId: input.moduleId ?? '',
+          moduleSlug: input.moduleSlug,
           userId,
         })
         if (progress.completedAt) {

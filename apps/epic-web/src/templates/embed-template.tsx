@@ -100,6 +100,7 @@ const EmbedTemplate: React.FC<VideoEmbedPageProps> = ({
               onModuleEnded={async () => {
                 addProgressMutation.mutate({
                   lessonSlug: router.query.lesson as string,
+                  moduleSlug: module.slug.current,
                 })
               }}
             >
