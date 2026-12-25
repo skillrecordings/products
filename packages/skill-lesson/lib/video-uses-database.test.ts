@@ -146,6 +146,7 @@ beforeEach(() => {
   clearVideoUsesCache()
   destroy.mockClear()
   process.env.COURSE_BUILDER_DATABASE_URL = 'mysql://made-up'
+  process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF = 'true'
   jest
     .mocked(mysql.createConnection)
     .mockResolvedValue({execute, destroy} as any)
@@ -178,7 +179,7 @@ test.each([
   ['v-workshop', false, false, true],
   ['v-tip', true, true, true],
   ['v-list', true, true, true],
-  ['v-unused', true, true, true],
+  ['v-unused', false, false, true],
   ['v-copy', false, false, true],
   // any spelling of an id finds the same video, and the same answer
   ['v-mixed', false, true, true],

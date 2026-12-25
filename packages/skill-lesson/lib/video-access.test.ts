@@ -223,6 +223,9 @@ const dataset = [
   video('v-chapter-copy', {muxAsset: {muxPlaybackId: 'playback-v-chapter'}}),
   lesson('ws2-chapter-copy', 'v-chapter-copy'),
   video('v-tip-copy', {muxAsset: {muxPlaybackId: 'playback-v-tip'}}),
+  // a speaker's page finds this one by its slug
+  video('v-conference', {slug: {current: 'conf-interview-someone'}}),
+  video('v-unused-slug', {slug: {current: 'about-conf-interview-someone'}}),
   lesson('ws2-tip-copy', 'v-tip-copy'),
 
   ...[
@@ -373,6 +376,7 @@ beforeEach(() => {
   delete process.env.COURSE_BUILDER_DATABASE_URL
   delete process.env.DEFAULT_COUNTRY
   delete process.env.NEXT_PUBLIC_TUTORIALS_EMAIL_NOT_REQUIRED
+  process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF = 'true'
   jest.mocked(sanityClient.fetch).mockReset()
   jest.mocked(sanityClient.fetch).mockImplementation(runGroq as any)
   jest.spyOn(console, 'warn').mockImplementation(() => {})
@@ -399,7 +403,7 @@ const openToEveryone = [
   ['a tip that is not out yet', 'v-tip-new'],
   ['a lesson in no module that is also a tip', 'v-no-module-tip'],
   ['a book chapter', 'v-chapter'],
-  ['a video used by nothing', 'v-unused'],
+  ['a conference interview', 'v-conference'],
   ['a paid lesson that is also a tip', 'v-shared-with-tip'],
   ['the first lesson of a tutorial', 'v-tut-first'],
   ['the first lesson of a bonus', 'v-bonus-first'],
@@ -418,6 +422,8 @@ const openTo: [string, string, ViewerName[]][] = [
     'v-interview-elsewhere',
     workshopViewers,
   ],
+  ['a video used by nothing', 'v-unused', staff],
+  ['a video used by nothing, with a slug', 'v-unused-slug', staff],
   ['a lesson in no module', 'v-no-module', anyBuyer],
   ['a solution in no module', 'v-no-module-solution', anyBuyer],
   [
@@ -613,7 +619,7 @@ test('content that can no longer be read opens and locks nothing', async () => {
 
   // and it is asked again as soon as the content is back
   jest.mocked(sanityClient.fetch).mockImplementation(runGroq as any)
-  expect((await byId({}, {id: 'v-unused'})).muxPlaybackId).not.toBeNull()
+  expect((await byId({}, {id: 'v-first'})).muxPlaybackId).not.toBeNull()
   expect((await byId({}, {id: 'v-paid'})).muxPlaybackId).toBeNull()
 })
 
@@ -633,6 +639,15 @@ test.each(['drafts.v-paid', 'versions.r1.v-paid', 'DRAFTS.v-paid'])(
   },
 )
 
+test('a video used by nothing is open on a site that keeps none for staff', async () => {
+  delete process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF
+  jest.mocked(console.warn).mockClear()
+  expect(await whoCanWatch('v-unused')).toEqual(everyone)
+  expect(console.warn).toHaveBeenCalledWith(
+    '[canViewVideo] open: v-unused is used by nothing',
+  )
+})
+
 test('says which videos it left open or locked without a module', async () => {
   const logged = async (id: string, request: Request = {}) => {
     jest.mocked(console.warn).mockClear()
@@ -640,8 +655,14 @@ test('says which videos it left open or locked without a module', async () => {
     return jest.mocked(console.warn).mock.calls.map(([line]) => line)
   }
   expect(await logged('v-unused')).toEqual([
-    '[canViewVideo] open: v-unused is used by nothing',
+    '[canViewVideo] locked: v-unused is used by nothing',
   ])
+  expect(await logged('v-unused', viewers.admin)).toEqual([])
+  expect(await logged('v-unused', viewers.buyer)).toEqual([
+    '[canViewVideo] locked: v-unused is used by nothing',
+    '[canViewVideo] refused owner: video=v-unused modules=none products=p1 reason=used-by-nothing',
+  ])
+  expect(await logged('v-conference')).toEqual([])
   expect(await logged('v-no-module')).toEqual([
     '[canViewVideo] locked: v-no-module is only in lessons with no module',
   ])

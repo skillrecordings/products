@@ -81,6 +81,7 @@ export const logRefusal = ({
     )
 
     const getReason = () => {
+      if (uses.length === 0) return 'used-by-nothing'
       if (excuses.includes(null)) return 'unexplained'
       if (excuses.length) return list(excuses)
       if (!owned.length) return 'no-purchase'
