@@ -117,6 +117,7 @@ export const getInterview = async (slug: string) => {
     _updatedAt
   }`
   const response = await sanityClient.fetch(interviewQuery, {slug})
+  if (!response) return null
 
   return InterviewSchema.parse(response)
 }

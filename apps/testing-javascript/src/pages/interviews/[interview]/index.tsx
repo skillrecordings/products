@@ -17,7 +17,9 @@ export const USER_ID_QUERY_PARAM_KEY = 'learner'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const interviewSlug = params?.interview as string
-  const lesson: Lesson = await getInterview(interviewSlug)
+  const lesson: Lesson | null = await getInterview(interviewSlug)
+  if (!lesson) return {notFound: true, revalidate: 60}
+
   const module: Module = await getInterviewModule()
 
   return {
