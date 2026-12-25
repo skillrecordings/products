@@ -11,6 +11,11 @@ jest.mock('@skillrecordings/skill-lesson', () => {
   return {router: t.router, publicProcedure: t.procedure}
 })
 
+jest.mock('@skillrecordings/skill-lesson/lib/video-access', () => ({}))
+jest.mock('@skillrecordings/skill-lesson/lib/video-resources', () => ({}))
+jest.mock('@skillrecordings/skill-lesson/lib/viewer', () => ({}))
+jest.mock('../../lib/lesson-body', () => ({}))
+
 const fetchContent = jest.mocked(sanityClient.fetch as jest.Mock)
 
 test('the book asks only for what its exercise card shows', async () => {
