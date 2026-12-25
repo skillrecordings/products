@@ -1,4 +1,4 @@
-import {type VideoUseModule} from './video-uses'
+import {isGated, type VideoUse, type VideoUseModule} from './video-uses'
 import {type Viewer} from './viewer'
 
 type PurchasedModules = {
@@ -13,10 +13,13 @@ const list = (items: unknown[]) => unique(items).join(',') || 'none'
 const isActive = ({status}: {status?: string}) =>
   status === 'Valid' || status === 'Restricted'
 
-/** Why a purchase doesn't open a module it includes, or null if it should. */
+/**
+ * Why a purchase doesn't open a module it includes, or null if it should. With
+ * no module, why it doesn't count as a purchase at all.
+ */
 const getExcuse = (
   purchase: any,
-  module: VideoUseModule,
+  module: VideoUseModule | null,
   country: string,
 ): string | null => {
   if (!isActive(purchase)) {
@@ -27,7 +30,7 @@ const getExcuse = (
   if (purchase.bulkCouponId) return 'unclaimed-seat'
   if (
     purchase.status === 'Restricted' &&
-    (purchase.country !== country || module.moduleType === 'bonus')
+    (purchase.country !== country || module?.moduleType === 'bonus')
   ) {
     return 'region'
   }
@@ -42,17 +45,18 @@ const getExcuse = (
 export const logRefusal = ({
   viewer,
   videoId,
-  modules,
+  uses,
   purchasedModules = [],
 }: {
   viewer: Viewer
   videoId: string
-  modules: VideoUseModule[]
+  uses: VideoUse[]
   purchasedModules?: PurchasedModules
 }) => {
   try {
     if (!viewer.user) return
 
+    const modules = uses.flatMap((use) => use.modules.filter(isGated))
     const purchases = (viewer.user.purchases || []).filter(Boolean)
     const owned = purchases.filter(isActive)
 
@@ -70,26 +74,27 @@ export const logRefusal = ({
       )
 
     const excuses = purchases.flatMap((purchase) =>
-      modules
-        .filter((module) => includes(purchase.productId, module))
-        .map((module) => getExcuse(purchase, module, viewer.country)),
+      (modules.length
+        ? modules.filter((module) => includes(purchase.productId, module))
+        : [null]
+      ).map((module) => getExcuse(purchase, module, viewer.country)),
     )
 
     const getReason = () => {
       if (excuses.includes(null)) return 'unexplained'
       if (excuses.length) return list(excuses)
-      if (modules.length === 0) return 'video-in-no-module'
       if (!owned.length) return 'no-purchase'
       return owned.some(({productId}) => listedBy(productId).length === 0)
         ? 'product-lists-no-modules'
         : 'not-in-their-products'
     }
 
-    const who = excuses.includes(null)
-      ? 'owner of this module'
-      : owned.length
-      ? 'owner'
-      : 'signed in'
+    const who =
+      modules.length && excuses.includes(null)
+        ? 'owner of this module'
+        : owned.length
+        ? 'owner'
+        : 'signed in'
 
     console.warn(
       `[canViewVideo] refused ${who}: video=${videoId} modules=${list(

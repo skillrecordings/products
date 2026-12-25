@@ -14,19 +14,14 @@ import {isDraftId} from '../utils/draft-id'
 import {logRefusal} from './log-refusal'
 import {
   getVideoUses,
+  isGated,
   type Video,
   type VideoUse,
   type VideoUseModule,
 } from './video-uses'
 
-/** Module types whose lessons are free reading, not something you buy. */
-const OPEN_MODULE_TYPES = ['book', 'chapter']
-
 const isPublished = (state?: string | null) =>
   !state || state === 'published' || state === 'list-only'
-
-const isGated = (module: VideoUseModule) =>
-  !OPEN_MODULE_TYPES.includes(module.moduleType || '')
 
 const isPaid = (module: VideoUseModule) =>
   isGated(module) && module.moduleType !== 'tutorial'
@@ -40,10 +35,22 @@ const isTipOrTalk = ({lesson}: VideoUse) =>
 const isOnlyStray = (uses: VideoUse[]) =>
   uses.length > 0 && uses.every((use) => use.isStray)
 
+/** Whether they have a purchase they can use themselves, in this country. */
+const hasActivePurchase = ({user, country}: Viewer) =>
+  Boolean(
+    user?.purchases?.some(
+      (purchase) =>
+        purchase?.bulkCouponId === null &&
+        (purchase.status === 'Valid' ||
+          (purchase.status === 'Restricted' && purchase.country === country)),
+    ),
+  )
+
 /**
  * May this viewer watch a video with these uses? Yes if any one use is
  * something they may see, or if no use puts it behind a module at all. A
- * video that only stray lessons show is for staff.
+ * video that only stray lessons show is for staff and for anyone with a
+ * purchase: it may have left a course they bought.
  *
  * Another copy's use can let someone in, and can close a video that no page
  * shows. It never closes one that is shown openly.
@@ -62,7 +69,9 @@ export const canViewVideoUses = (
   if (isShownOpenly) return true
 
   const gatedModules = uses.flatMap((use) => use.modules.filter(isGated))
-  if (gatedModules.length === 0) return !isOnlyStray(uses) || can({})
+  if (gatedModules.length === 0) {
+    return !isOnlyStray(uses) || can({}) || hasActivePurchase(viewer)
+  }
 
   // A draft tutorial, or a draft with a free first lesson, must not open a
   // video that a published module sells.
@@ -131,7 +140,7 @@ export const canViewVideo = async (
       console.warn(
         `[canViewVideo] locked: ${video._id} is only in lessons with no module`,
       )
-      logRefusal({viewer, videoId: video._id, modules: []})
+      logRefusal({viewer, videoId: video._id, uses})
     }
     return canView
   }
@@ -156,12 +165,7 @@ export const canViewVideo = async (
   }
 
   if (!complete) throw new Error('Unable to check access to this video')
-  logRefusal({
-    viewer,
-    videoId: video._id,
-    modules: uses.flatMap((use) => use.modules.filter(isGated)),
-    purchasedModules,
-  })
+  logRefusal({viewer, videoId: video._id, uses, purchasedModules})
   return false
 }
 
