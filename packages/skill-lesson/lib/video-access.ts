@@ -31,9 +31,18 @@ const isBehindModule = (use: VideoUse) => use.modules.some(isGated)
 const isTipOrTalk = ({lesson}: VideoUse) =>
   lesson._type === 'tip' || lesson._type === 'talk'
 
-/** Shown by lessons that no module lists, and by nothing else. */
+const isPublishedTipOrTalk = (use: VideoUse) =>
+  isTipOrTalk(use) && isPublished(use.lesson.state)
+
+/**
+ * Shown by lessons that no module lists, and by nothing else that is out. An
+ * unpublished tip opens its own video, but not one of these.
+ */
 const isOnlyStray = (uses: VideoUse[]) =>
-  uses.length > 0 && uses.every((use) => use.isStray)
+  uses.some((use) => use.isStray) &&
+  uses.every(
+    (use) => use.isStray || (isTipOrTalk(use) && !isPublishedTipOrTalk(use)),
+  )
 
 /** Whether they have a purchase they can use themselves, in this country. */
 const hasActivePurchase = ({user, country}: Viewer) =>
@@ -54,10 +63,13 @@ const hasActivePurchase = ({user, country}: Viewer) =>
  *
  * Another copy's use can let someone in, and can close a video that no page
  * shows. It never closes one that is shown openly.
+ *
+ * With `complete` false some uses are missing, so a no may be wrong.
  */
 export const canViewVideoUses = (
   uses: VideoUse[],
   viewer: Viewer & {purchasedModules?: any[]},
+  complete = true,
 ): boolean => {
   const can = (input: {module?: any; lesson?: any; isSolution?: boolean}) =>
     getCurrentAbility({...viewer, ...input}).can('view', 'Content')
@@ -74,8 +86,9 @@ export const canViewVideoUses = (
   }
 
   // A draft tutorial, or a draft with a free first lesson, must not open a
-  // video that a published module sells.
-  const isSold = gatedModules.some((m) => isPaid(m) && isPublished(m.state))
+  // video that a published module sells, or may sell where we couldn't look.
+  const mayBeSold =
+    !complete || gatedModules.some((m) => isPaid(m) && isPublished(m.state))
 
   /** Access that comes from a purchase or a role, never from a free rule. */
   const canByPurchase = (_id: string, moduleType: string | null) =>
@@ -97,7 +110,7 @@ export const canViewVideoUses = (
         canByPurchase(id, module.moduleType),
       )
       if (hasPurchase) return true
-      if (isSold && !isPublished(module.state)) return false
+      if (mayBeSold && !isPublished(module.state)) return false
       if (can({module, lesson, isSolution})) return true
 
       return (
@@ -127,10 +140,8 @@ export const canViewVideo = async (
 
   const {uses, complete} = await getVideoUses(video)
   const hasGate = uses.some(isBehindModule)
-  const isPublishedTipOrTalk = uses.some(
-    (use) => isTipOrTalk(use) && isPublished(use.lesson.state),
-  )
-  if (!complete && !hasGate && !isPublishedTipOrTalk) {
+  const isTip = uses.some(isPublishedTipOrTalk)
+  if (!complete && !hasGate && !isTip) {
     throw new Error('Unable to check access to this video')
   }
 
@@ -146,22 +157,21 @@ export const canViewVideo = async (
   }
   if (uses.length === 0) {
     console.warn(`[canViewVideo] open: ${video._id} is used by nothing`)
-  } else if (
-    !isPublishedTipOrTalk &&
-    uses.every((use) => use.modules.length === 0)
-  ) {
+  } else if (!isTip && uses.every((use) => use.modules.length === 0)) {
     console.warn(
       `[canViewVideo] open: ${video._id} is in a lesson with no module`,
     )
   }
 
   // Most views are free, or an admin's. Load products only when they matter.
-  if (canViewVideoUses(uses, viewer)) return true
+  if (canViewVideoUses(uses, viewer, complete)) return true
 
   let purchasedModules: any[] = []
   if (viewer.user?.purchases?.length) {
     purchasedModules = await getPurchasedModules(viewer.user)
-    if (canViewVideoUses(uses, {...viewer, purchasedModules})) return true
+    if (canViewVideoUses(uses, {...viewer, purchasedModules}, complete)) {
+      return true
+    }
   }
 
   if (!complete) throw new Error('Unable to check access to this video')

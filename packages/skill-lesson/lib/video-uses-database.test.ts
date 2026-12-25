@@ -287,6 +287,38 @@ describe('when the database is down', () => {
   })
 
   test.each([
+    ['the free first lesson of a draft workshop', 'workshop', stranger],
+    ['a lesson in a draft tutorial', 'tutorial', subscriber],
+  ])('%s is an error until we can look', async (_n, moduleType, viewer) => {
+    const owned = {productId: 'p1', modules: [{_id: 'draft', moduleType}]}
+    const products = {hasContent: true, products: [owned]}
+    const modules = [
+      {
+        _id: 'draft',
+        moduleType,
+        state: 'draft',
+        lessons: [{_id: 'lesson'}],
+        sameSlugIds: [],
+      },
+    ]
+    mockSanity(sanityWorkshop({modules}), products)
+    await expect(canViewVideo(viewer, {_id: 'v'})).rejects.toThrow(
+      'Unable to check access',
+    )
+    // what someone bought still plays, draft or not
+    const purchases = [{productId: 'p1', status: 'Valid', bulkCouponId: null}]
+    const buyer = {...stranger, user: {name: null, purchases}} as any
+    await expect(canViewVideo(buyer, {_id: 'v'})).resolves.toBe(true)
+    await expect(canViewVideo(admin, {_id: 'v'})).resolves.toBe(true)
+
+    // nothing sells it, so it is free again once the database answers
+    jest
+      .mocked(mysql.createConnection)
+      .mockResolvedValue({execute, destroy} as any)
+    await expect(canViewVideo(viewer, {_id: 'v'})).resolves.toBe(true)
+  })
+
+  test.each([
     ['a video Sanity would refuse', sanityWorkshop()],
     ['a video Sanity knows nothing about', emptySanity],
   ])('%s is an error, not a refusal', async (_name, content) => {

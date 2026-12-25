@@ -157,6 +157,12 @@ const dataset = [
   {...lesson('tip-shared', 'v-shared-with-tip'), _type: 'tip'},
   {...lesson('talk', 'v-talk'), _type: 'talk', state: 'published'},
   lesson('no-module', 'v-no-module', {visibility: 'public'}),
+  // tips that are not out yet, one with a video that left a course
+  {...lesson('tip-new', 'v-tip-new'), _type: 'tip', state: 'processing'},
+  lesson('no-module-tip-new', 'v-no-module-tip-new'),
+  {...lesson('tip-new-2', 'v-no-module-tip-new'), _type: 'tip', state: 'draft'},
+  lesson('no-module-tip', 'v-no-module-tip'),
+  {...lesson('tip-2', 'v-no-module-tip'), _type: 'tip', state: 'published'},
   lesson('no-module-solution', 'v-none', {
     _type: 'exercise',
     resources: [
@@ -235,6 +241,9 @@ const dataset = [
     'v-tip',
     'v-talk',
     'v-no-module',
+    'v-tip-new',
+    'v-no-module-tip-new',
+    'v-no-module-tip',
     'v-no-module-solution',
     'v-section-no-module',
     'v-interview-elsewhere',
@@ -368,6 +377,8 @@ const openToEveryone = [
   ['a public lesson', 'v-public'],
   ['a tip', 'v-tip'],
   ['a talk', 'v-talk'],
+  ['a tip that is not out yet', 'v-tip-new'],
+  ['a lesson in no module that is also a tip', 'v-no-module-tip'],
   ['a book chapter', 'v-chapter'],
   ['a video used by nothing', 'v-unused'],
   ['a paid lesson that is also a tip', 'v-shared-with-tip'],
@@ -390,6 +401,11 @@ const openTo: [string, string, ViewerName[]][] = [
   ],
   ['a lesson in no module', 'v-no-module', anyBuyer],
   ['a solution in no module', 'v-no-module-solution', anyBuyer],
+  [
+    'a lesson in no module that is also a tip not out yet',
+    'v-no-module-tip-new',
+    anyBuyer,
+  ],
   ['a lesson in a section in no module', 'v-section-no-module', anyBuyer],
   ['an unused copy of a paid lesson', 'v-paid-copy', workshopViewers],
   ['a lesson in a module with a twin', 'v-twin-second', workshopViewers],
@@ -414,6 +430,20 @@ test.each(openToEveryone)('%s is open to everyone', async (_name, id) => {
 
 test.each(openTo)('%s is open only to those with it', async (_n, id, who) => {
   expect((await whoCanWatch(id)).sort()).toEqual([...who].sort())
+})
+
+test('an interview in no module is open only to anyone who bought', async () => {
+  // a site without the module that shows every interview
+  const others = dataset.filter(({_id}) => _id !== 'expert-interviews-module')
+  jest
+    .mocked(sanityClient.fetch)
+    .mockImplementation((async (query: string, params: any = {}) =>
+      (
+        await evaluate(parse(query, {params}), {dataset: others, params})
+      ).get()) as any)
+  expect((await whoCanWatch('v-interview')).sort()).toEqual(
+    [...anyBuyer].sort(),
+  )
 })
 
 test('a refusal keeps the shape and gives nothing to play or read', async () => {
