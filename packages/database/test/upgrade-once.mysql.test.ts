@@ -71,6 +71,10 @@ const stripe = {
   },
 }
 
+type Intercept = (params: any, next: any) => Promise<unknown>
+/** Stands between the app and the database, to order two deliveries exactly. */
+let intercept: Intercept | undefined
+
 let app: Awaited<ReturnType<typeof load>>
 
 async function load() {
@@ -104,6 +108,9 @@ async function load() {
   fromApi('@skillrecordings/stripe-sdk').defaultContext.stripe = stripe
 
   const {prisma} = fromApi('@skillrecordings/database')
+  prisma.$use((params: any, next: any) =>
+    intercept ? intercept(params, next) : next(params),
+  )
   const {StripeProvider, defaultPaymentOptions} = fromApi(
     '@skillrecordings/commerce-server',
   )
@@ -239,6 +246,7 @@ before(async () => {
 after(() => app?.prisma.$disconnect())
 
 beforeEach(() => {
+  intercept = undefined
   sent.length = 0
   errors.length = 0
 })
@@ -395,3 +403,119 @@ test(
     assert.deepEqual(sent, [])
   },
 )
+
+const isRead = ({action}: any) => action.startsWith('find')
+const isSave = ({model, action}: any) =>
+  model === 'Purchase' && action === 'create'
+
+test(
+  'a save that fails while the same payment is being saved',
+  {skip},
+  async () => {
+    const email = 'overlap@example.test'
+    const old = await restrictedBuyer(email)
+    const {redirect} = await lift(email, old.id)
+
+    // The save fails, and after the next read the other delivery finishes.
+    let failed = false
+    intercept = async (params, next) => {
+      if (isSave(params)) {
+        failed = true
+        throw new Error('connection lost')
+      }
+      const result = await next(params)
+      if (failed && isRead(params)) {
+        intercept = undefined
+        assert.deepEqual(await app.pay(redirect), success)
+      }
+      return result
+    }
+    assert.deepEqual(await app.pay(redirect), success)
+    assert.equal(intercept, undefined)
+    assert.equal((await app.purchaseFor(redirect)).upgradedFromId, old.id)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(sent, [])
+  },
+)
+
+test('no refund is decided on a read that failed', {skip}, async () => {
+  const email = 'unread@example.test'
+  const old = await restrictedBuyer(email)
+  const {redirect} = await lift(email, old.id)
+
+  let failed = false
+  intercept = async (params, next) => {
+    if (isSave(params)) {
+      const original = intercept
+      intercept = undefined
+      assert.deepEqual(await app.pay(redirect), success)
+      intercept = original
+      failed = true
+      throw new Error('connection lost')
+    }
+    if (failed && isRead(params) && params.model === 'MerchantCharge')
+      throw new Error('cannot read')
+    return await next(params)
+  }
+  await assert.rejects(app.pay(redirect), /cannot read/)
+  assert.deepEqual(sent, [])
+  intercept = undefined
+  assert.deepEqual(await app.pay(redirect), success)
+  assert.deepEqual(sent, [])
+})
+
+test(
+  'a save that fails for another reason is tried again',
+  {skip},
+  async () => {
+    const email = 'again@example.test'
+    const old = await restrictedBuyer(email)
+    const upgrade = await lift(email, old.id)
+    const ordinary = await app.checkout(undefined, {productId: 'course'})
+    for (const {redirect} of [upgrade, ordinary]) {
+      intercept = async (params, next) => {
+        if (isSave(params)) throw new Error('connection lost')
+        return await next(params)
+      }
+      await assert.rejects(app.pay(redirect), /connection lost/)
+      intercept = undefined
+      assert.equal(await app.purchaseFor(redirect), null)
+      assert.deepEqual(await app.pay(redirect), success)
+      assert.equal((await app.purchaseFor(redirect)).status, 'Valid')
+    }
+    assert.deepEqual(errors, [])
+    assert.deepEqual(sent, [])
+  },
+)
+
+test(
+  'a refund that arrives while its upgrade is being saved',
+  {skip},
+  async () => {
+    const email = 'early-refund@example.test'
+    const old = await restrictedBuyer(email)
+    const {redirect} = await lift(email, old.id)
+    intercept = async (params, next) => {
+      const result = await next(params)
+      if (isRead(params)) {
+        intercept = undefined
+        assert.deepEqual(await app.pay(redirect), success)
+      }
+      return result
+    }
+    await assert.rejects(app.refund(redirect), /no-purchase-found-for-charge/)
+    assert.deepEqual(await app.refund(redirect), success)
+    assert.equal((await app.purchaseFor(redirect)).status, 'Refunded')
+  },
+)
+
+test('a team gets its seats', {skip}, async () => {
+  const {redirect} = await app.checkout(undefined, {
+    productId: 'course',
+    quantity: 3,
+  })
+  assert.deepEqual(await app.pay(redirect), success)
+  const {bulkCouponId} = await app.purchaseFor(redirect)
+  const seats = await app.prisma.coupon.findUnique({where: {id: bulkCouponId}})
+  assert.equal(seats.maxUses, 3)
+})

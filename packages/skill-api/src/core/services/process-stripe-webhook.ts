@@ -389,6 +389,7 @@ export const processStripeWebhook = async (
   const {
     updatePurchaseStatusForCharge,
     getUpgradedPurchaseIds,
+    getPurchaseForStripeCharge,
     findOrCreateUser,
     transferPurchasesToNewUser,
   } = getSdk()
@@ -564,12 +565,14 @@ export const processStripeWebhook = async (
         }
       }
       // The refund of a paid upgrade that couldn't be saved, so there is no
-      // purchase to update.
+      // purchase to update. Look for one again last: it may have been saved
+      // since, and then Stripe must send this refund again.
       const upgradedFrom = eventObject.metadata?.upgradedFromPurchaseId
       if (
         String(error?.message).startsWith(NO_PURCHASE_FOUND_FOR_CHARGE) &&
         upgradedFrom &&
-        (await getUpgradedPurchaseIds([upgradedFrom])).length > 0
+        (await getUpgradedPurchaseIds([upgradedFrom])).length > 0 &&
+        !(await getPurchaseForStripeCharge(chargeId))
       ) {
         return {status: 200, body: 'not handled: upgrade was never saved'}
       }

@@ -29,21 +29,23 @@ const refuseCheckout = (
 </html>`,
 })
 
-const supportLink = () => {
+const contactSupport = () => {
   const email = process.env.NEXT_PUBLIC_SUPPORT_EMAIL
-  return `<a href="mailto:${email}">${email}</a>`
+  return email
+    ? `email <a href="mailto:${email}">${email}</a>`
+    : 'reply to any email you have had from us'
 }
 
 export const alreadyUpgraded = () =>
   refuseCheckout(
     409,
     'We can sort this out by email',
-    `You haven't been charged. This purchase was already upgraded once, and our checkout can't do it a second time. Email ${supportLink()} and we'll take care of it.`,
+    `You haven't been charged. This purchase was already upgraded once, and our checkout can't do it a second time. To sort it out, ${contactSupport()}.`,
   )
 
 export const upgradeNotChecked = () =>
   refuseCheckout(
     503,
     "That didn't work",
-    `You haven't been charged. We couldn't start your upgrade just now. Go back and try again in a minute. If it still doesn't work, email ${supportLink()}.`,
+    `You haven't been charged. We couldn't start your upgrade just now. Go back and try again in a minute. If it still doesn't work, ${contactSupport()}.`,
   )
