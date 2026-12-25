@@ -1,7 +1,8 @@
 // HOW TO USE:
 // sanity exec scripts/transcript-fix.ts --with-user-token -- --report "scripts/qa-reports/<filename>.json"
 //
-// Required env vars: MUX_TOKEN_ID, MUX_TOKEN_SECRET, OPENAI_API_KEY, DEEPGRAM_API_KEY
+// Required env vars: MUX_TOKEN_ID, MUX_TOKEN_SECRET, OPENAI_API_KEY, DEEPGRAM_API_KEY,
+// NEXTAUTH_SECRET (the production value: it signs the subtitle address Mux fetches)
 // These are loaded from .env via dotenv-flow.
 
 import {getCliClient} from 'sanity/cli'
@@ -10,6 +11,7 @@ import Mux from '@mux/mux-node'
 import OpenAI from 'openai'
 import * as fs from 'fs'
 import * as path from 'path'
+import {signedSrtUrl} from '../src/lib/srt-url'
 
 // Load .env files (sanity exec does not auto-load them)
 import dotenv from 'dotenv-flow'
@@ -403,7 +405,7 @@ async function processVideoResource(
         }
 
         await Video.Assets.createTrack(muxAssetId, {
-          url: `https://www.epicweb.dev/api/videoResource/${entry._id}/srt`,
+          url: signedSrtUrl('https://www.epicweb.dev', entry._id),
           type: 'text',
           text_type: 'subtitles',
           closed_captions: false,

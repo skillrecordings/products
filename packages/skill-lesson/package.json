@@ -140,6 +140,7 @@
     "@shikijs/rehype": "^1.1.7",
     "@types/nprogress": "^0.2.0",
     "@types/shortid": "^0.0.29",
-    "@types/uuid": "^9.0.2"
+    "@types/uuid": "^9.0.2",
+    "groq-js": "1.12.0"
   }
 }

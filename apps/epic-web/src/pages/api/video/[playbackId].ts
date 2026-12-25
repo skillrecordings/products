@@ -1,5 +1,9 @@
 import {NextApiRequest, NextApiResponse} from 'next'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
+import {getViewer} from '@skillrecordings/skill-lesson/lib/viewer'
+import {getToken} from 'next-auth/jwt'
+import {loadUserForToken} from 'lib/users'
 import * as mysql from 'mysql2/promise'
 import groq from 'groq'
 import {z} from 'zod'
@@ -83,6 +87,8 @@ export default async function handler(
     return res.status(405).json({error: 'Method not allowed'})
   }
 
+  res.setHeader('Cache-Control', 'private, no-store')
+
   const playbackId = req.query.playbackId as string
 
   if (!playbackId) {
@@ -91,7 +97,8 @@ export default async function handler(
 
   try {
     // 1. Validate playbackId exists in database or Sanity
-    let videoResourceFound = false
+    // The same recording can be stored in both, so collect every id.
+    const videoResourceIds: string[] = []
     let sanityVideoResourceFound = false
     // Check database first if URL is configured
     if (process.env.COURSE_BUILDER_DATABASE_URL) {
@@ -99,28 +106,11 @@ export default async function handler(
       try {
         connection = await mysql.createConnection(access)
 
-        // DEBUG: Print all video resources
-        const [allVideos] = await connection.execute(
-          'SELECT id, JSON_EXTRACT(fields, "$.muxPlaybackId") as muxPlaybackId FROM zEW_ContentResource WHERE type = ? AND deletedAt IS NULL LIMIT 10',
-          ['videoResource'],
-        )
-        console.log('[video API] All video resources:', allVideos)
-
         const [rows] = await connection.execute(
           'SELECT id FROM zEW_ContentResource WHERE type = ? AND deletedAt IS NULL AND JSON_EXTRACT(fields, "$.muxPlaybackId") = ?',
           ['videoResource', playbackId],
         )
-        console.log(
-          '[video API] Matching rows for playbackId',
-          playbackId,
-          ':',
-          rows,
-        )
-
-        if (Array.isArray(rows) && rows.length > 0) {
-          videoResourceFound = true
-          sanityVideoResourceFound = false
-        }
+        videoResourceIds.push(...(rows as {id: string}[]).map(({id}) => id))
 
         await connection.end()
         connection = null
@@ -132,25 +122,31 @@ export default async function handler(
       }
     }
 
-    // Fall back to Sanity if not found in database
-    if (!videoResourceFound) {
-      const sanityResource = await sanityClient.fetch(
-        groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId][0]{
-         _id,
-         "muxPlaybackId": muxAsset.muxPlaybackId
-       }`,
-        {
-          playbackId,
-        },
-      )
-      if (sanityResource) {
-        videoResourceFound = true
-        sanityVideoResourceFound = true
-      }
+    const sanityIds: string[] = await sanityClient.fetch(
+      groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId]._id`,
+      {playbackId},
+    )
+    // The database says which Mux account to ask, when it has the video.
+    if (videoResourceIds.length === 0 && sanityIds.length > 0) {
+      sanityVideoResourceFound = true
+    }
+    videoResourceIds.push(...sanityIds)
+
+    if (videoResourceIds.length === 0) {
+      return res.status(404).json({error: 'Video not found'})
     }
 
-    if (!videoResourceFound) {
-      return res.status(404).json({error: 'Video not found'})
+    // A playback id alone doesn't earn a download address.
+    const deviceToken = req.headers.authorization?.split(' ')[1]
+    const user = await loadUserForToken({
+      token: await getToken({req}),
+      deviceToken,
+    })
+    const viewer = {...(await getViewer(req)), ...(user && {user})}
+    if (!(await canViewVideo(viewer, ...videoResourceIds))) {
+      return res
+        .status(user ? 403 : 401)
+        .json({error: 'You do not have access to this video'})
     }
 
     // 2. Fetch from Mux: playback-ids endpoint

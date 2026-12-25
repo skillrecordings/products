@@ -9,3 +9,8 @@ export const VideoResourceSchema = z.object({
 })
 
 export type VideoResource = z.infer<typeof VideoResourceSchema>
+
+/** As sent to a viewer. No playback id means they may not watch it. */
+export type ViewerVideoResource = Omit<VideoResource, 'muxPlaybackId'> & {
+  muxPlaybackId?: string | null
+}

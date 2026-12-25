@@ -1,5 +1,9 @@
 import {NextApiRequest, NextApiResponse} from 'next'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
+import {getViewer} from '@skillrecordings/skill-lesson/lib/viewer'
+import {getToken} from 'next-auth/jwt'
+import {loadUserForToken} from '@/lib/users'
 import {prisma} from '@skillrecordings/database'
 import groq from 'groq'
 import {z} from 'zod'
@@ -75,6 +79,8 @@ export default async function handler(
     return res.status(405).json({error: 'Method not allowed'})
   }
 
+  res.setHeader('Cache-Control', 'private, no-store')
+
   const playbackId = req.query.playbackId as string
 
   if (!playbackId) {
@@ -83,7 +89,8 @@ export default async function handler(
 
   try {
     // 1. Validate playbackId exists in database or Sanity
-    let videoResourceFound = false
+    // The same recording can be stored in both, so collect every id.
+    const videoResourceIds: string[] = []
 
     // Check database first
     const dbResource = await prisma.contentResource.findFirst({
@@ -99,27 +106,30 @@ export default async function handler(
     })
 
     if (dbResource) {
-      videoResourceFound = true
+      videoResourceIds.push(dbResource.id)
     }
 
-    // Fall back to Sanity if not found in database
-    if (!videoResourceFound) {
-      const sanityResource = await sanityClient.fetch(
-        groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId][0]{
-          _id,
-          "muxPlaybackId": muxAsset.muxPlaybackId
-        }`,
-        {
-          playbackId,
-        },
-      )
-      if (sanityResource) {
-        videoResourceFound = true
-      }
-    }
+    const sanityIds: string[] = await sanityClient.fetch(
+      groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId]._id`,
+      {playbackId},
+    )
+    videoResourceIds.push(...sanityIds)
 
-    if (!videoResourceFound) {
+    if (videoResourceIds.length === 0) {
       return res.status(404).json({error: 'Video not found'})
+    }
+
+    // A playback id alone doesn't earn a download address.
+    const deviceToken = req.headers.authorization?.split(' ')[1]
+    const user = await loadUserForToken({
+      token: await getToken({req}),
+      deviceToken,
+    })
+    const viewer = {...(await getViewer(req)), ...(user && {user})}
+    if (!(await canViewVideo(viewer, ...videoResourceIds))) {
+      return res
+        .status(user ? 403 : 401)
+        .json({error: 'You do not have access to this video'})
     }
 
     // 2. Fetch from Mux: playback-ids endpoint
