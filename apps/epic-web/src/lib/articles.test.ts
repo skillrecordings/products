@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import {sanityClient} from '../utils/sanity-client'
 import * as mysql from 'mysql2/promise'
-import {getAllArticles} from './articles'
+import {getAllArticles, getArticle} from './articles'
 
 jest.mock('mysql2/promise', () => ({createConnection: jest.fn()}))
 jest.mock('../utils/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
@@ -42,4 +42,35 @@ test('and when Sanity fails', async () => {
     .mockRejectedValue(new Error('no'))
   await expect(getAllArticles()).rejects.toThrow('no')
   expect(end).toHaveBeenCalledTimes(1)
+})
+
+const withVisibility = (visibility?: string) => ({
+  ...article,
+  id: visibility || 'old',
+  fields: {...article.fields, visibility},
+})
+
+test('the list leaves out unlisted and private articles, and still loads', async () => {
+  execute
+    .mockReset()
+    .mockResolvedValue([[]])
+    .mockResolvedValueOnce([
+      ['unlisted', 'private', 'public', undefined].map(withVisibility),
+    ])
+  const ids = (await getAllArticles()).map(({_id}) => _id)
+  expect(ids).toEqual(['public', 'old'])
+})
+
+test.each([
+  ['public', 'public'],
+  ['unlisted', 'unlisted'],
+  [undefined, 'old'],
+  ['private', undefined],
+])('by slug, an article that is %s gives %s', async (visibility, id) => {
+  jest.mocked(sanityClient.fetch as jest.Mock).mockResolvedValue(null)
+  execute
+    .mockReset()
+    .mockResolvedValue([[]])
+    .mockResolvedValueOnce([[withVisibility(visibility)]])
+  expect((await getArticle('an-article'))?._id).toBe(id)
 })
