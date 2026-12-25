@@ -14,15 +14,13 @@ import {
   subscriberCookieName,
 } from '@skillrecordings/convertkit-sdk'
 import {getProducts} from '@skillrecordings/skill-lesson/lib/products'
-import {
-  getVideoForViewer,
-  withoutTranscripts,
-} from '@skillrecordings/skill-lesson/lib/video-access'
+import {getVideoForViewer} from '@skillrecordings/skill-lesson/lib/video-access'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import {getWorkshop} from 'lib/workshops'
 import {ParsedUrlQuery} from 'querystring'
 import {getTutorial} from 'lib/tutorials'
 import {getTip} from 'lib/tips.server'
+import {getPageLesson} from 'lib/lesson-body'
 import {Exercise} from '@skillrecordings/skill-lesson/schemas/exercise'
 import {getBonus} from 'lib/bonuses'
 import {getTalk} from 'lib/talks'
@@ -122,10 +120,10 @@ export const getPropsForEmbed = async (
   return {
     module,
     section,
-    lesson: withoutTranscripts(lesson),
+    lesson: getPageLesson(lesson),
     product,
     isSolution,
-    solution: withoutTranscripts(solution),
+    solution: getPageLesson(solution),
     videoResourceId,
     videoResource,
     theme,

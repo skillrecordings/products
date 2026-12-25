@@ -16,6 +16,7 @@ import {bonusesRouter} from 'trpc/routers/bonuses'
 import {confRouter} from './conf'
 import {epicProductsRouter} from './epic-products'
 import {ctaRouter} from './cta'
+import {exercisesRouter} from './exercises'
 
 export const appRouter = mergeRouters(
   router({
@@ -32,6 +33,7 @@ export const appRouter = mergeRouters(
     conf: confRouter,
     epicProducts: epicProductsRouter,
     cta: ctaRouter,
+    exercises: exercisesRouter,
   }),
   skillLessonRouter,
 )

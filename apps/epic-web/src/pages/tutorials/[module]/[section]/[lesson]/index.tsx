@@ -3,11 +3,11 @@ import ExerciseTemplate from 'templates/exercise-template'
 import {GetStaticPaths, GetStaticProps} from 'next'
 import {getAllTutorials, getTutorial} from 'lib/tutorials'
 import {getExercise} from 'lib/exercises'
+import {getPageLesson, serializeBodyPreview} from 'lib/lesson-body'
 import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getSection} from 'lib/sections'
-import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import * as Sentry from '@sentry/nextjs'
 
@@ -31,27 +31,10 @@ export const getStaticProps: GetStaticProps = async (context) => {
     return {notFound: true, revalidate: 60}
   }
 
-  const lessonBodySerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(lesson.body, {
-      syntaxHighlighterOptions: {
-        theme: 'material-palenight',
-        showCopyButton: true,
-      },
-    }))
-  const lessonBodyPreviewSerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(lesson.body.substring(0, 300), {
-      syntaxHighlighterOptions: {
-        theme: 'material-palenight',
-      },
-    }))
-
   return {
     props: {
-      lesson,
-      lessonBodySerialized,
-      lessonBodyPreviewSerialized,
+      lesson: getPageLesson(lesson),
+      lessonBodyPreviewSerialized: await serializeBodyPreview(lesson.body),
       module,
       section,
       transcript: lesson.transcript || lesson.legacyTranscript,
@@ -85,7 +68,6 @@ export const getStaticPaths: GetStaticPaths = async (context) => {
 
 const ExercisePage: React.FC<any> = ({
   lesson,
-  lessonBodySerialized,
   lessonBodyPreviewSerialized,
   module,
   section,
@@ -99,7 +81,6 @@ const ExercisePage: React.FC<any> = ({
           <ExerciseTemplate
             workshopApp={module.workshopApp}
             transcript={transcript}
-            lessonBodySerialized={lessonBodySerialized}
             lessonBodyPreviewSerialized={lessonBodyPreviewSerialized}
           />
         </VideoResourceProvider>
