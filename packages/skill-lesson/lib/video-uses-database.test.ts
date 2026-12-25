@@ -28,6 +28,11 @@ const rows = [
   row('v-workshop', 'videoResource'),
   row('v-tip', 'videoResource'),
   row('v-list', 'videoResource'),
+  row('v-private-tip', 'videoResource'),
+  row('v-private-article', 'videoResource'),
+  row('v-unlisted-tip', 'videoResource'),
+  row('v-sold-private-tip', 'videoResource'),
+  row('v-private-and-public', 'videoResource'),
   row('v-unused', 'videoResource'),
   row('V-Mixed', 'videoResource'),
   row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
@@ -42,6 +47,10 @@ const rows = [
   row('workshop-section', 'section'),
   row('workshop-lesson', 'lesson', {visibility: 'public'}),
   row('tip', 'post', {postType: 'tip', state: 'published'}),
+  row('private-tip', 'post', {postType: 'tip', visibility: 'private'}),
+  row('private-article', 'post', {postType: 'article', visibility: 'private'}),
+  row('unlisted-tip', 'post', {postType: 'tip', visibility: 'unlisted'}),
+  row('sold-private-tip', 'post', {postType: 'tip', visibility: 'private'}),
   row('list', 'list'),
   row('list-post', 'post'),
   row('draft-post', 'post', {state: 'draft'}),
@@ -69,6 +78,14 @@ const edges = [
   ['v-tip', 'tip'],
   ['list-post', 'list'],
   ['v-list', 'list-post'],
+  ['private-tip', 'list'],
+  ['v-private-tip', 'private-tip'],
+  ['v-private-article', 'private-article'],
+  ['v-unlisted-tip', 'unlisted-tip'],
+  ['sold-private-tip', 'workshop-section'],
+  ['v-sold-private-tip', 'sold-private-tip'],
+  ['v-private-and-public', 'private-tip'],
+  ['v-private-and-public', 'tip'],
 ]
 /** Compares like `utf8mb4_0900_ai_ci`: letter case and accents don't count. */
 const fold = (text: string) =>
@@ -179,6 +196,11 @@ test.each([
   ['v-workshop', false, false, true],
   ['v-tip', true, true, true],
   ['v-list', true, true, true],
+  ['v-private-tip', false, false, true],
+  ['v-private-article', false, false, true],
+  ['v-unlisted-tip', true, true, true],
+  ['v-sold-private-tip', false, false, true],
+  ['v-private-and-public', true, true, true],
   ['v-unused', false, false, true],
   // nothing shows it, but it is another copy of `v-gated`
   ['v-copy', false, true, true],
@@ -211,6 +233,9 @@ test.each([
   // in no module
   ['published-post', false, true, true, true],
   ['draft-post', false, false, false, false],
+  ['private-tip', false, false, false, true],
+  ['private-article', false, false, false, true],
+  ['unlisted-tip', false, true, true, true],
 ])(
   'the text of %s, solution %s: stranger %s, subscriber %s, admin %s',
   async (id, isSolution, ...expected) => {
@@ -221,6 +246,24 @@ test.each([
     ]).toEqual(expected)
   },
 )
+
+test('a private tip in a workshop opens for the people who bought it', async () => {
+  const purchases = [{productId: 'p1', status: 'Valid', bulkCouponId: null}]
+  const buyer = {...stranger, user: {name: null, purchases}} as any
+  const modules = [{_id: 'workshop', moduleType: 'workshop'}]
+  const products = [{productId: 'p1', modules}]
+  mockSanity(emptySanity, {hasContent: true, products})
+  await expect(canView(buyer, 'v-sold-private-tip')).resolves.toBe(true)
+  await expect(canView(buyer, 'v-private-tip')).resolves.toBe(false)
+})
+
+test('a lesson that left its course does not open a private tip to strangers', async () => {
+  const stray = {_id: 'stray', _type: 'lesson', isDirect: true}
+  const lessons = [{...stray, modules: [], sections: []}]
+  mockSanity({...emptySanity, lessons})
+  await expect(canView(stranger, 'v-private-tip')).resolves.toBe(false)
+  await expect(canView(admin, 'v-private-tip')).resolves.toBe(true)
+})
 
 test('only lessons have text to ask for', async () => {
   for (const id of [

@@ -36,6 +36,9 @@ const isTipOrTalk = ({lesson}: VideoUse) =>
 const isPublishedTipOrTalk = (use: VideoUse) =>
   isTipOrTalk(use) && isPublished(use.lesson.state)
 
+const isOnlyPrivate = (uses: VideoUse[]) =>
+  uses.length > 0 && uses.every((use) => use.isPrivate)
+
 /**
  * Shown by lessons that no module lists, and by nothing else that is out. An
  * unpublished tip opens its own video, but not one of these.
@@ -43,7 +46,10 @@ const isPublishedTipOrTalk = (use: VideoUse) =>
 const isOnlyStray = (uses: VideoUse[]) =>
   uses.some((use) => use.isStray) &&
   uses.every(
-    (use) => use.isStray || (isTipOrTalk(use) && !isPublishedTipOrTalk(use)),
+    (use) =>
+      use.isStray ||
+      use.isPrivate ||
+      (isTipOrTalk(use) && !isPublishedTipOrTalk(use)),
   )
 
 /** Whether they have a purchase they can use themselves, in this country. */
@@ -65,7 +71,8 @@ const areUnusedVideosForStaff = () =>
  * something they may see, or if no use puts it behind a module at all. A
  * video that only stray lessons show is for staff and for anyone with a
  * purchase: it may have left a course they bought. One that nothing shows is
- * for staff on a site that says so, and open on the others.
+ * for staff on a site that says so, and open on the others. One that only
+ * private tips and articles show is for staff.
  *
  * Another copy's use can let someone in, and can close a video that no page
  * shows. It never closes one that is shown openly.
@@ -87,11 +94,12 @@ export const canViewVideoUses = (
   const isShownOpenly =
     complete &&
     !ownUses.some(isBehindModule) &&
-    ownUses.some((use) => !use.isStray && !isTipOrTalk(use))
+    ownUses.some((use) => !use.isStray && !use.isPrivate && !isTipOrTalk(use))
   if (isShownOpenly) return true
 
   const gatedModules = uses.flatMap((use) => use.modules.filter(isGated))
   if (gatedModules.length === 0) {
+    if (isOnlyPrivate(uses)) return can({})
     return !isOnlyStray(uses) || can({}) || hasActivePurchase(viewer)
   }
 
@@ -209,7 +217,11 @@ const canViewUses = async (
     }
     return canView
   }
-  if (!isTip && uses.every((use) => use.modules.length === 0)) {
+  if (
+    !isTip &&
+    !isOnlyPrivate(uses) &&
+    uses.every((use) => use.modules.length === 0)
+  ) {
     console.warn(`[canViewVideo] open: ${name} is in a lesson with no module`)
   }
 
