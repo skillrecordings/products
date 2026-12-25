@@ -835,15 +835,16 @@ export function getSdk(
         return newPurchase
       } catch (error) {
         if (!upgradedFromPurchaseId) throw error
-        // Stripe can deliver one event twice at the same moment. The slower
-        // one fails here, though its purchase is saved. Never refund that.
-        const saved = await findPurchaseForCharge()
-        if (saved) return saved
-
         const upgrade = await ctx.prisma.purchase.findFirst({
           where: {upgradedFromId: upgradedFromPurchaseId},
           select: {id: true},
         })
+        // Stripe can deliver one event twice at the same moment, and the other
+        // delivery may have saved this very payment. Never refund that. Look
+        // for it last, so it can't be saved after this and mistaken for an
+        // earlier upgrade.
+        const saved = await findPurchaseForCharge()
+        if (saved) return saved
         if (!upgrade) throw error
         throw new UpgradeNotSavedError(productId, upgradedFromPurchaseId)
       }

@@ -21,6 +21,7 @@ import {convertkitTagPurchase} from './convertkit'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
 const mockGetUpgradedPurchaseIds = jest.fn()
+const mockGetPurchaseForStripeCharge = jest.fn()
 const {Response} = jest.requireActual<typeof import('node-fetch')>('node-fetch')
 
 jest.mock('@skillrecordings/database', () => ({
@@ -32,6 +33,7 @@ jest.mock('@skillrecordings/database', () => ({
   ).UpgradeNotSavedError,
   getSdk: () => ({
     getUpgradedPurchaseIds: mockGetUpgradedPurchaseIds,
+    getPurchaseForStripeCharge: mockGetPurchaseForStripeCharge,
     updatePurchaseStatusForCharge: mockUpdatePurchaseStatusForCharge,
     findOrCreateUser: jest.fn(),
     transferPurchasesToNewUser: jest.fn(),
@@ -683,16 +685,26 @@ describe('charge.refunded', () => {
     expect(mockGetUpgradedPurchaseIds).toHaveBeenCalledWith(['old-1'])
   })
 
-  it('still fails for an upgrade that may yet be saved', async () => {
-    noPurchase()
-    mockGetUpgradedPurchaseIds.mockResolvedValueOnce([])
-    await expect(
-      processStripeWebhook(
-        chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
-        options,
-      ),
-    ).rejects.toThrow('no-purchase-found-for-charge')
-  })
+  it.each([
+    ['may yet be saved', 'no-purchase-found-for-charge ch_1', [], null],
+    ['was just saved', 'no-purchase-found-for-charge ch_1', ['old-1'], {}],
+    ['could not be updated', 'database is down', ['old-1'], null],
+  ])(
+    'asks for the refund again when the upgrade %s',
+    async (_name, message, upgraded, saved) => {
+      mockUpdatePurchaseStatusForCharge.mockRejectedValueOnce(
+        new Error(message),
+      )
+      mockGetUpgradedPurchaseIds.mockResolvedValue(upgraded)
+      mockGetPurchaseForStripeCharge.mockResolvedValue(saved)
+      await expect(
+        processStripeWebhook(
+          chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
+          options,
+        ),
+      ).rejects.toThrow(message)
+    },
+  )
 
   it('still updates a Course Builder charge this app does have a purchase for', async () => {
     process.env.SKIP_COURSE_BUILDER_CHECKOUT_SESSIONS = 'true'

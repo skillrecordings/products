@@ -102,6 +102,30 @@ it('starts no second upgrade, and says how to get one', async () => {
   expect(createSession).not.toHaveBeenCalled()
 })
 
+it('gives no address on a site that has none', async () => {
+  delete process.env.NEXT_PUBLIC_SUPPORT_EMAIL
+  getUpgradedPurchaseIds.mockResolvedValue([old.id])
+  const {body} = await checkout()
+  expect(body).toContain('reply to any email you have had from us')
+  expect(body).not.toMatch(/mailto|undefined/)
+})
+
+it.each([
+  ['a signed-out buyer', null, 'Restricted', {}],
+  ['someone buying seats', {sub: 'user-1'}, 'Valid', {quantity: 5}],
+])(
+  'never turns away %s, whose purchase is no upgrade',
+  async (_name, token, status, query) => {
+    jest.mocked(getToken).mockResolvedValue(token as any)
+    db.purchase.findFirst.mockResolvedValue({...old, status})
+    getUpgradedPurchaseIds.mockResolvedValue([old.id])
+    await expect(checkout(query)).resolves.toMatchObject({status: 303})
+    expect(createSession.mock.calls[0][0].metadata).not.toHaveProperty(
+      'upgradedFromPurchaseId',
+    )
+  },
+)
+
 it.each([
   ['the check', getUpgradedPurchaseIds],
   ['the old purchase', db.purchase.findFirst],
@@ -125,6 +149,18 @@ it('leaves an ordinary purchase alone', async () => {
   expect(createSession.mock.calls[0][0].metadata).not.toHaveProperty(
     'upgradedFromPurchaseId',
   )
+})
+
+it('answers a failed ordinary checkout as before', async () => {
+  db.user.findUnique.mockRejectedValue(new Error('down'))
+  const ordinary = {upgradeFromPurchaseId: undefined}
+  await expect(checkout(ordinary)).resolves.toEqual({
+    redirect: 'https://site.test/error',
+    status: 303,
+  })
+  await expect(
+    checkout({...ordinary, errorRedirectUrl: undefined}),
+  ).resolves.toEqual({status: 500, body: {error: true, message: 'down'}})
 })
 
 it('keeps the error page for a failure after the check', async () => {
