@@ -55,9 +55,9 @@ const PodcastEpisodeTemplate: React.FC<PodcastEpisodeTemplateProps> = ({
         ogImage: {
           url: `${
             process.env.NEXT_PUBLIC_URL
-          }/api/og-image?title=${encodeURIComponent(
-            title,
-          )}&image=${encodeURIComponent(coverArtUrl)}`,
+          }/api/og-image?title=${encodeURIComponent(title)}${
+            coverArtUrl ? `&image=${encodeURIComponent(coverArtUrl)}` : ''
+          }`,
           width: 1200,
           height: 630,
         },

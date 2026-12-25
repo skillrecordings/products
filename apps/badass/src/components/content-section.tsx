@@ -24,11 +24,11 @@ const ContentSection: React.FC<
   return (
     <div className={twMerge('container', className)}>
       {title && (
-        <div className="relative">
+        <div className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-3 md:block">
           <h3 className="text-badass-pink-500 font-condensed text-[1.75rem] uppercase">
             {title}
           </h3>
-          <div className="absolute right-0 top-[10px] md:top-5">
+          <div className="md:absolute md:right-0 md:top-5">
             {additionalComponent ? additionalComponent : null}
           </div>
         </div>
