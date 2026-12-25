@@ -8,6 +8,9 @@ import {Module} from '@/@types/'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const workshop = await getPlaylist(params?.module as string)
+  if (!workshop) {
+    return {notFound: true, revalidate: 60}
+  }
 
   return {
     props: {workshop},

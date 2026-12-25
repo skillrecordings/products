@@ -70,7 +70,7 @@ export type Exercise = z.infer<typeof ExerciseSchema>
 export const getExercise = async (
   slug: string,
   includeMedia: boolean = true,
-): Promise<Exercise> => {
+): Promise<Exercise | null> => {
   try {
     const exercise = await sanityClient.fetch(
       groq`*[_type in ['exercise', 'explainer', 'interview', 'lesson'] && slug.current == $slug][0]{
@@ -105,7 +105,7 @@ export const getExercise = async (
       {slug},
     )
 
-    return ExerciseSchema.parse(exercise)
+    return exercise ? ExerciseSchema.parse(exercise) : null
   } catch (error) {
     console.error('Error fetching or parsing exercise:', error)
     throw error

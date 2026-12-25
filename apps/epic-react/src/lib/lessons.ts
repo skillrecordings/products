@@ -34,6 +34,8 @@ export async function getLessonVideoForDevice({
     ? await getExercise(sectionSlug, false)
     : await getExercise(lessonSlug, false)
 
+  if (!lessonData) return {error: 'lesson-not-found'}
+
   const lesson = useSolution ? (lessonData.solution as Lesson) : lessonData
 
   const productsPurchased =

@@ -16,6 +16,9 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const lessonSlug = params?.lesson as string
   // const sectionSlug = params?.section as string
   const module = await getBonus(params?.module as string)
+  if (!module) {
+    return {notFound: true, revalidate: 60}
+  }
 
   // const currentLessonSection = module.sections.find((section: any) => {
   //   return section.lessons.find((lesson: any) => lesson.slug === lessonSlug)
