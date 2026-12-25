@@ -220,24 +220,24 @@ const FontsSection = () => {
       <div className="grid md:grid-cols-2 gap-x-4 gap-y-8">
         <div>
           <a
-            href="https://www.sudtipos.com/font/espiritu"
+            href="https://fonts.google.com/specimen/Grenze"
             target="_blank"
             className="rounded-2xl px-4 pt-0 h-[300px] relative flex justify-center items-center bg-badass-green-600 group"
           >
             <div className="group-hover:scale-105 duration-300 flex flex-col items-center text-center">
               <span className="font-condensed text-[2.5rem] leading-[0.6]">
-                This is espiritu
+                Bahiana for labels
               </span>
               <span className="font-heading text-[3.5rem] leading-none mt-9 mb-4">
-                Also espiritu
+                Grenze
               </span>
               <span className=" font-script text-[2.5rem] leading-none">
-                and this too
+                and Sacramento
               </span>
             </div>
           </a>
           <h4 className="uppercase text-badass-gray-300 font-mono text-base leading-[2.18] mt-5 md:mt-6 lg:mt-7">
-            Espiritu by <span className="text-white">Sudtipos</span>
+            Grenze by <span className="text-white">Omnibus-Type</span>
           </h4>
         </div>
         <div>

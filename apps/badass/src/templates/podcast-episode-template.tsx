@@ -53,11 +53,13 @@ const PodcastEpisodeTemplate: React.FC<PodcastEpisodeTemplateProps> = ({
         url: `${process.env.NEXT_PUBLIC_URL}/podcast/course_builders/${episode.slug}`,
         titleAppendSiteName: true,
         ogImage: {
-          url: `https://badass-ogimage.vercel.app/api/card?title=${encodeURI(
+          url: `${
+            process.env.NEXT_PUBLIC_URL
+          }/api/og-image?title=${encodeURIComponent(
             title,
-          )}&image=https://res.cloudinary.com/dg3gyk0gu/image/fetch/h_600/f_auto/${coverArtUrl}`,
+          )}&image=${encodeURIComponent(coverArtUrl)}`,
           width: 1200,
-          height: 628,
+          height: 630,
         },
         article: {
           publishedTime: publishedAt,

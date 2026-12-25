@@ -44,7 +44,9 @@ const CaseStudyTemplate: React.FC<
         ogImage: {
           url:
             ogImage ||
-            `https://badass-ogimage.vercel.app/api/card?title=${title}`,
+            `${
+              process.env.NEXT_PUBLIC_URL
+            }/api/og-image?title=${encodeURIComponent(title)}`,
         },
       }}
     >

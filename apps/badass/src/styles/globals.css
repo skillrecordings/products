@@ -2,6 +2,7 @@
 @import '~@skillrecordings/player/dist/skillrecordings-player.css';
 @import '~@reach/dialog/styles.css';
 @import './fonts.css';
+@import './flourish.css';
 @import './mdx-components.css';
 @import './subscribe-form.css';
 @import './card.css';

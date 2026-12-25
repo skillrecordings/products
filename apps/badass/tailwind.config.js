@@ -76,11 +76,10 @@ module.exports = {
       fontFamily: {
         sans: ['DM Sans', ...defaultTheme.fontFamily.sans],
         mono: ['DM Mono'],
-        symbol: ['Espiritu Dingbats', ...defaultTheme.fontFamily.sans],
-        condensed: ['Espiritu Condensed', ...defaultTheme.fontFamily.sans],
-        script: ['Espiritu Script', ...defaultTheme.fontFamily.sans],
-        heading: ['Espiritu Regular', ...defaultTheme.fontFamily.sans],
-        expanded: ['Espiritu Expanded', ...defaultTheme.fontFamily.sans],
+        condensed: ['Bahiana', ...defaultTheme.fontFamily.sans],
+        script: ['Sacramento', ...defaultTheme.fontFamily.sans],
+        heading: ['Grenze', ...defaultTheme.fontFamily.sans],
+        expanded: ['BioRhyme Expanded', ...defaultTheme.fontFamily.sans],
       },
       screens: {
         print: {raw: 'print'},
@@ -99,7 +98,7 @@ module.exports = {
               content: "''",
             },
             'h1, h2, h3': {
-              fontFamily: 'Espiritu Regular',
+              fontFamily: 'Grenze',
               fontWeight: 'normal',
             },
             h2: {

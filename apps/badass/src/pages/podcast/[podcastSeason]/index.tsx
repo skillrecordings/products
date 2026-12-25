@@ -11,6 +11,7 @@ import {
   getPodcastSeason,
   type PodcastSeason,
 } from 'lib/podcast'
+import Flourish from 'components/flourish'
 import Layout from 'components/layout'
 import PodcastParallaxImages from 'components/podcast-parallax-images'
 import GooglePodcasts from '../../../../public/assets/podcast/google.svg'
@@ -224,9 +225,8 @@ const Host = () => {
       </div>
       <div className="leading-none -space-y-3 flex flex-col items-baseline">
         {/* <span className="font-script text-xl">with</span> */}
-        <div className="text-lg font-medium flex flex-col -space-y-4">
+        <div className="text-lg font-medium flex flex-col -space-y-1">
           <span className="font-script text-xl text-white/80 flex items-center">
-            {/* <span className="font-symbol text-2xl">o</span> */}
             your host
           </span>
 
@@ -237,12 +237,10 @@ const Host = () => {
             className="flex items-center gap-2 group relative"
           >
             <span>Joel Hooks</span>
-            <span
-              className="font-symbol text-4xl text-badass-yellow-300 group-hover:translate-x-1 transition"
-              aria-hidden="true"
-            >
-              t
-            </span>
+            <Flourish
+              name="arrow"
+              className="text-badass-yellow-300 group-hover:translate-x-1 transition"
+            />
           </a>
         </div>
       </div>
