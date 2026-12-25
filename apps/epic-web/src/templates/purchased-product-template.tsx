@@ -178,8 +178,16 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
     }
   }
 
+  // A live event lists its own dates next to the workshops that came of it.
+  const modules =
+    product?.type === 'self-paced'
+      ? product.modules
+      : product?.modules?.filter(
+          (module) => module?.moduleType && module.state === 'published',
+        )
+
   const renderModules = () => {
-    if (!product?.modules) return null
+    if (!modules) return null
 
     if (product.slug !== 'megabundle-2024') {
       return (
@@ -187,7 +195,7 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
           <span className="block pb-4 text-sm font-semibold uppercase">
             Workshops
           </span>
-          {product.modules.map((module) => (
+          {modules.map((module) => (
             <ModuleProgressProvider key={module.slug} moduleSlug={module.slug}>
               <ModuleItem module={module} />
             </ModuleProgressProvider>
@@ -444,7 +452,7 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
               height={300}
             />
           )}
-          {product?.type === 'self-paced' && product.modules && (
+          {modules && modules.length > 0 && (
             <div className="pt-10">{renderModules()}</div>
           )}
         </aside>
@@ -629,7 +637,7 @@ const ModuleItem: React.FC<{
 
   return (
     <div className="flex items-center gap-3 py-2">
-      {module.image.url && (
+      {module.image?.url && (
         <Image
           src={module.image.url}
           alt={module.title}
