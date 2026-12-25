@@ -7,7 +7,7 @@ import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getAllBonuses, getBonus} from '@/lib/bonuses'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
-import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {cut, getPageLesson, serializeBodyPreview} from '@/lib/lesson-body'
 
 export const getStaticProps: GetStaticProps = async (context) => {
   const {params} = context
@@ -21,27 +21,10 @@ export const getStaticProps: GetStaticProps = async (context) => {
     return {notFound: true, revalidate: 60}
   }
 
-  const lessonBodySerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(lesson.body, {
-      syntaxHighlighterOptions: {
-        theme: 'dark-plus',
-        showCopyButton: true,
-      },
-    }))
-  const lessonBodyPreviewSerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(lesson.body.substring(0, 300), {
-      syntaxHighlighterOptions: {
-        theme: 'dark-plus',
-      },
-    }))
-
   return {
     props: {
-      lesson,
-      lessonBodySerialized,
-      lessonBodyPreviewSerialized,
+      lesson: getPageLesson(lesson),
+      lessonBodyPreview: await serializeBodyPreview(lesson.body, cut),
       module,
       transcript: lesson.transcript,
       videoResourceId: lesson.videoResourceId,
@@ -72,8 +55,7 @@ export const getStaticPaths: GetStaticPaths = async (context) => {
 
 const VideoPage: React.FC<any> = ({
   lesson,
-  lessonBodySerialized,
-  lessonBodyPreviewSerialized,
+  lessonBodyPreview,
   module,
   transcript,
   videoResourceId,
@@ -84,8 +66,8 @@ const VideoPage: React.FC<any> = ({
         <VideoResourceProvider videoResourceId={videoResourceId}>
           <ExerciseTemplate
             transcript={transcript}
-            lessonBodySerialized={lessonBodySerialized}
-            lessonBodyPreviewSerialized={lessonBodyPreviewSerialized}
+            exerciseId={lesson._id}
+            lessonBodyPreview={lessonBodyPreview}
           />
         </VideoResourceProvider>
       </LessonProvider>

@@ -8,9 +8,8 @@ import {Lesson} from '@skillrecordings/skill-lesson/schemas/lesson'
 import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
-import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {getPageLesson, serializeBodyPreview} from '@/lib/lesson-body'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
-import truncateMarkdown from 'markdown-truncate'
 
 export const getStaticProps: GetStaticProps = async (context) => {
   const {params} = context
@@ -30,30 +29,12 @@ export const getStaticProps: GetStaticProps = async (context) => {
 
   const section = await getSection(sectionId || sectionSlug)
   const solution = exercise.solution
-  const solutionBodySerialized =
-    typeof solution?.body === 'string' &&
-    (await serializeMDX(solution.body, {
-      syntaxHighlighterOptions: {
-        theme: 'dark-plus',
-        showCopyButton: true,
-      },
-    }))
-  const solutionBodyPreviewSerialized =
-    typeof solution?.body === 'string' &&
-    (await serializeMDX(
-      truncateMarkdown(solution.body, {limit: 300, ellipsis: false}),
-      {
-        syntaxHighlighterOptions: {
-          theme: 'dark-plus',
-        },
-      },
-    ))
 
   return {
     props: {
-      solution: solution,
-      solutionBodySerialized,
-      solutionBodyPreviewSerialized,
+      exerciseId: exercise._id,
+      solution: solution && getPageLesson(solution),
+      solutionBodyPreview: await serializeBodyPreview(solution?.body),
       module,
       section,
       transcript: solution?.transcript || solution?.aiTranscript,
@@ -89,9 +70,9 @@ export const getStaticPaths: GetStaticPaths = async (context) => {
 }
 
 const ExerciseSolution: React.FC<any> = ({
+  exerciseId,
   solution,
-  solutionBodySerialized,
-  solutionBodyPreviewSerialized,
+  solutionBodyPreview,
   module,
   section,
   transcript,
@@ -103,8 +84,8 @@ const ExerciseSolution: React.FC<any> = ({
         <VideoResourceProvider videoResourceId={videoResourceId}>
           <ExerciseTemplate
             transcript={transcript}
-            lessonBodySerialized={solutionBodySerialized}
-            lessonBodyPreviewSerialized={solutionBodyPreviewSerialized}
+            exerciseId={exerciseId}
+            lessonBodyPreview={solutionBodyPreview}
           />
         </VideoResourceProvider>
       </LessonProvider>

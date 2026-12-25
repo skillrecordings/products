@@ -12,7 +12,6 @@ import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {useVideoResource} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LargeScreenModuleLessonList} from '@skillrecordings/skill-lesson/video/module-lesson-list/large-screen-module-lesson-list'
 import {MobileModuleLessonList} from '@skillrecordings/skill-lesson/video/module-lesson-list/mobile-module-lesson-list'
-import {LessonDescription} from '@skillrecordings/skill-lesson/video/lesson-description'
 import {LessonTitle} from '@skillrecordings/skill-lesson/video/lesson-title'
 import {VideoTranscript} from '@skillrecordings/skill-lesson/video/video-transcript'
 import {MuxPlayerRefAttributes} from '@mux/mux-player-react'
@@ -40,12 +39,13 @@ import {cn} from '@skillrecordings/ui/utils/cn'
 import ModuleCertificate from '@/certificate/module-certificate'
 import {ProEssentialsBanner} from '@/components/book/pro-essentials-banner'
 import {BlockedOverlay} from '@/components/blocked-overlay'
+import {LessonBody} from '@/components/lesson-body'
 
 const ExerciseTemplate: React.FC<{
   transcript: any[]
-  lessonBodySerialized: MDXRemoteSerializeResult
-  lessonBodyPreviewSerialized: MDXRemoteSerializeResult
-}> = ({transcript, lessonBodySerialized, lessonBodyPreviewSerialized}) => {
+  exerciseId: string
+  lessonBodyPreview: MDXRemoteSerializeResult | null
+}> = ({transcript, exerciseId, lessonBodyPreview}) => {
   const muxPlayerRef = React.useRef<MuxPlayerRefAttributes>(null)
   const router = useRouter()
   const {lesson, section, module} = useLesson()
@@ -216,11 +216,9 @@ const ExerciseTemplate: React.FC<{
                     repository={module?.github?.repo}
                   />
                 )}
-                <LessonDescription
-                  lessonMDXBody={lessonBodySerialized}
-                  lessonBodyPreview={lessonBodyPreviewSerialized}
-                  productName={module?.product?.name || module.title}
-                  loadingIndicator={<Spinner />}
+                <LessonBody
+                  exerciseId={exerciseId}
+                  preview={lessonBodyPreview}
                 />
                 {(lesson._type === 'solution' ||
                   lesson._type === 'explainer') &&

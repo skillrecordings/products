@@ -7,9 +7,8 @@ import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-vid
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getSection} from '@/lib/sections'
-import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {getPageLesson, serializeBodyPreview} from '@/lib/lesson-body'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
-import truncateMarkdown from 'markdown-truncate'
 
 export const getStaticProps: GetStaticProps = async (context) => {
   const {params} = context
@@ -28,30 +27,10 @@ export const getStaticProps: GetStaticProps = async (context) => {
     return {notFound: true, revalidate: 60}
   }
 
-  const lessonBodySerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(lesson.body, {
-      syntaxHighlighterOptions: {
-        theme: 'dark-plus',
-        showCopyButton: true,
-      },
-    }))
-  const lessonBodyPreviewSerialized =
-    typeof lesson.body === 'string' &&
-    (await serializeMDX(
-      truncateMarkdown(lesson.body, {limit: 300, ellipsis: false}),
-      {
-        syntaxHighlighterOptions: {
-          theme: 'dark-plus',
-        },
-      },
-    ))
-
   return {
     props: {
-      lesson,
-      lessonBodySerialized,
-      lessonBodyPreviewSerialized,
+      lesson: getPageLesson(lesson),
+      lessonBodyPreview: await serializeBodyPreview(lesson.body),
       module,
       section,
       transcript: lesson.transcript || lesson.aiTranscript,
@@ -85,8 +64,7 @@ export const getStaticPaths: GetStaticPaths = async (context) => {
 
 const ExercisePage: React.FC<any> = ({
   lesson,
-  lessonBodySerialized,
-  lessonBodyPreviewSerialized,
+  lessonBodyPreview,
   module,
   section,
   transcript,
@@ -98,8 +76,8 @@ const ExercisePage: React.FC<any> = ({
         <VideoResourceProvider videoResourceId={videoResourceId}>
           <ExerciseTemplate
             transcript={transcript}
-            lessonBodySerialized={lessonBodySerialized}
-            lessonBodyPreviewSerialized={lessonBodyPreviewSerialized}
+            exerciseId={lesson._id}
+            lessonBodyPreview={lessonBodyPreview}
           />
         </VideoResourceProvider>
       </LessonProvider>
