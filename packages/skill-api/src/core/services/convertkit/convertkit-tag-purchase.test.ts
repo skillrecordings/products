@@ -89,11 +89,18 @@ it('fails, and gives no tag, when Sanity answers with an error', async () => {
   expect(tagSubscriber).not.toHaveBeenCalled()
 })
 
-it('still reports a Kit failure without throwing', async () => {
-  jest
-    .mocked(setConvertkitSubscriberFields)
-    .mockRejectedValue(new Error('Kit is down'))
-  await expect(buy({hasContent: true, product: null})).resolves.toMatchObject({
+it('fails when Kit is down, so the caller can try again', async () => {
+  jest.mocked(tagSubscriber).mockRejectedValue(new Error('Kit is down'))
+  await expect(buy({hasContent: true, product: null})).rejects.toThrow(
+    'Kit is down',
+  )
+})
+
+it('says why when a product has no tag at all', async () => {
+  delete process.env.CONVERTKIT_PURCHASED_TAG_ID
+  await expect(buy({hasContent: true, product: null})).resolves.toEqual({
     tagged: false,
+    reason: 'convertkitPurchasedTagId is not set',
   })
+  expect(tagSubscriber).not.toHaveBeenCalled()
 })
