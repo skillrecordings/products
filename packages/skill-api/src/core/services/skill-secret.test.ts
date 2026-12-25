@@ -1,4 +1,5 @@
 import {prisma, type Purchase, type User} from '@skillrecordings/database'
+import {defaultContext} from '@skillrecordings/stripe-sdk'
 import {mock} from 'jest-mock-extended'
 import {createVerificationUrl} from '../../server'
 import type {SkillRecordingsHandlerParams} from '../types'
@@ -246,6 +247,33 @@ it('permits an authenticated purchase transfer', async () => {
     body: updatedPurchase,
   })
   expect(prisma.purchaseUserTransfer.create).toHaveBeenCalledTimes(1)
+})
+
+it.each(['stripeChargeId', 'merchantChargeId'])(
+  'refunds the charge named by %s',
+  async (name) => {
+    process.env.SKILL_SECRET = testSecret
+    const refund = jest.spyOn(defaultContext.stripe.refunds, 'create')
+    const params = request('refund', testSecret, {
+      query: {},
+      body: {[name]: 'test-charge'},
+    })
+    await expect(stripeRefund(params)).resolves.toMatchObject({status: 200})
+    expect(refund).toHaveBeenCalledWith({charge: 'test-charge'})
+    refund.mockRestore()
+  },
+)
+
+it('uses the value in the address before the one in the body', async () => {
+  process.env.SKILL_SECRET = testSecret
+  const params = request('lookup', testSecret, {
+    query: {email: 'address@example.test'},
+    body: {email: 'body@example.test'},
+  })
+  await expect(lookupUser(params)).resolves.toMatchObject({status: 200})
+  expect(prisma.user.findUnique).toHaveBeenCalledWith(
+    expect.objectContaining({where: {email: 'address@example.test'}}),
+  )
 })
 
 it('accepts an exact non-ASCII secret without Unicode normalization', async () => {
