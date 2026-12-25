@@ -33,6 +33,7 @@ const ExerciseOverlay = () => {
   const {data: stackblitz, status} = trpc.stackblitz.byExerciseSlug.useQuery({
     slug: router.query.lesson as string,
     type: lesson._type,
+    moduleSlug: module.slug.current,
   })
   const {github} = module
   const {isSafari, isFirefox} = useDeviceDetect()
@@ -307,6 +308,7 @@ const LocalDevActions = ({
     trpc.stackblitz.byExerciseSlug.useQuery({
       slug: router.query.lesson as string,
       type: lesson._type,
+      moduleSlug: module.slug.current,
     })
   const canOpenExerciseInLocalEditor = Boolean(userPrefs)
   const openInLocalEditorUrl = userPrefs?.editorLaunchProtocol.includes(

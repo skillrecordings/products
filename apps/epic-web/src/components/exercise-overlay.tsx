@@ -17,7 +17,10 @@ const ExerciseOverlay = () => {
   const {github} = module
 
   const {data: lessonResources, status: lessonResourcesStatus} =
-    trpc.lessonResources.byLessonSlug.useQuery({slug: lesson.slug})
+    trpc.lessonResources.byLessonSlug.useQuery({
+      slug: lesson.slug,
+      moduleSlug: module.slug.current,
+    })
   const workshopAppDetailsPath = lessonResources?.workshopApp?.path
 
   const {data: moduleResources, status: moduleResourcesStatus} =

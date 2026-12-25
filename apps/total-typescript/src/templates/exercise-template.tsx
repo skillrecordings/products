@@ -68,6 +68,7 @@ const ExerciseTemplate: React.FC<{
     trpc.stackblitz.byExerciseSlug.useQuery({
       slug: router.query.lesson as string,
       type: lesson._type,
+      moduleSlug: module.slug.current,
     })
 
   const lessonResourceRenderer = (
@@ -129,7 +130,10 @@ const ExerciseTemplate: React.FC<{
         })
       }}
       onModuleEnded={async () => {
-        addProgressMutation.mutate({lessonSlug: router.query.lesson as string})
+        addProgressMutation.mutate({
+          lessonSlug: router.query.lesson as string,
+          moduleSlug: module.slug.current,
+        })
         completeModuleMutation.mutate({
           module: {
             moduleType: module.moduleType,

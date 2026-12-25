@@ -73,7 +73,10 @@ const ExerciseTemplate: React.FC<{
 
   const addProgressMutation = trpc.progress.add.useMutation()
   const {data: lessonResources, status: lessonResourcesStatus} =
-    trpc.lessonResources.byLessonSlug.useQuery({slug: lesson.slug})
+    trpc.lessonResources.byLessonSlug.useQuery({
+      slug: lesson.slug,
+      moduleSlug: module.slug.current,
+    })
 
   const exerciseCount = section
     ? section.lessons && section.lessons.length
@@ -111,7 +114,10 @@ const ExerciseTemplate: React.FC<{
       exerciseSlug={router.query.lesson as string}
       path={path}
       onModuleEnded={async () => {
-        addProgressMutation.mutate({lessonSlug: router.query.lesson as string})
+        addProgressMutation.mutate({
+          lessonSlug: router.query.lesson as string,
+          moduleSlug: module.slug.current,
+        })
       }}
       // @ts-expect-error
       inviteTeamPagePath={`/products/${module.product?.slug}`}

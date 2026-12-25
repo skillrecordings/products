@@ -65,6 +65,7 @@ const Toggle: React.FC<React.PropsWithChildren<{className?: string}>> = ({
     return toggleProgressMutation.mutate(
       {
         lessonSlug: lessonSlug as string,
+        moduleSlug: module.slug.current,
       },
       {
         onError: (error) => {
