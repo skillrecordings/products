@@ -29,6 +29,9 @@ test.each([
       notFound: true,
       revalidate: 60,
     })
+    // What the client makes of a web page, or of JSON without a result.
+    jest.mocked(sanityClient.fetch).mockResolvedValue(undefined)
+    await expect(page({params})).rejects.toThrow('no result')
     jest.mocked(sanityClient.fetch).mockRejectedValue(new Error('busy'))
     await expect(page({params})).rejects.toThrow('busy')
   },

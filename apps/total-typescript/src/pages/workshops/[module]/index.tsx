@@ -12,6 +12,7 @@ import {
 import {Module} from '@skillrecordings/skill-lesson/schemas/module'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {isNotFound} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 import {getProductBySlug} from '@skillrecordings/skill-lesson/path-to-purchase/products.server'
 import {SanityProduct} from '@skillrecordings/commerce-server/dist/@types'
@@ -20,7 +21,7 @@ export const USER_ID_QUERY_PARAM_KEY = 'learner'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const workshop = await getWorkshop(params?.module as string)
-  if (!workshop) return {notFound: true, revalidate: 60}
+  if (isNotFound(workshop)) return {notFound: true, revalidate: 60}
 
   const workshopBodySerialized = await serializeMDX(workshop.body)
 

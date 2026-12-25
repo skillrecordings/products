@@ -1,5 +1,6 @@
 import groq from 'groq'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
+import {isNotFound} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import {z} from 'zod'
 
 const ExternalImageSchema = z.object({
@@ -117,7 +118,7 @@ export const getInterview = async (slug: string) => {
     _updatedAt
   }`
   const response = await sanityClient.fetch(interviewQuery, {slug})
-  if (!response) return null
+  if (isNotFound(response)) return null
 
   return InterviewSchema.parse(response)
 }
