@@ -225,13 +225,10 @@ export const integration: SupportIntegration = {
         },
       })
 
-      // Update purchase ownership
+      // Only the owner changes. The status decides what they can open.
       await prisma.purchase.update({
         where: {id: purchaseId},
-        data: {
-          userId: targetUser.id,
-          status: 'Valid', // Reset status in case it was 'Transferred'
-        },
+        data: {userId: targetUser.id},
       })
 
       console.log(

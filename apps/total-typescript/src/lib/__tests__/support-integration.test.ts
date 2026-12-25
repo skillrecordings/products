@@ -222,9 +222,35 @@ describe('SupportIntegration', () => {
       expect(mockPrisma.purchaseUserTransfer.create).toHaveBeenCalled()
       expect(mockPrisma.purchase.update).toHaveBeenCalledWith({
         where: {id: 'purchase-1'},
-        data: {userId: 'user-2', status: 'Valid'},
+        data: {userId: 'user-2'},
       })
     })
+
+    it.each(['Valid', 'Restricted', 'Refunded', 'Disputed', 'Banned'])(
+      'leaves a %s purchase as it is, for its new owner',
+      async (status) => {
+        const row = {id: 'purchase-1', userId: 'user-1', status, country: 'IN'}
+        mockPrisma.user.findUnique.mockResolvedValueOnce({
+          id: 'user-2',
+        } as any)
+        mockPrisma.purchase.findUnique.mockResolvedValue({...row} as any)
+        mockPrisma.purchase.update.mockImplementation((async ({data}: any) =>
+          Object.assign(row, data)) as any)
+
+        await integration.transferPurchase({
+          purchaseId: 'purchase-1',
+          fromUserId: 'user-1',
+          toEmail: 'target@example.com',
+        })
+
+        expect(row).toEqual({
+          id: 'purchase-1',
+          userId: 'user-2',
+          status,
+          country: 'IN',
+        })
+      },
+    )
 
     it('creates new user if target does not exist', async () => {
       const newUser = {id: 'new-user', email: 'new@example.com'}
