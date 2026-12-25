@@ -136,7 +136,7 @@ beforeEach(() => {
     productId: 'product_epic_web',
     merchantAccountId: 'kcd_account',
   })
-  mockSanityFetch.mockResolvedValue(true)
+  mockSanityFetch.mockResolvedValue({readable: true, hasProduct: true})
   mockFindFirstPurchase.mockResolvedValue(null)
   mockSdk.findOrCreateUser.mockResolvedValue({
     user: {id: 'user_buyer', email: 'buyer@example.com'},
@@ -242,6 +242,24 @@ test.each([68000, 0])(
     expect(step.sendEvent).not.toHaveBeenCalled()
   },
 )
+
+test('ignores an invoice when the catalog has no such product', async () => {
+  mockSanityFetch.mockResolvedValue({readable: true, hasProduct: false})
+  mockRetrieve.mockResolvedValue(stripeInvoice(cutoverSeconds - 30))
+  await expect(run().result).resolves.toMatchObject({
+    kind: 'ignore',
+    reason: 'no Epic Web products on invoice',
+  })
+})
+
+test('retries a paid invoice when the catalog cannot be read', async () => {
+  mockSanityFetch.mockResolvedValue({readable: false, hasProduct: false})
+  mockRetrieve.mockResolvedValue(stripeInvoice(cutoverSeconds - 30))
+  const {result} = run()
+  await expect(result).rejects.toThrow('Could not read the Epic Web product')
+  await expect(result).rejects.not.toBeInstanceOf(NonRetriableError)
+  expect(mockSdk.createMerchantChargeAndPurchase).not.toHaveBeenCalled()
+})
 
 test('a zero-amount invoice without a charge does not reach fulfilment', async () => {
   mockRetrieve.mockResolvedValue({

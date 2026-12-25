@@ -8,6 +8,7 @@ import {getSection} from '../../lib/sections'
 import {getLesson} from '../../lib/lesson-resource'
 import {LessonResourceSchema} from '../../schemas/lesson'
 import flatMap from 'lodash/flatMap'
+import {getOverlayCtaBody, OverlayCtaSlugSchema} from '../../lib/overlay-cta'
 
 /** Enough to name the next lesson or solution and link to it, no more. */
 const NextLessonSchema = LessonResourceSchema.pick({
@@ -18,6 +19,9 @@ const NextLessonSchema = LessonResourceSchema.pick({
 }).extend({_id: z.string().optional()})
 
 export const lessonsRouter = router({
+  overlayCta: publicProcedure
+    .input(z.object({slug: OverlayCtaSlugSchema}))
+    .query(({input}) => getOverlayCtaBody(input.slug)),
   getNextLesson: publicProcedure
     .input(
       z.object({

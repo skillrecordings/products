@@ -52,6 +52,11 @@ type VideoContextType = {
     isSuccess: boolean
   }>
   loadingUserStatus: boolean
+  /**
+   * The latest request for access rules failed, and no earlier answer lets
+   * this viewer watch. That says nothing about access.
+   */
+  abilityRulesFailed: boolean
   ability: AppAbility
   muxPlayerRef: React.RefObject<MuxPlayerRefAttributes>
   moduleCertificateRenderer?: () => React.ReactNode
@@ -332,6 +337,7 @@ export const VideoProvider: React.FC<
     refetchAbility,
     ability,
     loadingUserStatus,
+    abilityRulesFailed: abilityRulesStatus === 'error' && !canShowVideo,
     muxPlayerRef,
     handleContinue,
     handlePlayFromBeginning,

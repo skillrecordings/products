@@ -2,8 +2,8 @@ import * as React from 'react'
 import {Button} from '@skillrecordings/ui'
 
 /**
- * For someone who may watch, when the video itself failed to load. Without
- * it they would see the offer to buy what they already have.
+ * For when the video, or whether someone may watch it, failed to load. Without
+ * it they could see the offer to buy what they already have.
  */
 export const VideoLoadError: React.FC<{onRetry: () => unknown}> = ({
   onRetry,

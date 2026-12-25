@@ -2,6 +2,7 @@ import {NextApiRequest, NextApiResponse} from 'next'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import {canViewVideo} from '@skillrecordings/skill-lesson/lib/video-access'
 import {getViewer} from '@skillrecordings/skill-lesson/lib/viewer'
+import {ANY_DOCUMENT_QUERY} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import {getToken} from 'next-auth/jwt'
 import {loadUserForToken} from 'lib/users'
 import * as mysql from 'mysql2/promise'
@@ -123,10 +124,18 @@ export default async function handler(
       }
     }
 
-    const sanityIds: string[] = await sanityClient.fetch(
-      groq`*[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId]._id`,
+    const {hasContent, sanityIds} = await sanityClient.fetch<{
+      hasContent: boolean
+      sanityIds: string[]
+    }>(
+      groq`{
+        "hasContent": ${ANY_DOCUMENT_QUERY} > 0,
+        "sanityIds": *[_type == "videoResource" && muxAsset.muxPlaybackId == $playbackId]._id
+      }`,
       {playbackId},
     )
+    // A client that may not read a dataset gets empty lists, not an error.
+    if (!hasContent) throw new Error('Sanity returned no content at all')
     // The database says which Mux account to ask, when it has the video.
     if (videoResourceIds.length === 0 && sanityIds.length > 0) {
       sanityVideoResourceFound = true

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import {mock} from 'jest-mock-extended'
-import type {NextApiRequest} from 'next'
+import type {NextApiRequest, NextApiResponse} from 'next'
 import {getToken} from 'next-auth/jwt'
 import {NextRequest} from 'next/server'
 import Discord from 'next-auth/providers/discord'
@@ -10,14 +10,15 @@ import {
   runWithOAuthEmailLinkScope,
 } from './default-next-auth-options'
 import {PrismaAdapter} from './skill-next-auth-prisma-adapter'
+import {sanityClient} from '../lib/sanity-client'
 
 jest.mock('@skillrecordings/database', () => ({
-  prisma: {},
+  prisma: {user: {findUnique: async () => mockUser}},
   normalizeEmailIdentity: (email: string) => email.toLowerCase(),
 }))
 jest.mock('./skill-next-auth-prisma-adapter')
 jest.mock('./send-verification-request', () => ({}))
-jest.mock('../lib/sanity-client', () => ({}))
+jest.mock('../lib/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
 jest.mock('inngest', () => ({}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('next/server', () => ({
@@ -31,6 +32,11 @@ jest.mock('next/server', () => ({
   },
 }))
 
+const mockUser = {
+  id: 'member',
+  roles: 'User',
+  purchases: [{id: 'purchase', product: {id: 'product'}}],
+}
 const staff = {
   id: 'staff',
   email: 'staff@example.test',
@@ -106,4 +112,46 @@ it('uses the cookie when Authorization is present and never uses a bearer alone'
   await expect(check({'test-session': 'synthetic-token'})).resolves.toBe(true)
   await expect(check({})).resolves.toBe('/login?error=OAuthEmailNotVerified')
   expect(mockedGetToken).toHaveBeenCalledTimes(2)
+})
+
+describe('session', () => {
+  const loadSession = async () => {
+    const setHeader = jest.fn()
+    const session = await createOptions({
+      ...config,
+      res: mock<NextApiResponse>({setHeader}),
+    }).callbacks?.session?.({
+      session: {expires: '2030-01-01', user: {email: 'member@example.test'}},
+      token: {id: 'member'},
+    } as any)
+    return {session, setHeader}
+  }
+
+  it('sets the skill cookie from Sanity', async () => {
+    jest
+      .mocked(sanityClient.fetch)
+      .mockResolvedValue({free: ['one'], paid: ['two']} as never)
+    const {setHeader} = await loadSession()
+    expect(setHeader).toHaveBeenCalledWith(
+      'Set-Cookie',
+      expect.stringContaining('skill=one,two;'),
+    )
+  })
+
+  it('keeps people signed in when Sanity rejects the token', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const rejected = Object.assign(new Error('Unauthorized'), {statusCode: 401})
+    jest.mocked(sanityClient.fetch).mockRejectedValue(rejected as never)
+    const {session, setHeader} = await loadSession()
+    expect(session).toMatchObject({
+      user: {
+        email: 'member@example.test',
+        role: 'User',
+        purchases: mockUser.purchases,
+      },
+    })
+    expect(setHeader).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith(expect.any(String), rejected)
+    log.mockRestore()
+  })
 })

@@ -2,6 +2,9 @@ jest.mock('@skillrecordings/database', () => ({getSdk: jest.fn()}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('../../lib/lesson-resource', () => ({getLesson: jest.fn()}))
 jest.mock('../../lib/module-progress', () => ({getModuleProgress: jest.fn()}))
+jest.mock('../../utils/sanity-client', () => ({
+  sanityClient: {fetch: jest.fn()},
+}))
 jest.mock('inngest', () => ({}))
 jest.mock('../trpc.server', () => {
   const t = jest.requireActual('@trpc/server').initTRPC.create()
@@ -14,6 +17,7 @@ const {progressRouter} = require('./progress')
 const {signSubscriberCookie} = require('@skillrecordings/convertkit-sdk')
 const {getLesson} = require('../../lib/lesson-resource')
 const {getModuleProgress} = require('../../lib/module-progress')
+const {sanityClient} = require('../../utils/sanity-client')
 
 const req = {
   cookies: {
@@ -51,6 +55,7 @@ it.each(cookieVariants)(
   async (_kind, req) => {
     jest.mocked(getToken).mockResolvedValue(null)
     await expect(caller(req).get()).resolves.toEqual([])
+    await expect(caller(req).lessonSlugs()).resolves.toEqual([])
     await expect(caller(req).add({lessonSlug: 'test'})).resolves.toEqual({
       error: 'sign in to save progress',
     })
@@ -61,6 +66,7 @@ it.each(cookieVariants)(
     })
     await expect(caller(req).clear({lessons: []})).resolves.toBeUndefined()
     expect(getSdk).not.toHaveBeenCalled()
+    expect(sanityClient.fetch).not.toHaveBeenCalled()
   },
 )
 
@@ -70,6 +76,23 @@ it('reads progress only by the session user ID', async () => {
   getSdk.mockReturnValue({getLessonProgressForUser})
   await expect(caller(signedReq).get()).resolves.toEqual([])
   expect(getLessonProgressForUser).toHaveBeenCalledWith('session-user')
+})
+
+it("looks up slugs only for lessons in the session user's own progress", async () => {
+  jest.mocked(getToken).mockResolvedValue({sub: 'session-user'})
+  const getLessonProgressForUser = jest
+    .fn()
+    .mockResolvedValue([{lessonId: 'one'}, {lessonId: 'two'}])
+  getSdk.mockReturnValue({getLessonProgressForUser})
+  sanityClient.fetch.mockResolvedValue([{slug: 'first'}, {slug: 'second'}])
+  await expect(caller(signedReq).lessonSlugs()).resolves.toEqual([
+    {slug: 'first'},
+    {slug: 'second'},
+  ])
+  expect(getLessonProgressForUser).toHaveBeenCalledWith('session-user')
+  expect(sanityClient.fetch).toHaveBeenCalledWith(expect.any(String), {
+    lessonIds: ['one', 'two'],
+  })
 })
 
 it('adds, toggles and clears progress for the authenticated user despite a signed subscriber cookie', async () => {

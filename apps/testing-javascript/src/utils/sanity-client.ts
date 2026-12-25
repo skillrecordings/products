@@ -1,7 +1,7 @@
-import {createClient} from '@sanity/client'
 import type {SanityClient} from '@sanity/client'
+import {createSanityReadClient} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 
-export const sanityClient: SanityClient = createClient({
+export const sanityClient: SanityClient = createSanityReadClient({
   projectId: process.env.SANITY_PROJECT_ID,
   dataset: process.env.SANITY_DATASET,
   useCdn: true, // `false` if you want to ensure fresh data

@@ -8,6 +8,10 @@ jest.mock('../../lib/modules', () => ({
   getModule: jest.fn(),
   getModuleWithResources: jest.fn(),
 }))
+jest.mock('../../lib/overlay-cta', () => ({
+  getOverlayCtaBody: jest.fn(),
+  OverlayCtaSlugSchema: jest.requireActual('zod').z.string(),
+}))
 jest.mock('../trpc.server', () => {
   const t = jest.requireActual('@trpc/server').initTRPC.create()
   return {router: t.router, publicProcedure: t.procedure}

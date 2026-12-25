@@ -134,10 +134,11 @@ export const ctaRouter = router({
       })
       const {getDefaultCoupon, getPurchasesForUser} = getSdk()
 
-      const resource =
-        input?.slugOrId &&
-        (await sanityClient.fetch(
-          groq`*[slug.current == $slugOrId || _id == $slugOrId][0] {
+      // `[0...1]`: a page that isn't in Sanity is normal here. An empty list,
+      // unlike a null, can use a recent check.
+      const [resource] = input?.slugOrId
+        ? await sanityClient.fetch(
+            groq`*[slug.current == $slugOrId || _id == $slugOrId][0...1] {
         _id,
         "contributor": contributors[0].contributor->{
           _id,
@@ -145,10 +146,11 @@ export const ctaRouter = router({
           "slug": slug.current,
         },
         }`,
-          {
-            slugOrId: input.slugOrId,
-          },
-        ))
+            {
+              slugOrId: input.slugOrId,
+            },
+          )
+        : []
 
       if (!resource) {
         // console.debug('No resource found')
@@ -198,8 +200,9 @@ export const ctaRouter = router({
             }
         }`)
 
-      const liveProducts =
-        await sanityClient.fetch(groq`*[_type == 'product' && type == 'live' && state == 'active'] | order(_createdAt desc) {
+      // Often empty. As a lookup with a parameter, it can use a recent check.
+      const liveProducts = await sanityClient.fetch(
+        groq`*[_type == 'product' && type == $type && state == 'active'] | order(_createdAt desc) {
             _id,
             title,
             type,
@@ -212,7 +215,9 @@ export const ctaRouter = router({
               "startsAt": select(defined(startsAt) => startsAt, defined(events[0].startsAt) => events[0].startsAt),
               "slug": slug.current
             }
-        }`)
+        }`,
+        {type: 'live'},
+      )
 
       const parsedLiveProducts = z.array(LiveProductSchema).parse(liveProducts)
 

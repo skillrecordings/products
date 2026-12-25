@@ -76,8 +76,10 @@ const moduleFields = `{
   "sameSlugIds": *[_type == 'module' && ${isLive} && slug.current == ^.slug.current && _id != ^._id]._id
 }`
 
+const hasContentQuery = `count(*[_type == 'module' && ${isLive}][0...1]) > 0`
+
 export const videoUsesQuery = groq`{
-  "hasContent": count(*[_type == 'module' && ${isLive}][0...1]) > 0,
+  "hasContent": ${hasContentQuery},
   "lessons": *[
     _type in $lessonTypes
     && ${isLive}
@@ -320,11 +322,17 @@ const getDatabaseUses = async (
 }
 
 /** Every stored video that is this recording. */
-const getSanityCopies = async (playbackId: string): Promise<string[]> =>
-  await sanityClient.fetch(
-    groq`*[_type == 'videoResource' && ${isLive} && muxAsset.muxPlaybackId == $playbackId]._id`,
+const getSanityCopies = async (playbackId: string): Promise<string[]> => {
+  const {hasContent, copyIds} = await sanityClient.fetch(
+    groq`{
+      "hasContent": ${hasContentQuery},
+      "copyIds": *[_type == 'videoResource' && ${isLive} && muxAsset.muxPlaybackId == $playbackId]._id
+    }`,
     {playbackId},
   )
+  if (!hasContent) throw new Error('Sanity returned no content at all')
+  return copyIds
+}
 
 const getDatabaseCopies = async (execute: Execute, playbackId: string) => {
   const rows = await execute<{id: string}>(

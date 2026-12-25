@@ -1,35 +1,9 @@
-import {SanityDocument} from '@sanity/client'
-import {LessonProgress} from '@skillrecordings/database'
-import {useQuery} from '@tanstack/react-query'
-import {isArray} from 'lodash'
 import React from 'react'
 import {trpc} from 'trpc/trpc.client'
-import {sanityClient} from 'utils/sanity-client'
 
 const IframeComponent = () => {
-  const {data: progressData, status: progressStatus} =
-    trpc.progress.get.useQuery()
-
-  const {data: sanityLessons, status: sanityLessonsStatus} = useQuery(
-    [`lesson-for-progress`],
-    async () => {
-      if (!isArray(progressData)) return []
-      return sanityClient
-        .fetch(
-          `
-        *[_id in [${progressData?.map(({lessonId}) => `'${lessonId}'`)}]]{
-          "slug": slug.current
-        }
-      `,
-        )
-        .then((response: SanityDocument) => {
-          return response
-        })
-    },
-    {
-      enabled: Boolean(progressData),
-    },
-  )
+  const {data: sanityLessons, status: sanityLessonsStatus} =
+    trpc.progress.lessonSlugs.useQuery()
 
   const reportProgress = (progressData: any, sanityLessonsStatus: any) => {
     console.log('CHILD SENDING: kcdshop:progress:pending')
