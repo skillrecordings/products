@@ -1,5 +1,4 @@
 import {z} from 'zod'
-import {type SanityDocument} from '@sanity/client'
 import find from 'lodash/find'
 import indexOf from 'lodash/indexOf'
 import {publicProcedure, router} from '../trpc.server'
@@ -41,7 +40,14 @@ export const lessonsRouter = router({
         section: input.section,
         lesson: input.slug,
       })
-      const lesson = await getLesson(input.slug, lessonId)
+
+      if (input.type === 'exercise') {
+        // The player only links to the solution. What it teaches stays on its
+        // own page.
+        const {solution} = await getLesson(input.slug, lessonId)
+        return NextLessonSchema.parse(solution)
+      }
+
       const section =
         input.section && (await getSection(input.section, sectionId))
       const moduleWithResources =
@@ -59,12 +65,6 @@ export const lessonsRouter = router({
         }
         return []
       })
-
-      if (input.type === 'exercise') {
-        // The player only links to the solution. What it teaches stays on its
-        // own page.
-        return NextLessonSchema.parse(lesson.solution)
-      }
 
       const lessons =
         input.isModuleWithResources === true
@@ -85,26 +85,11 @@ export const lessonsRouter = router({
         return null
       }
 
-      let currentLesson
-
-      switch (input.type) {
-        case 'exercise':
-          //exercises have solutions, that's what makes them exercises
-          //so we match the solution key to identify the exercise
-          const exerciseForSolution = lessons.find(
-            (resource: SanityDocument) => {
-              return resource.solution?._key === lesson.solution?._key
-            },
-          )
-          currentLesson = find(lessons, {_id: exerciseForSolution._id})
-          break
-        default:
-          currentLesson = find(lessons, (l: any) => {
-            const lessonSlug =
-              typeof l.slug === 'string' ? l.slug : l.slug?.current || l.slug
-            return lessonSlug === input.slug
-          })
-      }
+      const currentLesson = find(lessons, (l: any) => {
+        const lessonSlug =
+          typeof l.slug === 'string' ? l.slug : l.slug?.current || l.slug
+        return lessonSlug === input.slug
+      })
 
       if (!currentLesson) {
         console.log('[getNextLesson] Current lesson not found', {
