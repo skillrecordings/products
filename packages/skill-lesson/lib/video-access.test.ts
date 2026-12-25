@@ -639,14 +639,20 @@ test.each(['drafts.v-paid', 'versions.r1.v-paid', 'DRAFTS.v-paid'])(
   },
 )
 
-test('a video used by nothing is open on a site that keeps none for staff', async () => {
-  delete process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF
-  jest.mocked(console.warn).mockClear()
-  expect(await whoCanWatch('v-unused')).toEqual(everyone)
-  expect(console.warn).toHaveBeenCalledWith(
-    '[canViewVideo] open: v-unused is used by nothing',
-  )
-})
+// Only the exact word turns the rule on.
+test.each([undefined, '', 'false', '1', 'TRUE', ' true'])(
+  'a video used by nothing is open on a site with the setting %j',
+  async (setting) => {
+    if (setting === undefined)
+      delete process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF
+    else process.env.NEXT_PUBLIC_UNUSED_VIDEOS_FOR_STAFF = setting
+    jest.mocked(console.warn).mockClear()
+    expect(await whoCanWatch('v-unused')).toEqual(everyone)
+    expect(console.warn).toHaveBeenCalledWith(
+      '[canViewVideo] open: v-unused is used by nothing',
+    )
+  },
+)
 
 test('says which videos it left open or locked without a module', async () => {
   const logged = async (id: string, request: Request = {}) => {

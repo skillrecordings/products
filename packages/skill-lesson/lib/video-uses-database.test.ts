@@ -31,7 +31,7 @@ const rows = [
   row('v-unused', 'videoResource'),
   row('V-Mixed', 'videoResource'),
   row('Mixed-Lesson', 'lesson', {visibility: 'paid'}),
-  row('v-copy', 'videoResource', {muxPlaybackId: 'playback-v-workshop'}),
+  row('v-copy', 'videoResource', {muxPlaybackId: 'playback-v-gated'}),
   row('tutorial', 'tutorial', {state: 'published'}),
   row('tutorial-section', 'section'),
   row('first', 'lesson', {visibility: 'paid'}),
@@ -180,7 +180,8 @@ test.each([
   ['v-tip', true, true, true],
   ['v-list', true, true, true],
   ['v-unused', false, false, true],
-  ['v-copy', false, false, true],
+  // nothing shows it, but it is another copy of `v-gated`
+  ['v-copy', false, true, true],
   // any spelling of an id finds the same video, and the same answer
   ['v-mixed', false, true, true],
   ['V-Mixed', false, true, true],
