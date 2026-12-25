@@ -115,17 +115,7 @@ describe('the redeem box', () => {
 })
 
 describe('the button for claiming your own seat', () => {
-  it.each([
-    ['a refusal', refusal('team-purchase-inactive-secret-code'), /unable/],
-    [
-      'a second claim',
-      refusal('already-purchased-a@example.test'),
-      /already redeemed/,
-    ],
-    ['an answer that is not JSON', notJson, /unable/],
-    ['a dropped connection', dropped, /unable/],
-  ])('says so after %s, and can be used again', async (_name, reply, text) => {
-    fetch.mockImplementation(reply)
+  const claimOwnSeat = () => {
     const onSuccess = jest.fn()
     render(
       <SelfRedeemButton
@@ -137,6 +127,35 @@ describe('the button for claiming your own seat', () => {
     )
     const button = screen.getByRole('button')
     fireEvent.click(button)
+    return {button, onSuccess}
+  }
+
+  it('gives the seat when only the session refresh fails', async () => {
+    fetch
+      .mockImplementationOnce(answer({purchase: {id: 'seat'}}))
+      .mockImplementationOnce(dropped)
+    const {button, onSuccess} = claimOwnSeat()
+    await waitFor(() => expect(onSuccess.mock.calls).toEqual([[{id: 'seat'}]]))
+    expect(fetch).toHaveBeenLastCalledWith('/api/auth/session?update')
+    await waitFor(() =>
+      expect(button.textContent).toBe('Claim one seat for yourself'),
+    )
+    expect(button.disabled).toBe(false)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a refusal', refusal('team-purchase-inactive-secret-code'), /unable/],
+    [
+      'a second claim',
+      refusal('already-purchased-a@example.test'),
+      /already redeemed/,
+    ],
+    ['an answer that is not JSON', notJson, /unable/],
+    ['a dropped connection', dropped, /unable/],
+  ])('says so after %s, and can be used again', async (_name, reply, text) => {
+    fetch.mockImplementation(reply)
+    const {button, onSuccess} = claimOwnSeat()
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
     const shown = render(toast.error.mock.calls[0][0]).container.textContent
     expect(shown).toMatch(text)
