@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from '@sentry/nextjs'
+import {sendLessToSentry} from '@skillrecordings/skill-lesson/utils/send-less-to-sentry'
 // import '@sentry/tracing'
 // import {ProfilingIntegration} from '@sentry/profiling-node'
 
@@ -12,10 +13,13 @@ Sentry.init({
   dsn:
     SENTRY_DSN ||
     'https://936f0f7cc2484582b9a4ed2b8381248d@o1184810.ingest.sentry.io/6763299',
-  // Adjust this value in production, or use tracesSampler for greater control
-  tracesSampleRate: 0.2,
+  // Send errors only, and less of each one. See send-less-to-sentry.ts.
+  // A sampler, because a caller's `sentry-trace` header beats a rate of 0.
+  tracesSampler: () => 0,
+  maxBreadcrumbs: 0,
+  beforeSend: sendLessToSentry,
   ignoreErrors: ['ResizeObserver'],
-  profilesSampleRate: 1.0, // Profiling sample rate is relative to tracesSampleRate
+  profilesSampleRate: 0, // Profiling sample rate is relative to tracesSampleRate
   // integrations: [
   // Add profiling integration to list of integrations
   // new ProfilingIntegration(),
