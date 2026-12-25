@@ -160,8 +160,9 @@ const Video: React.FC<
     const {muxPlayerProps} = useMuxPlayer()
 
     const {
-      data: abilityRules,
+      data: latestAbilityRules,
       status: abilityRulesStatus,
+      isFetched: abilityRulesFetched,
       refetch: refetchAbility,
     } = trpc.modules.rules.useQuery(
       {
@@ -176,18 +177,21 @@ const Video: React.FC<
         refetchOnWindowFocus: true,
         staleTime: 5000,
         refetchInterval: 5000,
-        placeholderData: initialAbilityRules,
-        initialData: initialAbilityRules,
       },
     )
+
+    // Until an answer arrives, use the one the page came with. It can't be the
+    // query's initialData: VideoProvider asks for the same rules first, and
+    // initialData only counts for whoever asks first.
+    const abilityRules = latestAbilityRules || initialAbilityRules
 
     const ability = createAppAbility(abilityRules || [])
 
     const canShowVideo = ability.can('view', 'Content')
 
     const {
-      data: videoResource,
-      status: videoResourceStatus,
+      data: latestVideoResource,
+      isFetched: videoResourceFetched,
       refetch: refetchVideoResource,
     } = trpc.videoResource.byId.useQuery(
       {id: Boolean(canShowVideo) ? videoResourceId : ''},
@@ -195,11 +199,12 @@ const Video: React.FC<
         refetchOnWindowFocus: true,
         staleTime: 5000,
         refetchInterval: 5000,
-        // Nothing here means the page couldn't load it, not that it's locked.
-        initialData: initialVideoResource || undefined,
         enabled: canShowVideo,
       },
     )
+
+    // Nothing here means it couldn't be loaded, not that it's locked.
+    const videoResource = latestVideoResource || initialVideoResource
 
     const {data: session} = useSession()
 
@@ -211,12 +216,20 @@ const Video: React.FC<
           module.slug.current
         }${section ? `/${section.slug}` : ''}/${lesson.slug}`
 
-    const isLoadingVideo = canShowVideo && videoResourceStatus === 'loading'
-
-    // Rules are asked for again every few seconds. If that fails, someone who
+    // Both are asked for again every few seconds. If that fails, someone who
     // could watch keeps watching, and nobody is told they have no access.
-    const abilityRulesFailed = abilityRulesStatus === 'error' && !canShowVideo
+    // Fetched with no data means every request so far has failed. The status
+    // can't say so: it goes back to loading on each new attempt.
+    const abilityRulesFailed =
+      !canShowVideo &&
+      (abilityRulesStatus === 'error' ||
+        (abilityRulesFetched && !latestAbilityRules))
+    const videoResourceFailed =
+      canShowVideo && videoResourceFetched && !videoResource
+
     const isLoadingRules = !abilityRules && !abilityRulesFailed
+    const isLoadingVideo =
+      canShowVideo && !videoResource && !videoResourceFailed
 
     return isLoadingRules || isLoadingVideo ? (
       <Spinner className="h-8 w-8 sm:h-10 sm:w-10" />
@@ -234,7 +247,7 @@ const Video: React.FC<
           />
         ) : abilityRulesFailed ? (
           <VideoLoadError onRetry={refetchAbility} />
-        ) : canShowVideo && videoResourceStatus === 'error' ? (
+        ) : videoResourceFailed ? (
           <VideoLoadError onRetry={refetchVideoResource} />
         ) : (
           <div className="flex w-full max-w-lg flex-col px-5">
