@@ -164,8 +164,12 @@ test(
     await teamCode('free', [])
     const {status, body} = await claim('free')
     assert.equal(status, 200)
-    assert.equal(body.purchase.couponId, 'free')
-    assert.equal(body.purchase.redeemedBulkCouponId, null)
+    assert.deepEqual(Object.keys(body.purchase), ['id'])
+    const seat = await prisma.purchase.findUniqueOrThrow({
+      where: {id: body.purchase.id},
+    })
+    assert.equal(seat.couponId, 'free')
+    assert.equal(seat.redeemedBulkCouponId, null)
     assert.equal(await used('free'), 1)
   },
 )
@@ -330,7 +334,7 @@ test('a refund between the read and the claim stops it', {skip}, async () => {
   let refunded = false
   intercept = async (params, next) => {
     const result = await next(params)
-    if (params.model === 'Coupon' && params.action === 'findFirst') {
+    if (params.model === 'Coupon' && params.action === 'findUnique') {
       await refund('between')
       refunded = true
     }

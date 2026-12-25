@@ -1,6 +1,7 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {hasSkillSecret} from './skill-secret'
+import {textParam} from './text-param'
 import {getSdk} from '@skillrecordings/database'
 import {
   defaultContext as defaultStripeContext,
@@ -34,10 +35,7 @@ export async function stripeRefund({
     }
 
     const stripeChargeId =
-      (req.query?.stripeChargeId as string) ||
-      (req.body?.stripeChargeId as string) ||
-      (req.query?.merchantChargeId as string) ||
-      (req.body?.merchantChargeId as string)
+      textParam(req, 'stripeChargeId') || textParam(req, 'merchantChargeId')
 
     if (!stripeChargeId) {
       return {

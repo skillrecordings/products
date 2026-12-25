@@ -115,6 +115,35 @@ it('permits a correctly authenticated claimed-seats request', async () => {
   })
 })
 
+describe.each([
+  ['claimed', claimedSeats, ['bulkCouponId']],
+  ['lookup', lookupUser, ['email']],
+  ['nameUpdate', updateName, ['userId', 'newName']],
+  ['refund', stripeRefund, ['stripeChargeId']],
+  ['refund', stripeRefund, ['merchantChargeId']],
+  [
+    'transfer',
+    transferPurchase,
+    ['purchaseId', 'sourceUserId', 'targetUserEmail'],
+  ],
+] as const)('%s takes only text', (action, service, names) => {
+  const good = Object.fromEntries(names.map((name) => [name, 'text']))
+  const notText = [undefined, null, '', 7, {}, {a: 'x'}, ['a', 'b']]
+
+  it.each(names.flatMap((name) => notText.map((value) => [name, value])))(
+    'as its %s, not %j',
+    async (name, value) => {
+      process.env.SKILL_SECRET = testSecret
+      const body = {...good, [String(name)]: value}
+      const params = request(action, testSecret, {query: {}, body})
+      await expect(service(params)).resolves.toMatchObject({status: 400})
+      for (const model of [prisma.user, prisma.purchase])
+        for (const call of Object.values(model))
+          expect(call).not.toHaveBeenCalled()
+    },
+  )
+})
+
 const testUser = mock<User>({
   id: 'test-user',
   email: 'test@example.test',

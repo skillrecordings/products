@@ -170,3 +170,17 @@ it('keeps the error page for a failure after the check', async () => {
     status: 303,
   })
 })
+
+it.each([[undefined], [''], [['a', 'b']], [{}], [{a: 'x'}]])(
+  'starts nothing without one product id: %j',
+  async (productId) => {
+    await expect(checkout({productId})).resolves.toEqual({
+      redirect: 'https://site.test/error',
+      status: 303,
+    })
+    expect(db.purchase.findFirst).not.toHaveBeenCalled()
+    expect(db.upgradableProducts.findFirst).not.toHaveBeenCalled()
+    expect(db.product.findFirst).not.toHaveBeenCalled()
+    expect(createSession).not.toHaveBeenCalled()
+  },
+)

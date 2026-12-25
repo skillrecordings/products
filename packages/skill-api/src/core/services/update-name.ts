@@ -1,6 +1,7 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {hasSkillSecret} from './skill-secret'
+import {textParam} from './text-param'
 import {prisma} from '@skillrecordings/database'
 import {defaultContext as defaultStripeContext} from '@skillrecordings/stripe-sdk'
 
@@ -22,12 +23,9 @@ export async function updateName({
       }
     }
 
-    const userId = (req.query?.userId as string) || (req.body?.userId as string)
-    const newName =
-      (req.query?.newName as string) || (req.body?.newName as string)
-    const costumerMerchantId =
-      (req.query?.costumerMerchantId as string) ||
-      (req.body?.costumerMerchantId as string)
+    const userId = textParam(req, 'userId')
+    const newName = textParam(req, 'newName')
+    const costumerMerchantId = textParam(req, 'costumerMerchantId')
 
     if (!userId || !newName) {
       return {

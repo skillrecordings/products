@@ -41,9 +41,11 @@ beforeEach(() => {
     bulkCouponPurchases: [],
   })
   findOrCreateUser.mockResolvedValue({user: {id: 'user'}})
-  jest
-    .mocked(prisma.$transaction)
-    .mockResolvedValue({id: 'purchase', productId: 'course'})
+  jest.mocked(prisma.$transaction).mockResolvedValue({
+    id: 'purchase',
+    productId: 'course',
+    redeemedBulkCouponId: 'code',
+  })
 })
 
 /** Posts this body to the redeem address, as a browser would. */
@@ -92,8 +94,10 @@ const nothingHappened = () => {
 
 it('redeems a code', async () => {
   const answer = await redeem(good)
-  expect(answer.status).toBe(200)
-  expect(answer.body.purchase.id).toBe('purchase')
+  expect(answer).toEqual({
+    status: 200,
+    body: {purchase: {id: 'purchase'}, redeemingForCurrentUser: false},
+  })
   expect(getCouponWithBulkPurchases.mock.calls).toEqual([['code']])
   expect(findOrCreateUser.mock.calls).toEqual([['a@example.test']])
 })
@@ -145,5 +149,64 @@ it.each([[undefined], [null], ['course'], [['other']], [{}], [[null, {}, 7]]])(
 
 it.each([null, 'text', 7, []])('refuses the body %j', async (body) => {
   expect((await redeem(body)).status).toBe(500)
+  nothingHappened()
+})
+
+it.each([
+  ['a@example.test', 'a@example.test'],
+  ['a+b@example.test', 'a+b@example.test'],
+  // A plus sign can arrive as a space.
+  ['a b@example.test', 'a+b@example.test'],
+  ['a b c@example.test', 'a+b+c@example.test'],
+  [' a@example.test ', 'a@example.test'],
+  ['\ta@example.test\n', 'a@example.test'],
+  ['First.Last@Example.TEST', 'First.Last@Example.TEST'],
+  ["o'neil@example.test", "o'neil@example.test"],
+  ['josé@example.test', 'josé@example.test'],
+  ['a@münchen.example', 'a@münchen.example'],
+  ['用户@例子.测试', '用户@例子.测试'],
+  ['a@xn--mnchen-3ya.xn--p1ai', 'a@xn--mnchen-3ya.xn--p1ai'],
+  ['a@example.photography', 'a@example.photography'],
+  ['a@mail.team.example.co.uk', 'a@mail.team.example.co.uk'],
+  ['a..b.@example.test', 'a..b.@example.test'],
+  ['a/b=c#d_e-f@ex-ample.test', 'a/b=c#d_e-f@ex-ample.test'],
+])('takes the address %j', async (email, saved) => {
+  expect((await redeem({...good, email})).status).toBe(200)
+  expect(findOrCreateUser.mock.calls).toEqual([[saved]])
+})
+
+it('takes a plus sign sent by a form', async () => {
+  const answer = await redeem(
+    'email=a+b@example.test&couponId=code&productIds=course&productIds=other',
+    'application/x-www-form-urlencoded',
+  )
+  expect(answer.status).toBe(200)
+  expect(findOrCreateUser.mock.calls).toEqual([['a+b@example.test']])
+})
+
+it.each([
+  ' ',
+  '\t',
+  '+',
+  'a',
+  'a@',
+  '@example.test',
+  'a@example',
+  'a@example.test,b@example.test',
+  'a@example.test;b@example.test',
+  'a@example.test b@example.test',
+  'a@example.test\nb@example.test',
+  'a\tb@example.test',
+  'a@b@example.test',
+  'a@exa mple.test',
+  'A <a@example.test>',
+  '"a"@example.test',
+  'a\u0000@example.test',
+  `${'a'.repeat(250)}@example.test`,
+])('refuses the address %j before looking at the code', async (email) => {
+  expect(await redeem({...good, email})).toEqual({
+    status: 500,
+    body: {error: true, message: `invaild-email-${email}`},
+  })
   nothingHappened()
 })

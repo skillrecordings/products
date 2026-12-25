@@ -1,6 +1,7 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {hasSkillSecret} from './skill-secret'
+import {textParam} from './text-param'
 import {prisma} from '@skillrecordings/database'
 import {
   defaultContext as defaultStripeContext,
@@ -34,11 +35,19 @@ export async function transferPurchase({
       throw new Error('Stripe client is missing')
     }
 
-    const purchaseId =
-      (req.query?.purchaseId as string) || (req.body?.purchaseId as string)
+    const purchaseId = textParam(req, 'purchaseId')
+    const sourceUserId = textParam(req, 'sourceUserId')
+    const targetUserEmail = textParam(req, 'targetUserEmail')
 
-    const sourceUserId =
-      (req.query?.sourceUserId as string) || (req.body?.sourceUserId as string)
+    if (!purchaseId || !sourceUserId || !targetUserEmail) {
+      return {
+        status: 400,
+        body: {
+          error: true,
+          message: 'Missing required parameters',
+        },
+      }
+    }
 
     const sourceUser = await prisma.user.findUnique({
       where: {
@@ -95,20 +104,6 @@ export async function transferPurchase({
         body: {
           error: true,
           message: 'Purchase not found',
-        },
-      }
-    }
-
-    const targetUserEmail =
-      (req.query?.targetUserEmail as string) ||
-      (req.body?.targetUserEmail as string)
-
-    if (!targetUserEmail) {
-      return {
-        status: 400,
-        body: {
-          error: true,
-          message: 'Missing required parameters',
         },
       }
     }

@@ -246,6 +246,11 @@ export async function stripeCheckout({
       } = req.query
 
       errorRedirectUrl = req.query.errorRedirectUrl
+
+      if (typeof productId !== 'string' || !productId) {
+        throw new CheckoutError('No product was found', String(productId))
+      }
+
       checkingUpgrade = Boolean(upgradeFromPurchaseId)
 
       const quantity = Number(queryQuantity)

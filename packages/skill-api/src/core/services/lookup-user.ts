@@ -1,6 +1,7 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {hasSkillSecret} from './skill-secret'
+import {textParam} from './text-param'
 import {prisma} from '@skillrecordings/database'
 
 export async function lookupUser({
@@ -19,7 +20,14 @@ export async function lookupUser({
       }
     }
 
-    const email = (req.query?.email as string) || (req.body?.email as string)
+    const email = textParam(req, 'email')
+
+    if (!email) {
+      return {
+        status: 400,
+        body: {error: true, message: 'Missing required parameter: email'},
+      }
+    }
 
     const user = await prisma.user.findUnique({
       where: {email},
