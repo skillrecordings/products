@@ -57,7 +57,7 @@ async function withRows(
         (!where.merchantCharge ||
           row.merchantCharge.identifier === where.merchantCharge.identifier),
     )
-    return action === 'findFirst'
+    return action === 'findUnique'
       ? matches[0] ?? null
       : matches.slice(0, args.take)
   })
@@ -71,9 +71,9 @@ async function withRows(
 test('explicit owned purchase ID selects one receipt without using session', async () => {
   await withRows(
     [different, receipt],
-    'findFirst',
+    'findUnique',
     {
-      where: {userId: 'owner', id: 'receipt'},
+      where: {id: 'receipt'},
       select: ownerSelect,
     },
     async (sdk) =>
@@ -158,5 +158,18 @@ test('two purchases with the same charge and session expose no invoice', async (
 test('zero purchases with the exact charge and session expose no invoice', async () => {
   await withRows([], 'findMany', guestArgs, async (sdk) =>
     assert.equal(await sdk.getGuestCheckoutInvoice('charge', 'session'), null),
+  )
+})
+
+test('a purchase ID that belongs to someone else finds nothing', async () => {
+  await withRows(
+    [{...receipt, userId: 'stranger'}],
+    'findUnique',
+    {where: {id: 'receipt'}, select: ownerSelect},
+    async (sdk) =>
+      assert.equal(
+        await sdk.getOwnedCheckoutPurchase('owner', {purchaseId: 'receipt'}),
+        null,
+      ),
   )
 })

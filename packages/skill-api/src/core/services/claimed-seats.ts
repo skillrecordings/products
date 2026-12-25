@@ -1,6 +1,7 @@
 import {OutgoingResponse} from '../index'
 import {SkillRecordingsHandlerParams} from '../types'
 import {hasSkillSecret} from './skill-secret'
+import {textParam} from './text-param'
 import {prisma} from '@skillrecordings/database'
 
 export async function claimedSeats({
@@ -19,8 +20,17 @@ export async function claimedSeats({
       }
     }
 
-    const bulkCouponId =
-      (req.query?.bulkCouponId as string) || (req.body?.bulkCouponId as string)
+    const bulkCouponId = textParam(req, 'bulkCouponId')
+
+    if (!bulkCouponId) {
+      return {
+        status: 400,
+        body: {
+          error: true,
+          message: 'Missing required parameter: bulkCouponId',
+        },
+      }
+    }
 
     const users = await prisma.user.findMany({
       where: {

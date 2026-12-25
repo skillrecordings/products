@@ -33,6 +33,16 @@ export class CouponRedemptionError extends Error {
 /** The request body is whatever was sent. Keep it only if it is text. */
 const textOrEmpty = (value: unknown) => (typeof value === 'string' ? value : '')
 
+/**
+ * Whether one letter could be sent here: one @, and a dot after it. Zod's own
+ * check refuses real addresses, such as those with an accent.
+ */
+const looksLikeEmail = (email: string) =>
+  email.length <= 254 &&
+  /^[^\s\0-\x1f\x7f@",;<>]+@[^\s\0-\x1f\x7f@",;<>+]+\.[^\s\0-\x1f\x7f@",;<>+]+$/.test(
+    email,
+  )
+
 /** A team's code hands out seats for as long as one of its purchases stands. */
 const hasStandingPurchase = (purchases: {status: string}[]) =>
   purchases.some(
@@ -61,10 +71,10 @@ export async function redeemGoldenTicket({
       ? req.body.productIds.filter((id) => typeof id === 'string')
       : []
 
-    if (!baseEmail) throw new Error(`invaild-email-${baseEmail}`)
-
     // something in the chain strips out the plus and leaves a space
-    const email = baseEmail.replace(' ', '+')
+    const email = baseEmail.trim().replace(/ /g, '+')
+
+    if (!looksLikeEmail(email)) throw new Error(`invaild-email-${baseEmail}`)
 
     const coupon = couponId ? await getCouponWithBulkPurchases(couponId) : null
 
@@ -215,7 +225,8 @@ export async function redeemGoldenTicket({
 
       return {
         status: 200,
-        body: {purchase, redeemingForCurrentUser},
+        // Only what the pages read. The rest of the purchase stays here.
+        body: {purchase: {id: purchase.id}, redeemingForCurrentUser},
       }
     } else {
       throw new CouponRedemptionError(

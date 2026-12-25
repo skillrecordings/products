@@ -4,14 +4,14 @@
  * @param {string} bulkCouponId current user's bulk coupon id from purchase
  * @param {(params) => void} callback function to be called after attempting coupon redemption
  */
-import type {Purchase} from '@skillrecordings/database'
 import {
   redeemFullPriceCoupon,
+  type ClaimedPurchase,
   type RedeemProblem,
 } from './redeem-full-price-coupon'
 
 type CallbackParams =
-  | {status: 'success'; redeemedPurchase: Purchase}
+  | {status: 'success'; redeemedPurchase: ClaimedPurchase}
   | {status: 'failed'; problem: RedeemProblem}
 
 export async function handleSelfRedeem(

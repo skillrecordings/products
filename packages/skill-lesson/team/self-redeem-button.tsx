@@ -1,15 +1,15 @@
 import React from 'react'
 import {handleSelfRedeem} from '../path-to-purchase/handle-self-redeem'
+import type {ClaimedPurchase} from '../path-to-purchase/redeem-full-price-coupon'
 import {ContactSupport} from '../path-to-purchase/redeem-problem-message'
 import {Button} from '@skillrecordings/react'
-import {Purchase} from '@skillrecordings/database'
 import toast from 'react-hot-toast'
 
 const SelfRedeemButton: React.FC<
   React.PropsWithChildren<{
     userEmail: string | null | undefined
     bulkCouponId: string
-    onSuccess: (redeemedPurchase: Purchase) => void
+    onSuccess: (redeemedPurchase: ClaimedPurchase) => void
     disabled: boolean
     productId?: string
     className?: string

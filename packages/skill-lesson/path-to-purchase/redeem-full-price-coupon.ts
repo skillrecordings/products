@@ -3,8 +3,15 @@ import type {Purchase} from '@skillrecordings/database'
 /** Why nothing was claimed. The server's own message can name the code. */
 export type RedeemProblem = 'dead-link' | 'already-owned' | 'failed'
 
+/** All the server says about a claimed seat. */
+export type ClaimedPurchase = Pick<Purchase, 'id'>
+
 export type RedeemResult =
-  | {purchase: Purchase; redeemingForCurrentUser: boolean; problem?: undefined}
+  | {
+      purchase: ClaimedPurchase
+      redeemingForCurrentUser: boolean
+      problem?: undefined
+    }
   | {problem: RedeemProblem}
 
 const problemFor = (message: unknown): RedeemProblem => {

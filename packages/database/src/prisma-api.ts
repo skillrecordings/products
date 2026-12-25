@@ -21,11 +21,20 @@ type SDKOptions = {ctx?: Context}
 const isTextId = (id: unknown): id is string =>
   typeof id === 'string' && id !== ''
 
+/** Whether a search names an id that isn't one. */
+const namesNoId = (where?: {id?: unknown}) =>
+  where !== undefined && 'id' in where && !isTextId(where.id)
+
+function requireTextId(id: unknown, name: string) {
+  if (!isTextId(id)) throw new Error(`${name} must be a text id`)
+}
+
 export function getSdk(
   {ctx = defaultContext}: SDKOptions = {ctx: defaultContext},
 ) {
   return {
     async getPurchaseDetails(purchaseId: string, userId: string) {
+      if (!isTextId(purchaseId) || !isTextId(userId)) return {}
       const allPurchases = await ctx.prisma.purchase.findMany({
         where: {
           userId,
@@ -35,13 +44,11 @@ export function getSdk(
           productId: true,
         },
       })
-      const purchase = await ctx.prisma.purchase.findFirst({
-        where: {
-          id: purchaseId as string,
-          userId,
-        },
+      const found = await ctx.prisma.purchase.findUnique({
+        where: {id: purchaseId},
         select: {
           id: true,
+          userId: true,
           merchantChargeId: true,
           createdAt: true,
           totalAmount: true,
@@ -64,9 +71,8 @@ export function getSdk(
         },
       })
 
-      if (!purchase) {
-        return {}
-      }
+      if (found?.userId !== userId) return {}
+      const {userId: _, ...purchase} = found
 
       const availableUpgrades =
         purchase.status === 'Valid' || purchase.status === 'Restricted'
@@ -128,6 +134,9 @@ export function getSdk(
       userId: string,
       reference: {purchaseId: string} | {sessionId: string},
     ) {
+      const id =
+        'purchaseId' in reference ? reference.purchaseId : reference.sessionId
+      if (!isTextId(userId) || !isTextId(id)) return null
       const select = {
         id: true,
         userId: true,
@@ -141,10 +150,11 @@ export function getSdk(
         merchantCharge: {select: {identifier: true}},
       } as const
       if ('purchaseId' in reference) {
-        return await ctx.prisma.purchase.findFirst({
-          where: {userId, id: reference.purchaseId},
+        const purchase = await ctx.prisma.purchase.findUnique({
+          where: {id: reference.purchaseId},
           select,
         })
+        return purchase?.userId === userId ? purchase : null
       }
 
       const matches = await ctx.prisma.purchase.findMany({
@@ -159,6 +169,7 @@ export function getSdk(
         : null
     },
     async getGuestCheckoutInvoice(stripeChargeId: string, sessionId: string) {
+      if (!isTextId(stripeChargeId) || !isTextId(sessionId)) return null
       const matches = await ctx.prisma.purchase.findMany({
         where: {
           merchantCharge: {identifier: stripeChargeId},
@@ -179,6 +190,7 @@ export function getSdk(
         : null
     },
     async getPurchaseForStripeCharge(stripeChargeId: string) {
+      if (!isTextId(stripeChargeId)) return null
       return await ctx.prisma.purchase.findFirst({
         where: {
           merchantCharge: {
@@ -208,6 +220,7 @@ export function getSdk(
       chargeId: string,
       status: 'Valid' | 'Refunded' | 'Disputed' | 'Banned' | 'Restricted',
     ): Promise<Purchase | undefined> {
+      requireTextId(chargeId, 'chargeId')
       const purchases = await ctx.prisma.purchase.findMany({
         where: {merchantCharge: {identifier: chargeId}},
         orderBy: {id: 'asc'},
@@ -297,17 +310,21 @@ export function getSdk(
       code?: string
       couponId?: string
     }) {
-      if (!code && !couponId) return null
+      const matches = [
+        ...(isTextId(couponId) ? [{id: couponId}] : []),
+        ...(isTextId(code) ? [{code}] : []),
+      ]
+      if (matches.length === 0) return null
       return await ctx.prisma.coupon.findFirst({
         where: {
           OR: [
             {
-              OR: [{id: couponId}, {code}],
+              OR: matches,
               expires: {
                 gte: new Date(),
               },
             },
-            {OR: [{id: couponId}, {code}], expires: null},
+            {OR: matches, expires: null},
           ],
         },
         include: {
@@ -348,6 +365,7 @@ export function getSdk(
       userId: string
       lessonId?: string
     }) {
+      requireTextId(userId, 'userId')
       let lessonProgress = await ctx.prisma.lessonProgress.findFirst({
         where: {
           userId,
@@ -386,6 +404,7 @@ export function getSdk(
       userId: string
       lessons: {id: string; slug: string}[]
     }) {
+      requireTextId(userId, 'userId')
       const lessonProgress = await ctx.prisma.lessonProgress.findMany({
         where: {
           userId,
@@ -420,6 +439,7 @@ export function getSdk(
       lessonSlug?: string
       moduleId?: string
     }) {
+      requireTextId(userId, 'userId')
       let lessonProgress = await ctx.prisma.lessonProgress.findFirst({
         where: {
           userId,
@@ -465,8 +485,9 @@ export function getSdk(
       return lessonProgress
     },
     async getLessonProgressForUser(userId: string) {
-      const userProgress = await ctx.prisma.user.findFirst({
-        where: {id: userId as string},
+      if (!isTextId(userId)) return
+      const userProgress = await ctx.prisma.user.findUnique({
+        where: {id: userId},
         include: {
           lessonProgresses: {
             orderBy: {
@@ -511,18 +532,19 @@ export function getSdk(
     },
     async getPurchaseWithUser(purchaseId: string) {
       if (!isTextId(purchaseId)) return null
-      return await ctx.prisma.purchase.findFirst({
-        where: {
-          id: purchaseId as string,
-          status: {in: ['Valid', 'Restricted']},
-        },
+      const purchase = await ctx.prisma.purchase.findUnique({
+        where: {id: purchaseId},
         include: {
           user: true,
         },
       })
+      return purchase?.status === 'Valid' || purchase?.status === 'Restricted'
+        ? purchase
+        : null
     },
     async getCouponWithBulkPurchases(couponId: string) {
-      return await ctx.prisma.coupon.findFirst({
+      if (!isTextId(couponId)) return null
+      return await ctx.prisma.coupon.findUnique({
         where: {id: couponId},
         include: {
           bulkCouponPurchases: {
@@ -532,13 +554,14 @@ export function getSdk(
       })
     },
     async getPurchase(args: Prisma.PurchaseFindFirstArgs) {
+      if (namesNoId(args.where)) return null
       return await ctx.prisma.purchase.findFirst(args)
     },
     async getPurchases(args?: Prisma.PurchaseFindManyArgs) {
       return await ctx.prisma.purchase.findMany(args)
     },
     async getPurchasesForUser(userId?: string) {
-      const purchases = userId
+      const purchases = isTextId(userId)
         ? await ctx.prisma.purchase.findMany({
             orderBy: {
               createdAt: 'desc',
@@ -581,7 +604,8 @@ export function getSdk(
       return purchases
     },
     async getMerchantProduct(stripeProductId: string) {
-      return ctx.prisma.merchantProduct.findFirst({
+      if (!isTextId(stripeProductId)) return null
+      return ctx.prisma.merchantProduct.findUnique({
         where: {
           identifier: stripeProductId,
         },
@@ -958,6 +982,7 @@ export function getSdk(
       return user
     },
     async getProduct(options: Prisma.ProductFindFirstArgs) {
+      if (namesNoId(options.where)) return null
       const product = await ctx.prisma.product.findFirst(options)
       return product
     },
@@ -974,10 +999,12 @@ export function getSdk(
       return price
     },
     async getMerchantCoupon(options: Prisma.MerchantCouponFindFirstArgs) {
+      if (namesNoId(options.where)) return null
       const merchantCoupon = await ctx.prisma.merchantCoupon.findFirst(options)
       return merchantCoupon
     },
     async getCoupon(options: Prisma.CouponFindFirstArgs) {
+      if (namesNoId(options.where)) return null
       const coupon = await ctx.prisma.coupon.findFirst(options)
       return coupon
     },
@@ -1072,6 +1099,8 @@ export function getSdk(
       fromUserId: string
       userId: string
     }) {
+      requireTextId(fromUserId, 'fromUserId')
+      requireTextId(userId, 'userId')
       const chargesToUpdate = await ctx.prisma.merchantCharge.findMany({
         where: {
           userId: fromUserId,
