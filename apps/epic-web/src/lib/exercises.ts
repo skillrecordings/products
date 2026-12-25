@@ -107,7 +107,8 @@ export const getExerciseMedia = async (exerciseSlug: string) => {
 
 /**
  * A lesson by slug. More than one can have it, so pass the `listedId` that
- * `findInModule` gives when the module is known.
+ * `findInModule` gives when the module is known. By slug alone it finds only
+ * published lessons, so old addresses keep working.
  */
 export const getExercise = async (
   slug: string,
@@ -116,6 +117,14 @@ export const getExercise = async (
 ): Promise<Exercise | null> =>
   (listedId && (await findExercise(slug, listedId))) ||
   (await findExercise(slug))
+
+const parseFields = (fields: any) =>
+  (typeof fields === 'string' ? JSON.parse(fields) : fields) || {}
+
+const isPublished = (row: any) => {
+  const {state} = parseFields(row.fields)
+  return !state || state === 'published'
+}
 
 const findExercise = async (
   slug: string,
@@ -130,13 +139,12 @@ const findExercise = async (
      AND deletedAt IS NULL`,
     [slug],
   )
-  const lessonRow = (rows as any[]).find((row) => !id || row.id === id)
+  const lessonRow = (rows as any[]).find((row) =>
+    id ? row.id === id : isPublished(row),
+  )
 
   if (lessonRow) {
-    const fields =
-      typeof lessonRow.fields === 'string'
-        ? JSON.parse(lessonRow.fields)
-        : lessonRow.fields || {}
+    const fields = parseFields(lessonRow.fields)
 
     let transcript: string | null = null
     let legacyTranscript: string | null = null
