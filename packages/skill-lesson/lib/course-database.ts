@@ -41,3 +41,27 @@ export const withCourseDatabase = async <T>(
     )
   }
 }
+
+/**
+ * Look in the course database, then in Sanity. When the database can't be
+ * read and Sanity has nothing, that is an error: the content may well exist.
+ */
+export const findInCourseDatabaseOr = async <T>(
+  findInDatabase: (execute: Execute) => Promise<T | null>,
+  findInSanity: () => Promise<T | null>,
+): Promise<T | null> => {
+  let failure: unknown
+  if (process.env.COURSE_BUILDER_DATABASE_URL) {
+    try {
+      const found = await withCourseDatabase(findInDatabase)
+      if (found) return found
+    } catch (error) {
+      console.error('[course-database] lookup failed:', error)
+      failure = error
+    }
+  }
+
+  const found = await findInSanity()
+  if (!found && failure) throw failure
+  return found
+}

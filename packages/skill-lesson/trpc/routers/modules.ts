@@ -21,7 +21,12 @@ export const modulesRouter = router({
     )
     .query(async ({ctx, input}) => {
       const viewer = await getViewer(ctx.req)
-      const module = input.moduleSlug && (await getModule(input.moduleSlug))
+      // The page of a tip or a talk passes a stand-in, not a module that exists.
+      const isStandIn = ['tip', 'talk'].includes(input.moduleType || '')
+      const module =
+        input.moduleSlug && !isStandIn
+          ? await getModule(input.moduleSlug)
+          : undefined
 
       const {sectionId, lessonId} = findInModule(module, {
         section: input.sectionSlug,
