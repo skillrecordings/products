@@ -1,7 +1,7 @@
 import {format} from 'date-fns'
 import {
-  findTaggedSubscriber,
-  setConvertkitSubscriberFields,
+  findSubscriberWithTag,
+  saveSubscriberFields,
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
 import {Purchase} from '@skillrecordings/database'
@@ -44,12 +44,23 @@ async function getSanityProduct(
 }
 
 /**
+ * How long after a sale a retry may add someone Kit doesn't know. The job's own
+ * tries end within about 5 hours. Later than that, the person may have asked to
+ * be erased, and must not come back.
+ */
+const MAY_ADD_FOR_MS = 6 * 60 * 60 * 1000
+
+const mayStillAdd = ({createdAt}: Purchase) =>
+  Date.now() - new Date(createdAt).getTime() < MAY_ADD_FOR_MS
+
+/**
  * Throws when the product can't be read, because the wrong tag would follow,
  * and when Kit is down or our key is wrong. Callers can run it again. A buyer
  * Kit refuses is only reported, because asking again won't change that.
  *
  * `retry` first asks Kit whether an earlier try got as far as the tag. The tag
- * can start emails, so it shouldn't be added twice.
+ * can start emails, so it shouldn't be added twice. Pass it for any purchase
+ * that isn't being made right now.
  */
 export async function convertkitTagPurchase(
   email: string,
@@ -80,9 +91,15 @@ export async function convertkitTagPurchase(
     return {tagged: false, reason: 'convertkitPurchasedTagId is not set'}
   }
 
-  const subscriber =
-    (retry && (await findTaggedSubscriber(email, convertkitPurchasedTagId))) ||
-    (await tagSubscriber(email, convertkitPurchasedTagId))
+  const known = retry
+    ? await findSubscriberWithTag(email, convertkitPurchasedTagId)
+    : undefined
+  if (retry && !known && !mayStillAdd(purchase))
+    return {tagged: false, reason: 'Kit does not know this buyer'}
+
+  const subscriber = known?.hasTag
+    ? known.subscriber
+    : await tagSubscriber(email, convertkitPurchasedTagId)
   if (!subscriber) return {tagged: false, reason: 'Kit refused this buyer'}
 
   const productSlug =
@@ -93,13 +110,13 @@ export async function convertkitTagPurchase(
     ? `purchased_${productSlug.replace(/-/gi, '_')}_on`
     : process.env.CONVERTKIT_PURCHASED_ON_FIELD_NAME || 'purchased_on'
 
-  const saved = await setConvertkitSubscriberFields(subscriber, {
+  const saved = await saveSubscriberFields(subscriber, {
     [purchasedOnFieldName]: format(
       new Date(purchase.createdAt),
       'yyyy-MM-dd HH:mm:ss z',
     ),
   })
-  if (saved?.error) throw new Error('Kit did not save the purchase date')
-
-  return {tagged: true}
+  return saved
+    ? {tagged: true}
+    : {tagged: true, reason: 'Kit refused the purchase date'}
 }

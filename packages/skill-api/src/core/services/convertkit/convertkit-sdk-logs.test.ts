@@ -198,7 +198,7 @@ describe('what Kit is asked', () => {
     answer = (_, res) => json(res, {subscribers: []})
     await sdk.getSubscriberByEmail(email)
     await sdk.hasActiveConvertkitSubscription(email)
-    await sdk.findTaggedSubscriber(email, '7')
+    await sdk.findSubscriberWithTag(email, '7')
     expect(sent).toEqual([byEmail, byEmail, byEmail])
   })
 
@@ -219,6 +219,35 @@ describe('what Kit is asked', () => {
       query: {},
       body: {api_secret, fields: {town: 'nowhere'}},
     })
+  })
+
+  it('says whether the fields were saved', async () => {
+    const save = () => sdk.saveSubscriberFields(person, {town: 'nowhere'})
+    const saying = (status: number, body: unknown) => {
+      answer = (req, res) => {
+        if (req.method !== 'PUT') return json(res, {subscriber: person})
+        res.statusCode = status
+        json(res, body)
+      }
+    }
+    saying(200, {subscriber: person})
+    await expect(save()).resolves.toBe(true)
+    expect(sent).toContainEqual({
+      call: 'PUT /subscribers/42',
+      query: {},
+      body: {api_secret, fields: {town: 'nowhere'}},
+    })
+    for (const status of [400, 422]) {
+      saying(status, {error: email})
+      await expect(save()).resolves.toBe(false)
+    }
+    for (const status of [200, 401, 404, 429, 500]) {
+      saying(status, {error: email})
+      await expect(save()).rejects.toMatchObject({
+        message: `Kit did not save: status ${status}`,
+        status,
+      })
+    }
   })
 
   it('changes a name', async () => {

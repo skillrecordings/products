@@ -19,7 +19,7 @@ jest.mock('@skillrecordings/commerce-server', () => ({
     purchase: {
       id: 'purchase-1',
       productId: 'product-1',
-      createdAt: new Date(0),
+      createdAt: new Date(),
     },
     purchaseInfo: {quantity: 1},
   })),
@@ -65,6 +65,7 @@ const troubles: [string, Reply][] = [
 let kit: {tagged: string[]; fields: Record<string, string>}
 let instead: {[call: string]: Reply}
 let known: boolean
+let kitEmail: string
 let asked: string[]
 let server: http.Server
 let buy: () => Promise<any>
@@ -84,7 +85,7 @@ const kitAnswers = (req: http.IncomingMessage, res: http.ServerResponse) => {
     const body = text && JSON.parse(text)
     const person = {
       id: 42,
-      email_address: 'buyer@example.test',
+      email_address: kitEmail,
       fields: kit.fields,
     }
     if (call === 'POST /tags/7/subscribe') {
@@ -102,7 +103,9 @@ const kitAnswers = (req: http.IncomingMessage, res: http.ServerResponse) => {
         subscribers: known || kit.tagged.length ? [person] : [],
       })(res)
     if (call === 'GET /subscribers/42/tags')
-      return says(200, {tags: kit.tagged.length ? [{id: 7}] : [{id: 8}]})(res)
+      return says(200, {
+        tags: kit.tagged.length ? [{id: 8}, {id: 7}] : [{id: 8}],
+      })(res)
     says(200, {subscriber: person})(res)
   })
 }
@@ -152,16 +155,12 @@ beforeEach(() => {
   kit = {tagged: [], fields: {}}
   instead = {}
   known = false
+  kitEmail = 'buyer@example.test'
   asked = []
   logged.length = 0
   jest.mocked(sendServerEmail).mockClear()
   send.mockReset().mockResolvedValue({ids: []})
-  jest.mocked(prisma.purchase.findUnique).mockResolvedValue({
-    id: 'purchase-1',
-    productId: 'product-1',
-    createdAt: new Date(0),
-    user: {email: 'buyer@example.test'},
-  } as any)
+  soldHoursAgo(0)
   for (const level of ['log', 'warn', 'error', 'debug'] as const) {
     jest.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args)
@@ -173,6 +172,14 @@ afterEach(() => {
   expect(inspect(logged, {depth: 9})).not.toMatch(/made-up|buyer@|api_secret/)
 })
 
+const soldHoursAgo = (hours: number) =>
+  jest.mocked(prisma.purchase.findUnique).mockResolvedValue({
+    id: 'purchase-1',
+    productId: 'product-1',
+    status: 'Valid',
+    createdAt: new Date(Date.now() - hours * 60 * 60 * 1000),
+    user: {email: 'buyer@example.test'},
+  } as any)
 const retriesAsked = () =>
   send.mock.calls.filter(
     ([event]: any[]) => event.name === PURCHASE_TAGGING_FAILED_EVENT,
@@ -182,7 +189,7 @@ const stripeIsAnswered = async () => {
 }
 const finished = {
   tagged: ['buyer@example.test'],
-  fields: {purchased_a_course_on: expect.stringMatching(/^19(69|70)-/)},
+  fields: {purchased_a_course_on: expect.stringMatching(/^20\d\d-\d\d-\d\d /)},
 }
 
 it('tags a buyer without the job, and asks Kit nothing extra', async () => {
@@ -268,6 +275,57 @@ it.each([400, 422])('reports a buyer Kit refuses with a %s', async (status) => {
     tagged: false,
     reason: 'Kit refused this buyer',
   })
+})
+
+it.each([400, 422])(
+  'asks only once for a date Kit refuses with a %s',
+  async (status) => {
+    instead = {
+      'PUT /subscribers/42': says(status, {error: 'buyer@example.test'}),
+    }
+    const result = {tagged: true, reason: 'Kit refused the purchase date'}
+    await stripeIsAnswered()
+    expect(retriesAsked()).toBe(0)
+    expect(logged).toContainEqual([
+      'Kit purchase tag',
+      {purchaseId: 'purchase-1', ...result},
+    ])
+    await expect(retry()).resolves.toEqual(result)
+    expect(kit.tagged).toHaveLength(1)
+  },
+)
+
+describe('someone Kit does not know', () => {
+  it('is added while the sale is new', async () => {
+    soldHoursAgo(5.9)
+    await expect(retry()).resolves.toEqual({tagged: true})
+    expect(kit).toEqual(finished)
+  })
+
+  it('is left out once they may have asked to be erased', async () => {
+    soldHoursAgo(6.1)
+    await expect(retry()).resolves.toEqual({
+      tagged: false,
+      reason: 'Kit does not know this buyer',
+    })
+    expect(asked).toEqual(['GET /subscribers'])
+  })
+
+  it('is not mistaken for another person Kit found', async () => {
+    soldHoursAgo(6.1)
+    known = true
+    kitEmail = 'other.buyer@example.test'
+    await expect(retry()).resolves.toMatchObject({tagged: false})
+    expect(asked).toEqual(['GET /subscribers'])
+  })
+})
+
+it('still tags someone Kit knows after an old sale, however they spell it', async () => {
+  soldHoursAgo(1000)
+  known = true
+  kitEmail = 'Buyer@Example.test'
+  await expect(retry()).resolves.toEqual({tagged: true})
+  expect(kit).toEqual(finished)
 })
 
 it('answers Stripe after 10 seconds when Kit never does', async () => {

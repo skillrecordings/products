@@ -47,9 +47,18 @@ export const syncConvertkitPurchases = inngest.createFunction(
 
     for (const purchase of listOfPurchases) {
       await step.run('tag purchase in convertkit', async () => {
-        return purchase?.user?.email
-          ? await convertkitTagPurchase(purchase.user.email, purchase as any)
-          : null
+        if (!purchase?.user?.email) return null
+        // A run can start again, so ask for the tag before adding it. Kit being
+        // down stops the run here. One buyer it won't take doesn't.
+        const result = await convertkitTagPurchase(
+          purchase.user.email,
+          purchase as any,
+          {retry: true},
+        )
+        if (result.reason) {
+          console.warn('Kit purchase tag', {purchaseId: purchase.id, ...result})
+        }
+        return result
       })
 
       await step.sleep('wait 1 second', '300ms')

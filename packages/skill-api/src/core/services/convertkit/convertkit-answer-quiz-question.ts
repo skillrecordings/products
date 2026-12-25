@@ -2,7 +2,7 @@ import {SkillRecordingsHandlerParams} from '../../types'
 import {OutgoingResponse} from '../../index'
 import toLower from 'lodash/toLower'
 import {
-  setConvertkitSubscriberFields,
+  saveSubscriberFields,
   subscribeToTag,
 } from '@skillrecordings/convertkit-sdk'
 import {getSessionSubscriber} from './session-subscriber'
@@ -27,13 +27,13 @@ export async function convertkitAnswerQuizQuestion({
       await subscribeToTag(subscriber.email_address, tagId)
     }
 
-    await setConvertkitSubscriberFields(subscriber, {
+    const saved = await saveSubscriberFields(subscriber, {
       [questionId]: survey.answer,
     })
 
     return {
       status: 200,
-      body: {success: true},
+      ...(saved && {body: {success: true}}),
     }
   } catch (error) {
     return {

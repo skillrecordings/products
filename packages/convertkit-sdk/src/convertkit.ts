@@ -48,6 +48,9 @@ async function readKit<T>(
   }
 }
 
+/** Kit turned down this one person. Anything else is Kit's trouble or ours. */
+const isRefusal = (status: number) => status === 400 || status === 422
+
 const TagSubscriberResponseSchema = z.object({
   subscription: z.object({
     subscriber: z.object({
@@ -129,7 +132,7 @@ export async function tagSubscriber(email: string, tagId: string) {
       }),
     },
   )
-  if (status === 400 || status === 422) {
+  if (isRefusal(status)) {
     console.warn('Kit refused to tag a subscriber', {status})
     return undefined
   }
@@ -143,10 +146,11 @@ export async function tagSubscriber(email: string, tagId: string) {
 }
 
 /**
- * The person, if Kit shows they already have the tag. Throws when Kit can't
- * say, because "no" would tag them again.
+ * The person with exactly this address, and whether they have the tag.
+ * Undefined when Kit doesn't know them. Throws when Kit can't say, because the
+ * caller would tag them again.
  */
-export async function findTaggedSubscriber(email: string, tagId: string) {
+export async function findSubscriberWithTag(email: string, tagId: string) {
   const read = async (res: Response) => {
     if (!res.ok) throw new Error('Kit refused the read')
     return res.json()
@@ -158,7 +162,11 @@ export async function findTaggedSubscriber(email: string, tagId: string) {
     })}`,
     read,
   )
-  const [subscriber] = subscribers as {id: number}[]
+  const subscriber = (
+    subscribers as {id: number; email_address?: string}[]
+  ).find(
+    ({email_address}) => email_address?.toLowerCase() === email.toLowerCase(),
+  )
   if (!subscriber) return undefined
 
   const {tags} = await readKit(
@@ -168,29 +176,69 @@ export async function findTaggedSubscriber(email: string, tagId: string) {
     }`,
     read,
   )
-  return (tags as {id: number}[]).some(({id}) => String(id) === String(tagId))
-    ? subscriber
-    : undefined
+  const hasTag = (tags as {id: number}[]).some(
+    ({id}) => String(id) === String(tagId),
+  )
+  return {subscriber: {id: subscriber.id}, hasTag}
 }
 
-export async function setConvertkitSubscriberFields(
-  subscriber: {id: string | number; fields?: Record<string, string | null>},
+type FieldsOwner = {
+  id: string | number
+  fields?: Record<string, string | null>
+}
+
+async function putFields<T>(
+  subscriber: FieldsOwner,
   fields: Record<string, string>,
+  read: (res: Response) => Promise<T>,
 ) {
   console.log('setConvertkitSubscriberFields', subscriber?.id)
   for (const field in fields) {
     await createConvertkitCustomField(field, subscriber)
   }
-  return await fetch(`${convertkitBaseUrl}/subscribers/${subscriber.id}`, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
+  return await readKit(
+    `${convertkitBaseUrl}/subscribers/${subscriber.id}`,
+    read,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({
+        api_secret: process.env.CONVERTKIT_API_SECRET,
+        fields,
+      }),
     },
-    body: JSON.stringify({
-      api_secret: process.env.CONVERTKIT_API_SECRET,
-      fields,
-    }),
-  }).then((res) => res.json())
+  )
+}
+
+/** Gives back Kit's answer as it is, which can be `{error}`. */
+export async function setConvertkitSubscriberFields(
+  subscriber: FieldsOwner,
+  fields: Record<string, string>,
+) {
+  return await putFields(subscriber, fields, (res) => res.json())
+}
+
+/**
+ * Whether Kit saved the fields. False when it refuses them for this person.
+ * Throws when Kit is down or our key is wrong, so the caller can try again.
+ */
+export async function saveSubscriberFields(
+  subscriber: FieldsOwner,
+  fields: Record<string, string>,
+) {
+  const {status, body} = await putFields(subscriber, fields, async (res) => ({
+    status: res.status,
+    body: res.ok ? await res.json() : undefined,
+  }))
+  if (isRefusal(status)) return false
+  if (!body || body.error) {
+    throw Object.assign(new Error(`Kit did not save: status ${status}`), {
+      status,
+    })
+  }
+  return true
 }
 
 export async function createConvertkitCustomField(

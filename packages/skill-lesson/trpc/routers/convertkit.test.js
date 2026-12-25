@@ -1,5 +1,6 @@
 jest.mock('@skillrecordings/convertkit-sdk', () => ({
   ...jest.requireActual('@skillrecordings/convertkit-sdk'),
+  saveSubscriberFields: jest.fn(),
   setConvertkitSubscriberFields: jest.fn(),
   subscribeToEndpoint: jest.fn(),
 }))
@@ -13,6 +14,7 @@ jest.mock('../trpc.server', () => {
 
 const {
   hasSignedSubscriberCookie,
+  saveSubscriberFields,
   setConvertkitSubscriberFields,
   subscribeToEndpoint,
 } = require('@skillrecordings/convertkit-sdk')
@@ -115,14 +117,12 @@ it.each([
     const sessionSubscriber = {id: 12, fields: {source: 'session'}}
     getSessionSubscriber.mockResolvedValue(sessionSubscriber)
     const fields = {waitlist: 'yes'}
+    saveSubscriberFields.mockResolvedValue(true)
     await expect(addFields({fields, ...legacy})).resolves.toEqual({
       success: true,
     })
-    expect(setConvertkitSubscriberFields).toHaveBeenCalledTimes(1)
-    expect(setConvertkitSubscriberFields).toHaveBeenCalledWith(
-      sessionSubscriber,
-      fields,
-    )
+    expect(saveSubscriberFields).toHaveBeenCalledTimes(1)
+    expect(saveSubscriberFields).toHaveBeenCalledWith(sessionSubscriber, fields)
   },
 )
 
@@ -131,7 +131,7 @@ it('addFields does not accept subscriber input as a substitute for a session', a
   await expect(
     addFields({fields: {waitlist: 'yes'}, subscriber: {id: 99}}),
   ).resolves.toEqual({success: false})
-  expect(setConvertkitSubscriberFields).not.toHaveBeenCalled()
+  expect(saveSubscriberFields).not.toHaveBeenCalled()
 })
 
 describe('one survey answer', () => {
@@ -139,19 +139,18 @@ describe('one survey answer', () => {
 
   it('is saved for the session subscriber, and says so', async () => {
     getSessionSubscriber.mockResolvedValue({id: 12, email_address: 'private'})
-    // What the Kit package gives back: the answer, already read.
-    setConvertkitSubscriberFields.mockResolvedValue({subscriber: {id: 12}})
+    saveSubscriberFields.mockResolvedValue(true)
     await expect(caller().answerSurvey(answer)).resolves.toEqual({
       success: true,
     })
-    expect(setConvertkitSubscriberFields.mock.calls).toEqual([
+    expect(saveSubscriberFields.mock.calls).toEqual([
       [{id: 12}, {color: 'blue', last_surveyed_on: expect.any(String)}],
     ])
   })
 
   it('says when Kit could not be reached', async () => {
     getSessionSubscriber.mockResolvedValue({id: 12})
-    setConvertkitSubscriberFields.mockRejectedValue(new Error('Kit is down'))
+    saveSubscriberFields.mockRejectedValue(new Error('Kit is down'))
     await expect(caller().answerSurvey(answer)).resolves.toEqual({
       success: false,
     })
@@ -161,6 +160,18 @@ describe('one survey answer', () => {
     await expect(caller().answerSurvey(answer)).resolves.toEqual({
       error: 'no subscriber found',
     })
-    expect(setConvertkitSubscriberFields).not.toHaveBeenCalled()
+    expect(saveSubscriberFields).not.toHaveBeenCalled()
+  })
+})
+
+it('says when Kit refuses the answer or the fields', async () => {
+  getSessionSubscriber.mockResolvedValue({id: 12})
+  saveSubscriberFields.mockResolvedValue(false)
+  const {answerSurvey, addFields} = caller()
+  await expect(
+    answerSurvey({question: 'color', answer: 'blue'}),
+  ).resolves.toEqual({success: false})
+  await expect(addFields({fields: {waitlist: 'yes'}})).resolves.toEqual({
+    success: false,
   })
 })
