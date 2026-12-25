@@ -176,6 +176,7 @@ export const getLessonWithModule = async (id: string): Promise<any> => {
   return await sanityClient.fetch(
     `*[_id == $id][0]{
       _id,
+      "slug": slug.current,
       title,
       description,
       workshopApp,
