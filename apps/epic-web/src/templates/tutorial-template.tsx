@@ -131,7 +131,7 @@ const TutorialTemplate: React.FC<{
                 <Collection.Metadata className="font-mono text-xs font-medium uppercase" />
               </div>
               <Collection.Sections>
-                {moduleProgressStatus === 'success' ? (
+                {moduleProgressStatus !== 'loading' ? (
                   <Collection.Section className="border border-transparent shadow-xl shadow-gray-300/20 transition hover:brightness-100 dark:border-white/5 dark:shadow-none dark:hover:brightness-125">
                     <Collection.Lessons>
                       <Collection.Lesson className="group opacity-80 transition before:pl-9 before:text-primary hover:opacity-100 dark:opacity-90 dark:before:text-teal-300 dark:hover:opacity-100 [&>[data-check-icon]]:text-red-500 [&>div>svg]:text-primary [&>div>svg]:opacity-100 dark:[&>div>svg]:text-teal-300" />
@@ -143,7 +143,7 @@ const TutorialTemplate: React.FC<{
               </Collection.Sections>
               {/* Used if module has either none or single section so they can be styled differently */}
               <Collection.Lessons className="border-t">
-                {moduleProgressStatus === 'success' ? (
+                {moduleProgressStatus !== 'loading' ? (
                   <Collection.Lesson className="group opacity-80 transition before:pl-9 before:text-primary hover:opacity-100 dark:opacity-90 dark:before:text-teal-300 dark:hover:opacity-100 [&>[data-check-icon]]:text-red-500 [&>div>svg]:text-primary [&>div>svg]:opacity-100 dark:[&>div>svg]:text-teal-300" />
                 ) : (
                   <Skeleton className="my-2 border bg-background py-5" />

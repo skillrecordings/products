@@ -186,6 +186,6 @@ export const tipsRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      return await getTip(input.slug)
+      return await getTip(input.slug, false)
     }),
 })
