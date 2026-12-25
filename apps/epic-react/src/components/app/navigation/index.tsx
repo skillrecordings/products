@@ -811,7 +811,7 @@ export const Banner: React.FC<{
   const currentSale = cta?.CURRENT_ACTIVE_PROMOTION
   const activeEvent = cta?.CURRENT_ACTIVE_LIVE_EVENT
   const {bannerHeight, scrollDirection} = useGlobalBanner()
-  const code = router.query.code
+  const [code] = [router.query.code].flat()
   const productOnSale = currentSale?.product
   const productPath = productOnSale && productOnSalePathBuilder(productOnSale)
   const staticDate = useMemo(() => currentSale?.expires?.toString(), [])

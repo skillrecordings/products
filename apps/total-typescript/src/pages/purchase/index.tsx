@@ -21,12 +21,15 @@ import {Skeleton} from '@skillrecordings/ui'
 export const getServerSideProps = async (context: any) => {
   const {req, query} = context
   const token = await getToken({req})
-  if (!query.productId) {
-    return {
-      redirect: {destination: token ? '/purchases' : '/', permanent: false},
-    }
+  const elsewhere = {
+    redirect: {destination: token ? '/purchases' : '/', permanent: false},
   }
+  // The address needs one product, and `?productId=a&productId=b` is a list.
+  if (!query.productId || Array.isArray(query.productId)) return elsewhere
+
   const product = await getProduct(query.productId)
+  // This page is the upgrade offer.
+  if (!product.upgradableTo) return elsewhere
 
   return {
     props: {
