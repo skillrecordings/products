@@ -55,7 +55,7 @@ export const getAllCaseStudies = async (): Promise<CaseStudy[]> => {
   return CaseStudiesSchema.parse(caseStudies)
 }
 
-export const getCaseStudy = async (slug: string): Promise<CaseStudy> => {
+export const getCaseStudy = async (slug: string): Promise<CaseStudy | null> => {
   const caseStudy = await sanityClient.fetch(
     groq`*[_type == "caseStudy" && state == 'published' && slug.current == $slug][0] {
         _id,
@@ -80,5 +80,5 @@ export const getCaseStudy = async (slug: string): Promise<CaseStudy> => {
     }`,
     {slug},
   )
-  return CaseStudySchema.parse(caseStudy)
+  return caseStudy ? CaseStudySchema.parse(caseStudy) : null
 }

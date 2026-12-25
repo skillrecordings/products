@@ -12,6 +12,9 @@ import {type MDXRemoteSerializeResult} from 'next-mdx-remote'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const episode = await getPodcastEpisode(params?.podcastEpisode as string)
+  if (!episode) {
+    return {notFound: true, revalidate: 60}
+  }
   const episodeDescriptionSerialized = await serializeMdx(episode.description, {
     syntaxHighlighterOptions: {
       theme: 'one-dark-pro',

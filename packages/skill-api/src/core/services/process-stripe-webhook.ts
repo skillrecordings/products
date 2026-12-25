@@ -5,6 +5,7 @@ import {
   FoldedEmailCollisionError,
   getSdk,
   prisma,
+  type Purchase,
 } from '@skillrecordings/database'
 import {
   recordNewPurchase,
@@ -22,6 +23,7 @@ import {
   CHARGE_REFUNDED_EVENT,
   NEW_PURCHASE_CREATED_EVENT,
   NewPurchaseCreated,
+  PURCHASE_TAGGING_FAILED_EVENT,
   STRIPE_CHECKOUT_COMPLETED_EVENT,
   STRIPE_WEBHOOK_RECEIVED_EVENT,
 } from '@skillrecordings/inngest'
@@ -310,6 +312,35 @@ const NO_PURCHASE_FOUND_FOR_CHARGE = 'no-purchase-found-for-charge'
 type NextAuthOptions =
   SkillRecordingsHandlerParams['options']['nextAuthOptions']
 
+/**
+ * Never throws. Stripe would send the whole event again, and with it the
+ * buyer's email, the Slack post and every purchase job. The site's own job
+ * tries the tag again instead.
+ */
+const tagPurchase = async (email: string, purchase: Purchase) => {
+  try {
+    console.log(await convertkitTagPurchase(email, purchase))
+  } catch (error) {
+    const purchaseId = purchase.id
+    console.error('Could not tag the purchase in Kit', {purchaseId, error})
+    if (!process.env.INNGEST_EVENT_KEY) return
+    try {
+      await new Inngest({
+        id:
+          process.env.INNGEST_APP_NAME ||
+          process.env.NEXT_PUBLIC_SITE_TITLE ||
+          'Stripe Handler',
+        eventKey: process.env.INNGEST_EVENT_KEY,
+      }).send({name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId}})
+    } catch (sendError) {
+      console.error('Could not ask for the Kit tag again', {
+        purchaseId,
+        error: sendError,
+      })
+    }
+  }
+}
+
 export const processStripeWebhook = async (
   event: any,
   options: {
@@ -452,7 +483,7 @@ export const processStripeWebhook = async (
     }
 
     if (process.env.SKIP_CK_TAGGING !== 'true') {
-      console.log(await convertkitTagPurchase(email, purchase))
+      await tagPurchase(email, purchase)
     } else {
       console.log('SKIPPING CONVERTKIT TAGGING')
     }

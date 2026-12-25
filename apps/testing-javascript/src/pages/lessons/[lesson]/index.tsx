@@ -16,6 +16,9 @@ export const USER_ID_QUERY_PARAM_KEY = 'learner'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const lesson = await getLesson(params?.lesson as string)
+  if (!lesson) {
+    return {notFound: true, revalidate: 60}
+  }
   const module = await getPlaylist(lesson.module.slug.current as string)
   return {
     props: {module, lesson, videoResourceId: lesson.videoResourceId},

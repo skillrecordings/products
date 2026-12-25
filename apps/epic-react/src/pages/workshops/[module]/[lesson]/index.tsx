@@ -22,22 +22,26 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const sectionSlug = params?.section as string
 
   const module = await getWorkshop(params?.module as string)
+  if (!module) {
+    return {notFound: true, revalidate: 60}
+  }
 
   // if sectionSlug does not exist in url but is still present in data structure, we need to get current lesson by filtering through all sections
   const currentLessonSection = module.sections.find((section: any) => {
     return section.lessons.find((lesson: any) => lesson.slug === lessonSlug)
   })
-  const section = await getSection(sectionSlug || currentLessonSection?.slug)
   const lesson = await getExercise(lessonSlug, false)
-  const moduleWithSectionsAndLessons = {
-    ...module,
-    useResourcesInsteadOfSections: true,
-  }
   if (!lesson) {
     const msg = `Unable to find Exercise for slug (${lessonSlug}). Context: module (${params?.module}) and section (${sectionSlug})`
     Sentry.captureMessage(msg)
 
     return {notFound: true, revalidate: 60}
+  }
+
+  const section = await getSection(sectionSlug || currentLessonSection?.slug)
+  const moduleWithSectionsAndLessons = {
+    ...module,
+    useResourcesInsteadOfSections: true,
   }
 
   const lessonBodySerialized =

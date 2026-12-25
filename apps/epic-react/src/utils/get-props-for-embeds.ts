@@ -44,6 +44,7 @@ export const getPropsForEmbed = async (
     resourceType === 'tip'
       ? ((await getTip(lessonSlug)) as Exercise)
       : await getExercise(lessonSlug, false)
+  if (!lesson) throw new Error(`Lesson not found: ${lessonSlug}`)
   // @ts-ignore
   const solution = lesson.solution || lesson
   const videoResourceId = isSolution
