@@ -4,18 +4,19 @@ import {getSdk} from '@skillrecordings/database'
 import Layout from '@/components/app/layout'
 import {LoginLink} from './purchase'
 
-export const getServerSideProps: GetServerSideProps = async (context) => {
-  const {query} = context
-
-  const {purchaseId} = query
-
+export const getServerSideProps: GetServerSideProps = async ({query}) => {
   const {getPurchaseWithUser} = getSdk()
+  const {purchaseId} = query
+  const purchase =
+    typeof purchaseId === 'string'
+      ? await getPurchaseWithUser(purchaseId)
+      : null
 
-  const purchase = await getPurchaseWithUser(purchaseId as string)
+  if (!purchase?.user) return {notFound: true}
 
   return {
     props: {
-      email: purchase?.user?.email,
+      email: purchase.user.email,
     },
   }
 }
