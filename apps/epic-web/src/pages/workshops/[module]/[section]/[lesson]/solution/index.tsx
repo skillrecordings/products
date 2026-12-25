@@ -3,7 +3,7 @@ import ExerciseTemplate from 'templates/exercise-template'
 import {GetStaticPaths, GetStaticProps} from 'next'
 import {Lesson} from '@skillrecordings/skill-lesson/schemas/lesson'
 import {getAllWorkshops, getWorkshop} from 'lib/workshops'
-import {getExercise, Exercise} from 'lib/exercises'
+import {getListedExercise, Exercise} from 'lib/exercises'
 import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
@@ -25,9 +25,9 @@ export const getStaticProps: GetStaticProps = async (context) => {
     lesson: exerciseSlug,
   })
   const section = await getSection(sectionSlug, sectionId)
-  const exercise = await getExercise(exerciseSlug, true, lessonId)
+  const exercise = await getListedExercise(exerciseSlug, lessonId)
 
-  if (!exercise) {
+  if (!exercise?.solution) {
     const msg = `Unable to find Exercise for slug (${exerciseSlug}). Context: module (${params?.module}) and section (${sectionSlug})`
     Sentry.captureMessage(msg)
 

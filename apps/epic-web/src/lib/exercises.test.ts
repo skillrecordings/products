@@ -1,16 +1,16 @@
 /** @jest-environment node */
 import * as mysql from 'mysql2/promise'
 import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
-import {getExercise} from './exercises'
+import {getExercise, getListedExercise} from './exercises'
 
 jest.mock('mysql2/promise', () => ({createConnection: jest.fn()}))
 jest.mock('@skillrecordings/skill-lesson/utils/sanity-client', () => ({
   sanityClient: {fetch: jest.fn()},
 }))
 
-const row = (id: string, state?: string) => ({
+const row = (id: string, state?: string, type = 'lesson') => ({
   id,
-  type: 'lesson',
+  type,
   fields: JSON.stringify({slug: 'lesson', title: id, body: id, state}),
 })
 const inDatabase = (...rows: unknown[]) =>
@@ -37,6 +37,17 @@ it('gives a course the lesson it lists, whatever its state', async () => {
     body: 'draft',
   })
 })
+
+it.each(['post', 'lesson', 'exercise', 'explainer'])(
+  'gives a page the %s its course lists',
+  async (type) => {
+    inDatabase(row('post_other'), row('post_listed', 'draft', type))
+    expect(await getListedExercise('lesson', 'post_listed')).toMatchObject({
+      _id: 'post_listed',
+      _type: type === 'post' ? 'lesson' : type,
+    })
+  },
+)
 
 it.each(['published', undefined])(
   'keeps old addresses working for a lesson with state %s',

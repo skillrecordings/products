@@ -59,7 +59,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   if (context && context.res) {
     const {res} = context
 
-    const tutorials = await getAllTutorials()
+    const tutorials = await getAllTutorials(true, false)
     const tips = await getAllTips()
     const articles = (await getAllArticles()).filter(
       ({state}) => state === 'published',

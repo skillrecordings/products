@@ -1,6 +1,7 @@
 import * as React from 'react'
 import {fireEvent, render, screen} from '@testing-library/react'
 import {useMuxPlayer} from '@skillrecordings/skill-lesson/hooks/use-mux-player'
+import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {trpc} from 'trpc/trpc.client'
 import {LessonBody} from './lesson-body'
 
@@ -8,10 +9,7 @@ jest.mock('@skillrecordings/skill-lesson/hooks/use-mux-player', () => ({
   useMuxPlayer: jest.fn(),
 }))
 jest.mock('@skillrecordings/skill-lesson/hooks/use-lesson', () => ({
-  useLesson: () => ({
-    lesson: {_id: 'lesson', _type: 'lesson', slug: 'lesson-slug'},
-    module: {moduleType: 'tutorial', title: 'Tutorial'},
-  }),
+  useLesson: jest.fn(),
 }))
 jest.mock('@skillrecordings/skill-lesson/markdown/mdx', () => ({contents}) => (
   <div>{contents.compiledSource}</div>
@@ -26,7 +24,7 @@ jest.mock('trpc/trpc.client', () => ({
 const refetch = jest.fn()
 const refetchAbility = jest.fn()
 
-const show = (player, query, pageBody) => {
+const show = (player, query, pageBody, exerciseId) => {
   jest.mocked(useMuxPlayer).mockReturnValue({
     canShowVideo: false,
     loadingUserStatus: false,
@@ -38,28 +36,57 @@ const show = (player, query, pageBody) => {
     .mocked(trpc.exercises.body.useQuery)
     .mockReturnValue({isFetching: false, refetch, ...query})
   render(
-    <LessonBody body={pageBody} preview={{compiledSource: 'the preview'}} />,
+    <LessonBody
+      exerciseId={exerciseId}
+      body={pageBody}
+      preview={{compiledSource: 'the preview'}}
+    />,
   )
 }
-const enabled = () =>
-  jest.mocked(trpc.exercises.body.useQuery).mock.calls[0][1].enabled
+const asked = () => jest.mocked(trpc.exercises.body.useQuery).mock.calls[0]
+const enabled = () => asked()[1].enabled
+const lesson = {_id: 'lesson', _type: 'lesson', slug: 'lesson-slug'}
+const mockLesson = (lesson) =>
+  jest.mocked(useLesson).mockReturnValue({
+    lesson,
+    module: {moduleType: 'tutorial', title: 'Tutorial'},
+  })
 const body = {compiledSource: 'all of it'}
 const offer = () => screen.queryByText(/Subscribe to unlock/)
 const loading = () => screen.queryByRole('status')
 const retry = () => screen.queryByText('Try again')
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockLesson(lesson)
+})
 
 test('shows someone with access all of it', () => {
   show({canShowVideo: true}, {data: body})
-  expect(jest.mocked(trpc.exercises.body.useQuery).mock.calls[0][0]).toEqual({
+  expect(asked()[0]).toEqual({
     id: 'lesson',
     slug: 'lesson-slug',
+    isSolution: false,
   })
   expect(enabled()).toBe(true)
   expect(screen.getByText('all of it')).toBeTruthy()
   expect(screen.queryByText('the preview')).toBeNull()
   for (const other of [offer, loading, retry]) expect(other()).toBeNull()
+})
+
+test('asks for a solution by the exercise it belongs to', () => {
+  mockLesson({_key: 'key', _type: 'solution', slug: 'lesson-slug'})
+  show({canShowVideo: true}, {data: body}, undefined, 'exercise')
+  expect(asked()[0]).toEqual({
+    id: 'exercise',
+    slug: 'lesson-slug',
+    isSolution: true,
+  })
+})
+
+test('does not ask again on every return to the tab', () => {
+  show({canShowVideo: true}, {data: body})
+  expect(asked()[1].refetchOnWindowFocus).toBe(false)
 })
 
 test('shows someone without access the preview', () => {

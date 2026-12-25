@@ -2,14 +2,13 @@ import React from 'react'
 import ExerciseTemplate from 'templates/exercise-template'
 import {GetStaticPaths, GetStaticProps} from 'next'
 import {Lesson} from '@skillrecordings/skill-lesson/schemas/lesson'
-import {getExercise, Exercise} from 'lib/exercises'
+import {getListedExercise, Exercise} from 'lib/exercises'
+import {serializeBodyPreview} from 'lib/lesson-body'
+import {getPageLesson} from 'lib/page-lesson'
 import {VideoResourceProvider} from '@skillrecordings/skill-lesson/hooks/use-video-resource'
 import {LessonProvider} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import {getSection} from 'lib/sections'
-import {serialize} from 'next-mdx-remote/serialize'
-import {remarkCodeBlocksShiki} from '@kentcdodds/md-temp'
-import {removePreContainerDivs, trimCodeBlocks} from 'utils/mdx'
 import {findInModule} from '@skillrecordings/skill-lesson/utils/find-in-module'
 import * as Sentry from '@sentry/nextjs'
 import {getAllTutorials, getTutorial} from 'lib/tutorials'
@@ -25,9 +24,9 @@ export const getStaticProps: GetStaticProps = async (context) => {
     lesson: exerciseSlug,
   })
   const section = await getSection(sectionSlug, sectionId)
-  const exercise = await getExercise(exerciseSlug, true, lessonId)
+  const exercise = await getListedExercise(exerciseSlug, lessonId)
 
-  if (!exercise) {
+  if (!exercise?.solution) {
     const msg = `Unable to find Exercise for slug (${exerciseSlug}). Context: module (${params?.module}) and section (${sectionSlug})`
     Sentry.captureMessage(msg)
 
@@ -35,30 +34,16 @@ export const getStaticProps: GetStaticProps = async (context) => {
   }
 
   const solution = exercise.solution
-  const lesson = exercise
-  const solutionBodySerialized =
-    typeof solution?.body === 'string' &&
-    (await serialize(solution.body, {
-      blockJS: false,
-      mdxOptions: {
-        rehypePlugins: [
-          trimCodeBlocks,
-          remarkCodeBlocksShiki,
-          removePreContainerDivs,
-        ],
-      },
-    }))
 
   return {
     props: {
-      lesson,
-      solution,
-      solutionBodySerialized,
-      solutionBodyPreviewSerialized: solutionBodySerialized,
+      lesson: getPageLesson(exercise),
+      solution: getPageLesson(solution),
+      solutionBodyPreviewSerialized: await serializeBodyPreview(solution.body),
       module,
       section,
-      transcript: solution?.transcript,
-      videoResourceId: solution?.videoResourceId,
+      transcript: solution.transcript,
+      videoResourceId: solution.videoResourceId,
     },
     revalidate: 10,
   }
@@ -91,7 +76,6 @@ export const getStaticPaths: GetStaticPaths = async (context) => {
 const ExerciseSolution: React.FC<any> = ({
   lesson,
   solution,
-  solutionBodySerialized,
   solutionBodyPreviewSerialized,
   module,
   section,
@@ -109,7 +93,7 @@ const ExerciseSolution: React.FC<any> = ({
           <ExerciseTemplate
             workshopApp={module.workshopApp}
             transcript={transcript}
-            lessonBodySerialized={solutionBodySerialized}
+            exerciseId={lesson._id}
             lessonBodyPreviewSerialized={solutionBodyPreviewSerialized}
           />
         </VideoResourceProvider>

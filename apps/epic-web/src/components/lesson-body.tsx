@@ -15,10 +15,12 @@ import {trpc} from 'trpc/trpc.client'
  * watch the video, and the preview stays up until it arrives.
  */
 export const LessonBody: React.FC<{
+  /** The exercise's id, on its solution page. */
+  exerciseId?: string
   body?: MDXRemoteSerializeResult
   preview: MDXRemoteSerializeResult
   mdxComponents?: MDXRemoteProps['components']
-}> = ({body: pageBody, preview, mdxComponents}) => {
+}> = ({exerciseId, body: pageBody, preview, mdxComponents}) => {
   const {lesson, module} = useLesson()
   const {canShowVideo, abilityRulesFailed, refetchAbility} = useMuxPlayer()
   const {
@@ -26,7 +28,11 @@ export const LessonBody: React.FC<{
     isFetching,
     refetch,
   } = trpc.exercises.body.useQuery(
-    {slug: lesson.slug, id: lesson._id as string},
+    {
+      slug: lesson.slug,
+      id: exerciseId || (lesson._id as string),
+      isSolution: lesson._type === 'solution',
+    },
     {enabled: canShowVideo && !pageBody, refetchOnWindowFocus: false},
   )
   const body = pageBody || fetchedBody

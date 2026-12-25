@@ -416,15 +416,33 @@ const fetchTutorialSections = async (tutorialId: string): Promise<any[]> => {
       ':',
       error,
     )
-    return []
+    // An empty outline would make real lessons look like they don't exist.
+    throw error
   } finally {
     await connection.end()
   }
 }
 
-export const getAllTutorials = async (onlyPublished = true) => {
+/** The rows of one query. It closes its connection, even when it fails. */
+const readRows = async (sql: string, params: string[] = []) => {
   const connection = await mysql.createConnection(access)
+  try {
+    const [rows] = await connection.execute(sql, params)
+    return rows
+  } finally {
+    await connection.end()
+  }
+}
 
+/**
+ * One outline that can't be read fails the whole list. For a list that shows
+ * no lessons, pass `withSections` false: tutorials from the course database
+ * then come without their sections.
+ */
+export const getAllTutorials = async (
+  onlyPublished = true,
+  withSections = true,
+) => {
   const query = `SELECT * FROM zEW_ContentResource 
      WHERE type = 'tutorial'
      ${
@@ -435,19 +453,19 @@ export const getAllTutorials = async (onlyPublished = true) => {
      AND deletedAt IS NULL
      ORDER BY createdAt DESC`
 
-  const [rows] = await connection.execute(query)
+  const rows = await readRows(query)
 
   const tutorialPosts = z.array(TutorialPostSchema.passthrough()).parse(rows)
 
   const transformedTutorialPosts = await Promise.all(
     tutorialPosts.map(async (post) => {
-      const sections = await fetchTutorialSections(post.id || '')
+      const sections = withSections
+        ? await fetchTutorialSections(post.id || '')
+        : []
 
       return await transformTutorialPost(post, sections)
     }),
   )
-
-  await connection.end()
 
   const sanityTutorials = await sanityClient.fetch(
     groq`*[_type == "module" && moduleType == 'tutorial' ${
@@ -528,9 +546,7 @@ export const getAllTutorials = async (onlyPublished = true) => {
   return allTutorials
 }
 export const getTutorial = async (slug: string) => {
-  const connection = await mysql.createConnection(access)
-
-  const [rows] = await connection.execute(
+  const rows = await readRows(
     `SELECT * FROM zEW_ContentResource 
      WHERE type = 'tutorial' 
      AND JSON_EXTRACT(fields, "$.slug") = ?
@@ -545,15 +561,12 @@ export const getTutorial = async (slug: string) => {
   if (tutorialPostsParsed.success && tutorialPostsParsed.data.length > 0) {
     const post = tutorialPostsParsed.data[0]
     const sections = await fetchTutorialSections(post.id || '')
-    const dbTutorial = await transformTutorialPost(post, sections)
-    await connection.end()
-    return dbTutorial
+    return await transformTutorialPost(post, sections)
   } else {
     console.error(
       '[getTutorial] Failed to parse or no tutorial found in database, error:',
       tutorialPostsParsed.success ? 'none' : tutorialPostsParsed.error,
     )
-    await connection.end()
   }
 
   const sanityTutorial = await sanityClient.fetch(
