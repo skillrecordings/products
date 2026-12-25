@@ -40,13 +40,12 @@ jest.mock(
   }),
 )
 jest.mock('@skillrecordings/skill-lesson/path-to-purchase/pricing', () => ({
-  Pricing: ({product, allowPurchase}) =>
-    allowPurchase && (
-      <>
-        <div>buy this</div>
-        <div>{product.title}</div>
-      </>
-    ),
+  Pricing: ({product, allowPurchase}) => (
+    <>
+      <div>{allowPurchase ? 'buy this' : 'nothing to buy'}</div>
+      <div>{product.title}</div>
+    </>
+  ),
 }))
 
 const workshop = {
@@ -84,7 +83,7 @@ test.each([
   ['the bundle is not for sale either', {...bundle, state: 'unavailable'}],
 ])('offers nothing that is not for sale when %s', (_name, upgradableTo) => {
   show(no, {title: 'Product', state: 'unavailable', modules: [], upgradableTo})
-  expect(screen.queryByText('buy this')).toBeNull()
+  expect(screen.queryByText(/buy/)).toBeNull()
   expect(screen.queryByText('Get Access')).toBeNull()
 })
 
