@@ -53,7 +53,10 @@ const ArticleTemplate: React.FC<{
   )
 
   return (
-    <Layout meta={{title, description: pageDescription, ogImage}}>
+    <Layout
+      noIndex={article.visibility === 'unlisted'}
+      meta={{title, description: pageDescription, ogImage}}
+    >
       <Head>
         <script async src="https://platform.twitter.com/widgets.js" />
       </Head>

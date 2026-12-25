@@ -72,5 +72,7 @@ test.each([
     .mockReset()
     .mockResolvedValue([[]])
     .mockResolvedValueOnce([[withVisibility(visibility)]])
-  expect((await getArticle('an-article'))?._id).toBe(id)
+  const found = await getArticle('an-article')
+  expect(found?._id).toBe(id)
+  if (found) expect(found.visibility).toBe(visibility ?? null)
 })

@@ -130,6 +130,7 @@ const TipTemplate: React.FC<{
         contentUrl={`https://stream.mux.com/${tip.muxPlaybackId}/medium.mp4`}
       />
       <Layout
+        noIndex={tip.visibility === 'unlisted'}
         meta={{
           title: tip.title,
           ogImage,

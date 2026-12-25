@@ -19,3 +19,11 @@ export const isListed = (row: any) => isOutAnd(row, ['public'])
 /** For its own page. A `private` one is for staff. */
 export const isOpenByAddress = (row: any) =>
   isOutAnd(row, ['public', 'unlisted'])
+
+/** Any value but `public` and `unlisted` is for staff. */
+export const getVisibility = (visibility?: string | null) => {
+  if (!visibility) return null
+  return visibility === 'public' || visibility === 'unlisted'
+    ? visibility
+    : 'private'
+}

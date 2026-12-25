@@ -2,7 +2,7 @@ import {sanityClient} from '../utils/sanity-client'
 import groq from 'groq'
 import z from 'zod'
 import {ContributorSchema} from './contributors'
-import {isListed, isOpenByAddress} from './course-rows'
+import {getVisibility, isListed, isOpenByAddress} from './course-rows'
 import * as mysql from 'mysql2/promise'
 // import * as Sentry from '@sentry/nextjs'
 
@@ -81,6 +81,8 @@ export const ArticleSchema = z.object({
   title: z.string(),
   slug: z.string(),
   description: z.nullable(z.string()).optional(),
+  /** Only an article from the course database has one. */
+  visibility: z.enum(['public', 'unlisted', 'private']).nullish(),
   body: z.string(),
   state: z.enum(['published', 'draft']),
   author: ContributorSchema.optional().nullable(),
@@ -122,6 +124,7 @@ const transformArticlePost = async (post: ArticlePost): Promise<Article> => {
     title: post.fields.title || '',
     slug: post.fields.slug || '',
     description: post.fields.description || null,
+    visibility: getVisibility(post.fields.visibility),
     body: post.fields.body || '',
     state: post.fields.state || 'draft',
     author,
