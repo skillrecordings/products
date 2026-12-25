@@ -6,6 +6,8 @@ type UnfulfilledPurchaseAlert = {
   buyerEmail: string
   productId: string
   livemode: boolean
+  /** Set when the buyer paid to upgrade a purchase that was already upgraded. */
+  alreadyUpgradedPurchaseId?: string
 } & (
   | {
       checkoutSessionId: string
@@ -17,7 +19,14 @@ type UnfulfilledPurchaseAlert = {
 export async function alertUnfulfilledPurchase(
   alert: UnfulfilledPurchaseAlert,
 ): Promise<void> {
-  const {site, stripeEventId, buyerEmail, productId, livemode} = alert
+  const {
+    site,
+    stripeEventId,
+    buyerEmail,
+    productId,
+    livemode,
+    alreadyUpgradedPurchaseId,
+  } = alert
   const from = process.env.NEXT_PUBLIC_SUPPORT_EMAIL
   const to = process.env.PURCHASE_ALERT_EMAIL ?? from
   const [referenceLabel, referenceId] =
@@ -42,7 +51,16 @@ export async function alertUnfulfilledPurchase(
     throw new Error('Unfulfilled purchase alert is missing required details')
   }
 
-  const subject = `ACTION: paid, unfulfilled (ambiguous email): ${site} ${stripeEventId}`
+  const [reason, whatToDo] = alreadyUpgradedPurchaseId
+    ? [
+        'already upgraded',
+        `The buyer paid to upgrade purchase ${alreadyUpgradedPurchaseId}, but it was already upgraded once, so this one could not be saved. Refund the payment today.`,
+      ]
+    : [
+        'ambiguous email',
+        "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
+      ]
+  const subject = `ACTION: paid, unfulfilled (${reason}): ${site} ${stripeEventId}`
   const text = [
     subject,
     '',
@@ -54,7 +72,7 @@ export async function alertUnfulfilledPurchase(
     `Livemode: ${livemode}`,
     `Payment status: ${paymentStatus}`,
     '',
-    "The buyer's email resembles an existing account, so the purchase was not attached. Verify the payer, then fulfil or refund today.",
+    whatToDo,
   ].join('\n')
 
   try {

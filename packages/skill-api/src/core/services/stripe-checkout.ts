@@ -13,6 +13,7 @@ import {
   getCalculatedPrice,
   getFixedDiscountForIndividualUpgrade,
 } from '@skillrecordings/commerce-server'
+import {alreadyUpgraded, upgradeNotChecked} from './checkout-refusal'
 import {getToken} from 'next-auth/jwt'
 import {NextApiRequest} from 'next'
 import {z} from 'zod'
@@ -222,6 +223,7 @@ export async function stripeCheckout({
     const ip_address = req.headers['x-forwarded-for'] as string
 
     let errorRedirectUrl: string | undefined = undefined
+    let checkingUpgrade = false
 
     const stripe =
       options.paymentOptions?.providers.stripe?.paymentClient || defaultStripe
@@ -231,7 +233,7 @@ export async function stripeCheckout({
     }
 
     try {
-      const {getMerchantCoupon} = getSdk()
+      const {getMerchantCoupon, getUpgradedPurchaseIds} = getSdk()
       const {
         productId,
         quantity: queryQuantity = 1,
@@ -244,6 +246,7 @@ export async function stripeCheckout({
       } = req.query
 
       errorRedirectUrl = req.query.errorRedirectUrl
+      checkingUpgrade = Boolean(upgradeFromPurchaseId)
 
       const quantity = Number(queryQuantity)
 
@@ -280,6 +283,19 @@ export async function stripeCheckout({
               },
             })
           : null
+
+      const isUpgrade = Boolean(
+        (availableUpgrade || upgradeFromPurchase?.status === 'Restricted') &&
+          upgradeFromPurchase,
+      )
+
+      // Only one purchase can be saved as an upgrade from another, even after
+      // a refund. Stop here, or the buyer pays and gets nothing.
+      if (isUpgrade && upgradeFromPurchase && user) {
+        const upgraded = await getUpgradedPurchaseIds([upgradeFromPurchase.id])
+        if (upgraded.length > 0) return alreadyUpgraded()
+      }
+      checkingUpgrade = false
 
       const customerId = user
         ? await findOrCreateStripeCustomerId(user.id, stripe)
@@ -349,11 +365,6 @@ export async function stripeCheckout({
       let discounts = []
       let appliedPPPStripeCouponId: string | undefined | null = undefined
       let upgradedFromPurchaseId: string | undefined | null = undefined
-
-      const isUpgrade = Boolean(
-        (availableUpgrade || upgradeFromPurchase?.status === 'Restricted') &&
-          upgradeFromPurchase,
-      )
 
       const TWELVE_FOUR_HOURS_FROM_NOW = Math.floor(
         add(new Date(), {hours: 12}).getTime() / 1000,
@@ -504,6 +515,11 @@ export async function stripeCheckout({
         )
       }
     } catch (err: any) {
+      if (checkingUpgrade) {
+        console.error('Could not check for an earlier upgrade', err)
+        return upgradeNotChecked()
+      }
+
       if (errorRedirectUrl) {
         return {
           redirect: errorRedirectUrl,
