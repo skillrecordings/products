@@ -27,9 +27,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const article = await getArticle(params?.article as string)
 
   if (!article) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
   const articleBody =
     article.body &&

@@ -17,9 +17,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
     : null
 
   if (!article) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   return {

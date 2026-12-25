@@ -11,9 +11,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const page = await getPage('whats-new-in-epic-react-v2')
 
   if (!page?.body) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const pageBodySerialized = await serializeMDX(page.body, {

@@ -13,9 +13,7 @@ export const getStaticProps: GetStaticProps = async ({params}) => {
   const tutorial = await getTutorial(params?.module as string)
 
   if (!tutorial) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const tutorialBodySerialized = await serializeMDX(tutorial.body)

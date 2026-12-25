@@ -20,9 +20,7 @@ export const getStaticProps: GetStaticProps = async (context) => {
   const lesson = await getExercise(lessonSlug, false)
 
   if (!lesson) {
-    return {
-      notFound: true,
-    }
+    return {notFound: true, revalidate: 60}
   }
 
   const lessonBodySerialized =
