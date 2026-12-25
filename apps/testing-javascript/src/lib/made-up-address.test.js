@@ -32,3 +32,10 @@ test.each([
   read.mockRejectedValue(new Error('busy'))
   await expect(page({params})).rejects.toThrow('busy')
 })
+
+test('an interview answer with no result is an error', async () => {
+  sanityClient.fetch.mockResolvedValue(undefined)
+  await expect(interview({params: {interview: 'real'}})).rejects.toThrow(
+    'no result',
+  )
+})

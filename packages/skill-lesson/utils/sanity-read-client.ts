@@ -39,6 +39,18 @@ export class SanityBadAnswerError extends Error {
   }
 }
 
+/**
+ * Whether a lookup found nothing, which Sanity says with `null`. An answer
+ * with no result at all, like a web page, comes back as `undefined`. That is a
+ * failed read, and must not turn a real page into a cached 404.
+ */
+export const isNotFound = (result: unknown): result is null => {
+  if (result === undefined) {
+    throw new SanityBadAnswerError('Sanity gave an answer with no result')
+  }
+  return result === null
+}
+
 export class SanityDatasetUnreadableError extends Error {
   constructor() {
     super(
@@ -76,7 +88,7 @@ const isEmpty = (result: unknown): boolean => {
  * For the same reason, a check that fails stops the read, unless it was a
  * lookup that found an empty list.
  */
-export const createDatasetCheck = () => {
+export const createDatasetCheck = (rememberMs = REMEMBER_GOOD_CHECK_MS) => {
   let goodUntil = 0
 
   return async <T>(
@@ -102,7 +114,7 @@ export const createDatasetCheck = () => {
       throw error
     }
     if (proven.hasContent) {
-      goodUntil = Date.now() + REMEMBER_GOOD_CHECK_MS
+      goodUntil = Date.now() + rememberMs
       return proven.result as T
     }
     goodUntil = 0
@@ -156,8 +168,14 @@ const withoutRequest = (error: unknown) => {
  *
  * Next resolves `typeof window` at build time, so neither the token nor the
  * name of its variable reaches a client bundle.
+ *
+ * `rememberGoodCheckMs: 0` checks every empty answer, for a read that can't be
+ * a minute behind.
  */
-export const createSanityReadClient = (config: ClientConfig): SanityClient => {
+export const createSanityReadClient = (
+  config: ClientConfig,
+  {rememberGoodCheckMs}: {rememberGoodCheckMs?: number} = {},
+): SanityClient => {
   const token =
     typeof window === 'undefined'
       ? process.env.SANITY_API_READ_TOKEN
@@ -214,7 +232,7 @@ export const createSanityReadClient = (config: ClientConfig): SanityClient => {
     useCdn: false,
     maxRetries: 0,
   })
-  const checkDataset = createDatasetCheck()
+  const checkDataset = createDatasetCheck(rememberGoodCheckMs)
   client.fetch = (async (query: string, params?: {}, options?: {}) =>
     checkDataset(
       await safeRead(query, params, options, READ_TIMEOUT_MS),

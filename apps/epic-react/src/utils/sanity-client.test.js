@@ -19,7 +19,7 @@ afterEach(() => {
 test('reads without a token when none is set', () => {
   delete process.env.SANITY_API_READ_TOKEN
   const clients = loadClients()
-  expect(clients).toHaveLength(2)
+  expect(clients).toHaveLength(3)
   for (const client of clients) {
     const {token, perspective} = client.config()
     expect(token).toBeUndefined()

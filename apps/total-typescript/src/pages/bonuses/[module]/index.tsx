@@ -6,11 +6,12 @@ import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module
 import {getAllBonuses, getBonus} from '../../../lib/bonuses'
 import BonusTemplate from '../../../templates/bonus-template'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {isNotFound} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const bonus = await getBonus(params?.module as string)
-  if (!bonus) return {notFound: true, revalidate: 60}
+  if (isNotFound(bonus)) return {notFound: true, revalidate: 60}
 
   const bonusBodySerialized = await serializeMDX(bonus.body)
 

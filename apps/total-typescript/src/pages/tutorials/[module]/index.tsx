@@ -5,13 +5,14 @@ import {GetStaticPaths, GetStaticProps} from 'next'
 import {Module} from '@skillrecordings/skill-lesson/schemas/module'
 import {ModuleProgressProvider} from '@skillrecordings/skill-lesson/video/module-progress'
 import serializeMDX from '@skillrecordings/skill-lesson/markdown/serialize-mdx'
+import {isNotFound} from '@skillrecordings/skill-lesson/utils/sanity-read-client'
 import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 
 export const USER_ID_QUERY_PARAM_KEY = 'learner'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const tutorial = await getTutorial(params?.module as string)
-  if (!tutorial) return {notFound: true, revalidate: 60}
+  if (isNotFound(tutorial)) return {notFound: true, revalidate: 60}
 
   const tutorialBodySerialized = await serializeMDX(tutorial.body)
 
