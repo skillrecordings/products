@@ -32,6 +32,12 @@ export type VideoUse = {
   isCopy?: boolean
 }
 
+/** Module types whose lessons are free reading, not something you buy. */
+const OPEN_MODULE_TYPES = ['book', 'chapter']
+
+export const isGated = (module: VideoUseModule) =>
+  !OPEN_MODULE_TYPES.includes(module.moduleType || '')
+
 /** A stored video, as loaded from Sanity or the course database. */
 export type Video = Pick<VideoResource, '_id'> & {muxPlaybackId?: string | null}
 

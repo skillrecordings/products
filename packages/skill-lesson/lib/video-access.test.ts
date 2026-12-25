@@ -361,6 +361,8 @@ const workshopViewers: ViewerName[] = [
   'team member',
   ...staff,
 ]
+// a lesson that left its course stays open to anyone who bought something
+const anyBuyer: ViewerName[] = [...workshopViewers, 'buyer of another product']
 const openToEveryone = [
   ['the first lesson', 'v-first'],
   ['a public lesson', 'v-public'],
@@ -386,9 +388,9 @@ const openTo: [string, string, ViewerName[]][] = [
     'v-interview-elsewhere',
     workshopViewers,
   ],
-  ['a lesson in no module', 'v-no-module', staff],
-  ['a solution in no module', 'v-no-module-solution', staff],
-  ['a lesson in a section in no module', 'v-section-no-module', staff],
+  ['a lesson in no module', 'v-no-module', anyBuyer],
+  ['a solution in no module', 'v-no-module-solution', anyBuyer],
+  ['a lesson in a section in no module', 'v-section-no-module', anyBuyer],
   ['an unused copy of a paid lesson', 'v-paid-copy', workshopViewers],
   ['a lesson in a module with a twin', 'v-twin-second', workshopViewers],
   ['a bonus lesson', 'v-bonus-second', ['buyer', 'team member', ...staff]],
@@ -659,12 +661,16 @@ describe('the log line for a refusal', () => {
     logRefusal({
       viewer: {user: user([purchase()]), subscribed: false, country: 'US'},
       videoId: 'v-paid',
-      modules: [
+      uses: [
         {
-          _id: 'new-id',
-          moduleType: 'workshop',
-          slug: {current: 'workshop'},
-          sameSlugIds: [],
+          modules: [
+            {
+              _id: 'new-id',
+              moduleType: 'workshop',
+              slug: {current: 'workshop'},
+              sameSlugIds: [],
+            },
+          ],
         } as any,
       ],
       purchasedModules: [
@@ -691,9 +697,18 @@ describe('the log line for a refusal', () => {
   })
 
   test('covers a video whose lesson is in no module', async () => {
-    expect(await refusals(viewers.buyer, 'v-no-module')).toEqual([
-      '[canViewVideo] refused owner: video=v-no-module modules=none products=p1 reason=video-in-no-module',
-    ])
+    const {bulkCouponId, ...incomplete} = purchase()
+    for (const [request, who, products, reason] of [
+      [viewers['restricted buyer abroad'], 'owner', 'p1', 'region'],
+      [viewers['team owner without a seat'], 'owner', 'p1', 'unclaimed-seat'],
+      [viewers['refunded buyer'], 'signed in', 'none', 'refunded'],
+      [viewers['signed in, no purchase'], 'signed in', 'none', 'no-purchase'],
+      [{token: user([incomplete])}, 'owner', 'p1', 'unexplained'],
+    ] as const) {
+      expect(await refusals(request, 'v-no-module')).toEqual([
+        `[canViewVideo] refused ${who}: video=v-no-module modules=none products=${products} reason=${reason}`,
+      ])
+    }
   })
 
   test('never names the person', async () => {
@@ -741,7 +756,15 @@ describe('the log line for a refusal', () => {
           country: 'US',
         } as any,
         videoId: 'v-paid',
-        modules: [],
+        uses: [],
+      }),
+    ).not.toThrow()
+    // nor a use it can't read
+    expect(() =>
+      logRefusal({
+        viewer: {user: user([purchase()]), subscribed: false, country: 'US'},
+        videoId: 'v-paid',
+        uses: [{modules: null} as any],
       }),
     ).not.toThrow()
   })
@@ -759,6 +782,18 @@ test('the page rules read the lesson its own module lists', async () => {
   expect(await canView('course-b')).toBe(true)
   expect((await byId({}, {id: 'v-a-goodbye'})).muxPlaybackId).toBeNull()
   expect((await byId({}, {id: 'v-b-goodbye'})).muxPlaybackId).not.toBeNull()
+})
+
+test('a lesson that left its course still plays at its old address', async () => {
+  for (const name of workshopViewers) {
+    const rules = await modulesRouter
+      .createCaller(toContext(viewers[name]))
+      .rules({moduleSlug: 'workshop', lessonSlug: 'in-section-no-module'})
+    expect(createAppAbility(rules).can('view', 'Content')).toBe(true)
+    expect(
+      (await byId(viewers[name], {id: 'v-section-no-module'})).muxPlaybackId,
+    ).toBe('playback-v-section-no-module')
+  }
 })
 
 test('agrees with the rules the page asks for', async () => {
