@@ -11,6 +11,7 @@ import {
   type ViewerRequest,
 } from './viewer'
 import {isDraftId} from '../utils/draft-id'
+import {logRefusal} from './log-refusal'
 import {
   getVideoUses,
   type Video,
@@ -130,6 +131,7 @@ export const canViewVideo = async (
       console.warn(
         `[canViewVideo] locked: ${video._id} is only in lessons with no module`,
       )
+      logRefusal({viewer, videoId: video._id, modules: []})
     }
     return canView
   }
@@ -147,12 +149,19 @@ export const canViewVideo = async (
   // Most views are free, or an admin's. Load products only when they matter.
   if (canViewVideoUses(uses, viewer)) return true
 
+  let purchasedModules: any[] = []
   if (viewer.user?.purchases?.length) {
-    const purchasedModules = await getPurchasedModules(viewer.user)
+    purchasedModules = await getPurchasedModules(viewer.user)
     if (canViewVideoUses(uses, {...viewer, purchasedModules})) return true
   }
 
   if (!complete) throw new Error('Unable to check access to this video')
+  logRefusal({
+    viewer,
+    videoId: video._id,
+    modules: uses.flatMap((use) => use.modules.filter(isGated)),
+    purchasedModules,
+  })
   return false
 }
 

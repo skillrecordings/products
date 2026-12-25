@@ -5,6 +5,7 @@ import {sanityClient} from '../utils/sanity-client'
 import {modulesRouter} from '../trpc/routers/modules'
 import {videoResourceRouter} from '../trpc/routers/video-resource'
 import {createAppAbility} from '../utils/ability'
+import {logRefusal} from './log-refusal'
 import {clearVideoUsesCache} from './video-uses'
 import {
   canViewVideo,
@@ -596,6 +597,154 @@ test('says which videos it left open or locked without a module', async () => {
   expect(await logged('v-no-module', viewers.admin)).toEqual([])
   expect(await logged('v-paid')).toEqual([])
   expect(await logged('v-tip')).toEqual([])
+})
+
+describe('the log line for a refusal', () => {
+  const refusals = async (request: Request, id = 'v-paid') => {
+    jest.mocked(console.warn).mockClear()
+    expect((await byId(request, {id})).muxPlaybackId).toBeNull()
+    return jest
+      .mocked(console.warn)
+      .mock.calls.map(([line]) => String(line))
+      .filter((line) => line.includes('refused'))
+  }
+  const line = (who: string, facts: string) => [
+    `[canViewVideo] refused ${who}: video=v-paid modules=workshop ${facts}`,
+  ]
+
+  test.each<[ViewerName, string, string]>([
+    ['buyer of another product', 'owner', 'not-in-their-products'],
+    ['restricted buyer abroad', 'owner', 'region'],
+    ['team owner without a seat', 'owner', 'unclaimed-seat'],
+    ['refunded buyer', 'signed in', 'refunded'],
+    ['signed in, no purchase', 'signed in', 'no-purchase'],
+  ])('%s: refused %s, %s', async (name, who, reason) => {
+    const products = {
+      'buyer of another product': 'p2',
+      'refunded buyer': 'none',
+      'signed in, no purchase': 'none',
+    }[name as string]
+    expect(await refusals(viewers[name])).toEqual(
+      line(who, `products=${products || 'p1'} reason=${reason}`),
+    )
+  })
+
+  test('says nothing about someone who is signed out', async () => {
+    expect(await refusals(viewers.stranger)).toEqual([])
+    expect(await refusals(viewers.subscriber)).toEqual([])
+  })
+
+  test('says nothing when the video plays', async () => {
+    for (const name of workshopViewers) {
+      await byId(viewers[name], {id: 'v-paid'})
+    }
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  test('stands out when their own product includes the module', async () => {
+    // a session that left out a field the rules read
+    const {bulkCouponId, ...incomplete} = purchase()
+    expect(await refusals({token: user([incomplete])})).toEqual(
+      line('owner of this module', 'products=p1 reason=unexplained'),
+    )
+    // another purchase that is rightly refused doesn't hide it
+    expect(
+      await refusals({
+        token: user([purchase({status: 'Refunded'}), incomplete]),
+      }),
+    ).toEqual(line('owner of this module', 'products=p1 reason=unexplained'))
+  })
+
+  test('stands out when their product lists a module of the same name', () => {
+    logRefusal({
+      viewer: {user: user([purchase()]), subscribed: false, country: 'US'},
+      videoId: 'v-paid',
+      modules: [
+        {
+          _id: 'new-id',
+          moduleType: 'workshop',
+          slug: {current: 'workshop'},
+          sameSlugIds: [],
+        } as any,
+      ],
+      purchasedModules: [
+        {productId: 'p1', modules: [{_id: 'old-id', slug: 'workshop'}]},
+      ],
+    })
+    expect(console.warn).toHaveBeenCalledWith(
+      '[canViewVideo] refused owner of this module: video=v-paid modules=new-id products=p1 reason=unexplained',
+    )
+  })
+
+  test('says when a product they own lists nothing', async () => {
+    expect(
+      await refusals({token: user([purchase({productId: 'p-gone'})])}),
+    ).toEqual(line('owner', 'products=p-gone reason=product-lists-no-modules'))
+  })
+
+  test('restricted purchases never include a bonus', async () => {
+    expect(
+      await refusals(viewers['restricted buyer at home'], 'v-bonus-second'),
+    ).toEqual([
+      '[canViewVideo] refused owner: video=v-bonus-second modules=bonus products=p1 reason=region',
+    ])
+  })
+
+  test('covers a video whose lesson is in no module', async () => {
+    expect(await refusals(viewers.buyer, 'v-no-module')).toEqual([
+      '[canViewVideo] refused owner: video=v-no-module modules=none products=p1 reason=video-in-no-module',
+    ])
+  })
+
+  test('never names the person', async () => {
+    const lines = await refusals({
+      token: user([purchase({productId: 'p2', id: 'purchase-id'})], {
+        id: 'user-id',
+      }),
+    })
+    expect(lines).toHaveLength(1)
+    for (const secret of [
+      'user-id',
+      'purchase-id',
+      'Test Learner',
+      'learner@example.test',
+    ]) {
+      expect(lines[0]).not.toContain(secret)
+    }
+  })
+
+  test('a failed lookup is not a refusal', async () => {
+    jest.mocked(sanityClient.fetch).mockImplementation((async (
+      query: string,
+      params: any,
+    ) => {
+      if (params.lessonTypes) throw new Error('Sanity is down')
+      return await runGroq(query, params)
+    }) as any)
+    await expect(byId(viewers.buyer, {id: 'v-paid'})).rejects.toThrow()
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  test('a log that fails changes nothing', async () => {
+    jest.mocked(console.warn).mockImplementation(() => {
+      throw new Error('the log is full')
+    })
+    expect(await whoCanWatch('v-paid')).toEqual(
+      everyone.filter((name) => workshopViewers.includes(name)),
+    )
+    // nor does a purchase it can't read
+    expect(() =>
+      logRefusal({
+        viewer: {
+          user: {purchases: 'broken'},
+          subscribed: false,
+          country: 'US',
+        } as any,
+        videoId: 'v-paid',
+        modules: [],
+      }),
+    ).not.toThrow()
+  })
 })
 
 test('the page rules read the lesson its own module lists', async () => {
