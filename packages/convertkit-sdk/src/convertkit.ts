@@ -1,6 +1,6 @@
 import isEmpty from 'lodash/isEmpty'
 import find from 'lodash/find'
-import fetch, {type Response} from 'node-fetch'
+import fetch, {type RequestInit, type Response} from 'node-fetch'
 import {format} from 'date-fns'
 import first from 'lodash/first'
 import {z} from 'zod'
@@ -23,17 +23,18 @@ const errorFacts = (error: any) => ({
 })
 
 /**
- * Reads from Kit. These reads carry the secret or an email in the address, and
+ * Asks Kit. The reads carry the secret or an email in the address, and
  * node-fetch names the address in its errors. The caller gets an error without
  * it, because a caller may log the error or hand it to a job runner.
  */
 async function readKit<T>(
   url: string,
   read: (res: Response) => Promise<T>,
+  init?: RequestInit,
 ): Promise<T> {
   let status: number | undefined
   try {
-    const res = await fetch(url)
+    const res = await fetch(url, init)
     status = res.status
     return await read(res)
   } catch (e) {
@@ -104,38 +105,72 @@ export async function subscribeToEndpoint(
     })
 }
 
+/**
+ * Undefined when Kit refuses this one person, such as for a bad address. Throws
+ * when Kit is down or our key or tag is wrong, so the caller can try again.
+ */
 export async function tagSubscriber(email: string, tagId: string) {
-  const url = `${convertkitBaseUrl}/tags/${tagId}/subscribe`
-  return await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-    },
-    body: JSON.stringify({
-      email,
-      api_key:
-        process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN ||
-        process.env.CONVERTKIT_PUBLIC_TOKEN,
+  const {status, body} = await readKit(
+    `${convertkitBaseUrl}/tags/${tagId}/subscribe`,
+    async (res) => ({
+      status: res.status,
+      body: res.ok ? await res.json() : undefined,
     }),
-  })
-    .then((res) => {
-      return res.ok ? res.json() : res.text()
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({
+        email,
+        api_key:
+          process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN ||
+          process.env.CONVERTKIT_PUBLIC_TOKEN,
+      }),
+    },
+  )
+  if (status === 400 || status === 422) {
+    console.warn('Kit refused to tag a subscriber', {status})
+    return undefined
+  }
+  const result = TagSubscriberResponseSchema.safeParse(body)
+  if (!result.success) {
+    throw Object.assign(new Error(`Kit did not tag: status ${status}`), {
+      status,
     })
-    .then((jsonRes: any) => {
-      if (jsonRes === 'Retry Later') {
-        throw new Error('convertkit-rate-limited')
-      }
-      const result = TagSubscriberResponseSchema.safeParse(jsonRes)
-      if (!result.success) {
-        console.error('CONVERTKIT_TAG_SUBSCRIBER_RESPONSE_ERROR', result.error)
-        return undefined
-      }
-      return result.data.subscription.subscriber
-    })
-    .catch((e) => {
-      console.error('CONVERTKIT_TAG_SUBSCRIBER_ERROR', e)
-      return undefined
-    })
+  }
+  return result.data.subscription.subscriber
+}
+
+/**
+ * The person, if Kit shows they already have the tag. Throws when Kit can't
+ * say, because "no" would tag them again.
+ */
+export async function findTaggedSubscriber(email: string, tagId: string) {
+  const read = async (res: Response) => {
+    if (!res.ok) throw new Error('Kit refused the read')
+    return res.json()
+  }
+  const {subscribers} = await readKit(
+    `${convertkitBaseUrl}/subscribers?${new URLSearchParams({
+      email_address: email,
+      api_secret: process.env.CONVERTKIT_API_SECRET ?? '',
+    })}`,
+    read,
+  )
+  const [subscriber] = subscribers as {id: number}[]
+  if (!subscriber) return undefined
+
+  const {tags} = await readKit(
+    `${convertkitBaseUrl}/subscribers/${subscriber.id}/tags?api_key=${
+      process.env.NEXT_PUBLIC_CONVERTKIT_TOKEN ||
+      process.env.CONVERTKIT_PUBLIC_TOKEN
+    }`,
+    read,
+  )
+  return (tags as {id: number}[]).some(({id}) => String(id) === String(tagId))
+    ? subscriber
+    : undefined
 }
 
 export async function setConvertkitSubscriberFields(

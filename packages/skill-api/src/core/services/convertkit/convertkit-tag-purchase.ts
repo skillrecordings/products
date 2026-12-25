@@ -1,5 +1,6 @@
 import {format} from 'date-fns'
 import {
+  findTaggedSubscriber,
   setConvertkitSubscriberFields,
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
@@ -43,72 +44,62 @@ async function getSanityProduct(
 }
 
 /**
- * Throws when the product can't be read, because the wrong tag would follow.
- * Tagging twice does no harm, so callers can run it again.
+ * Throws when the product can't be read, because the wrong tag would follow,
+ * and when Kit is down or our key is wrong. Callers can run it again. A buyer
+ * Kit refuses is only reported, because asking again won't change that.
+ *
+ * `retry` first asks Kit whether an earlier try got as far as the tag. The tag
+ * can start emails, so it shouldn't be added twice.
  */
-export async function convertkitTagPurchase(email: string, purchase: Purchase) {
+export async function convertkitTagPurchase(
+  email: string,
+  purchase: Purchase,
+  {retry = false} = {},
+): Promise<{tagged: boolean; reason?: string}> {
   // skip CK tagging in development
   if (process.env.SKIP_CK_TAGGING === 'true')
     return {tagged: false, reason: 'SKIP_CK_TAGGING is true'}
 
   const sanityProduct = await getSanityProduct(purchase.productId)
 
-  try {
-    const convertkitPurchasedTagId: string | undefined =
-      sanityProduct?.convertkitPurchasedTagId ||
-      process.env.CONVERTKIT_PURCHASED_TAG_ID
+  const convertkitPurchasedTagId: string | undefined =
+    sanityProduct?.convertkitPurchasedTagId ||
+    process.env.CONVERTKIT_PURCHASED_TAG_ID
 
-    if (!convertkitPurchasedTagId) {
-      if (process.env.NODE_ENV === 'production') {
-        await postToSlack({
-          webClient: new WebClient(process.env.SLACK_TOKEN),
-          channel: process.env.SLACK_ANNOUNCE_CHANNEL_ID,
-          text: `process.env.CONVERTKIT_PURCHASED_TAG_ID is not set for ${purchase.productId}`,
-          attachments: [],
-        })
-      }
-
-      // no tagging is going to happen (unless we want to lookup by email), so return early
-      return {
-        tagged: false,
-        reason: 'convertkitPurchasedTagId is not set',
-      }
+  if (!convertkitPurchasedTagId) {
+    if (process.env.NODE_ENV === 'production') {
+      await postToSlack({
+        webClient: new WebClient(process.env.SLACK_TOKEN),
+        channel: process.env.SLACK_ANNOUNCE_CHANNEL_ID,
+        text: `process.env.CONVERTKIT_PURCHASED_TAG_ID is not set for ${purchase.productId}`,
+        attachments: [],
+      }).catch(() => {}) // It logs its own failures.
     }
 
-    let subscriber = await tagSubscriber(email, convertkitPurchasedTagId)
-
-    if (subscriber) {
-      const productSlug =
-        sanityProduct?.slug === 'epic-react-pro'
-          ? 'epic_react-pro-v2'
-          : sanityProduct?.slug
-      const purchasedOnFieldName = productSlug
-        ? `purchased_${productSlug.replace(/-/gi, '_')}_on`
-        : process.env.CONVERTKIT_PURCHASED_ON_FIELD_NAME || 'purchased_on'
-
-      await setConvertkitSubscriberFields(subscriber, {
-        [purchasedOnFieldName]: format(
-          new Date(purchase.createdAt),
-          'yyyy-MM-dd HH:mm:ss z',
-        ),
-      })
-
-      return {
-        tagged: true,
-        details: {
-          body: subscriber,
-          headers: [{key: 'Cache-Control', value: 'max-age=10'}],
-        },
-      }
-    } else {
-      return {
-        tagged: false,
-        reason: 'subscriber not found',
-      }
-    }
-  } catch (e) {
-    console.log(e)
-
-    return {tagged: false, reason: `error: ${e}`}
+    // no tagging is going to happen (unless we want to lookup by email), so return early
+    return {tagged: false, reason: 'convertkitPurchasedTagId is not set'}
   }
+
+  const subscriber =
+    (retry && (await findTaggedSubscriber(email, convertkitPurchasedTagId))) ||
+    (await tagSubscriber(email, convertkitPurchasedTagId))
+  if (!subscriber) return {tagged: false, reason: 'Kit refused this buyer'}
+
+  const productSlug =
+    sanityProduct?.slug === 'epic-react-pro'
+      ? 'epic_react-pro-v2'
+      : sanityProduct?.slug
+  const purchasedOnFieldName = productSlug
+    ? `purchased_${productSlug.replace(/-/gi, '_')}_on`
+    : process.env.CONVERTKIT_PURCHASED_ON_FIELD_NAME || 'purchased_on'
+
+  const saved = await setConvertkitSubscriberFields(subscriber, {
+    [purchasedOnFieldName]: format(
+      new Date(purchase.createdAt),
+      'yyyy-MM-dd HH:mm:ss z',
+    ),
+  })
+  if (saved?.error) throw new Error('Kit did not save the purchase date')
+
+  return {tagged: true}
 }

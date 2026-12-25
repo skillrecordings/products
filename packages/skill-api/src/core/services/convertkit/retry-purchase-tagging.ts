@@ -24,10 +24,8 @@ export const retryPurchaseTagging = (inngest: Inngest.Any) =>
         if (!purchase?.user?.email) {
           return {tagged: false, reason: 'no purchase with an email address'}
         }
-        const {tagged, reason} = await convertkitTagPurchase(
-          purchase.user.email,
-          purchase,
-        )
-        return {tagged, reason}
+        return convertkitTagPurchase(purchase.user.email, purchase, {
+          retry: true,
+        })
       }),
   )

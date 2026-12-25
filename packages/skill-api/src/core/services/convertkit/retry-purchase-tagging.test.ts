@@ -23,13 +23,12 @@ beforeEach(() => jest.clearAllMocks())
 it('tags the buyer the webhook could not tag', async () => {
   const purchase = {id: 'purchase', user: {email: 'buyer@example.test'}} as any
   found.mockResolvedValue(purchase)
-  jest
-    .mocked(convertkitTagPurchase)
-    .mockResolvedValue({tagged: true, details: {body: 'private'}} as any)
+  jest.mocked(convertkitTagPurchase).mockResolvedValue({tagged: true})
   await expect(run()).resolves.toEqual({tagged: true})
   expect(convertkitTagPurchase).toHaveBeenCalledWith(
     'buyer@example.test',
     purchase,
+    {retry: true},
   )
   expect(createFunction.mock.calls[0][1]).toEqual({
     event: PURCHASE_TAGGING_FAILED_EVENT,
