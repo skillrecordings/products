@@ -6,38 +6,37 @@ import {defaultContext as stripeContext} from '@skillrecordings/stripe-sdk'
 import {PURCHASE_STATUS_UPDATED_EVENT} from '@skillrecordings/inngest'
 import {getSdk, MEGA_BUNDLE_2024_PRODUCT_ID} from '../src/prisma-api'
 
-/** Runs one refund against these rows, and says what was saved and sent. */
-async function refund(
-  t: TestContext,
-  refunded: boolean,
-  bulkCouponIds: (string | null)[],
-) {
-  const rows = bulkCouponIds.map((bulkCouponId, index) => ({
-    id: `purchase-${index}`,
-    bulkCouponId,
-    status: 'Valid',
-  }))
-  const saveCharge = t.mock.fn(async () => ({}))
+/** Refunds a charge with a team, a bundle and one person's purchase on it. */
+async function refund(t: TestContext, refunded: boolean) {
+  const rows = [
+    {id: 'bundle', productId: MEGA_BUNDLE_2024_PRODUCT_ID, bulkCouponId: null},
+    {id: 'bundle~child', productId: 'course', bulkCouponId: null},
+    {id: 'person', productId: 'course', bulkCouponId: null},
+    {id: 'team', productId: 'course', bulkCouponId: 'code'},
+  ].map((row) => ({...row, status: 'Valid'}))
+  const saveRefund = t.mock.fn(async (..._query: unknown[]) => 1)
   const prisma = {
     purchase: {
-      findMany: async () => structuredClone(rows),
+      findMany: async () =>
+        structuredClone(rows.filter(({id}) => !id.includes('~'))),
       findUnique: async ({where}: {where: {id: string}}) =>
         rows.find(({id}) => id === where.id),
       updateMany: async ({where, data}: any) => {
-        const found = rows.filter(
-          ({id, status}) =>
-            where.id.in.includes(id) && where.status.in.includes(status),
-        )
-        for (const row of found) Object.assign(row, data)
-        return {count: found.length}
+        for (const row of rows)
+          if (
+            where.id?.in.includes(row.id) ||
+            where.OR?.some(({id}: any) => row.id.startsWith(id.startsWith))
+          )
+            Object.assign(row, data)
       },
     },
-    merchantCharge: {update: saveCharge},
+    merchantCharge: {update: async () => ({})},
+    $executeRaw: saveRefund,
     $transaction: async (writes: Promise<unknown>[]) => Promise.all(writes),
   } as unknown as PrismaClient
   t.mock.method(stripeContext.stripe.charges, 'retrieve', async () => ({
     amount: 1000,
-    amount_refunded: refunded ? 1000 : 200,
+    amount_refunded: refunded ? 1000 : 999,
     refunded,
     balance_transaction: {net: 900, fee: 100},
   }))
@@ -47,8 +46,11 @@ async function refund(
   try {
     const sdk = getSdk({ctx: {prisma}})
     const result = await sdk.updatePurchaseStatusForCharge('ch', 'Refunded')
-    assert.equal(result?.id, 'purchase-0')
-    assert.equal(saveCharge.mock.callCount(), 1)
+    assert.equal(result?.id, 'bundle')
+    assert.deepEqual(saveRefund.mock.calls[0].arguments.slice(1), [
+      refunded ? 1000 : 999,
+      'ch',
+    ])
     return {
       statuses: rows.map(({status}) => status),
       sent: send.mock.callCount(),
@@ -59,20 +61,19 @@ async function refund(
   }
 }
 
-for (const [name, refunded, codes, expected] of [
-  ['part of a team', false, ['team'], {statuses: ['Valid'], sent: 0}],
-  ['all of a team', true, ['team'], {statuses: ['Refunded'], sent: 1}],
-  ['part of one person', false, [null], {statuses: ['Refunded'], sent: 1}],
-  [
-    'part of a team and one person on one charge',
-    false,
-    ['team', null],
-    {statuses: ['Valid', 'Refunded'], sent: 1},
-  ],
-] as const)
-  test(`refund ${name}`, async (t) => {
-    assert.deepEqual(await refund(t, refunded, [...codes]), expected)
+test('a partial refund ends nothing and tells nobody', async (t) => {
+  assert.deepEqual(await refund(t, false), {
+    statuses: ['Valid', 'Valid', 'Valid', 'Valid'],
+    sent: 0,
   })
+})
+
+test('a refund of the whole charge ends every purchase on it', async (t) => {
+  assert.deepEqual(await refund(t, true), {
+    statuses: ['Refunded', 'Refunded', 'Refunded', 'Refunded'],
+    sent: 1,
+  })
+})
 
 for (const status of ['Refunded', 'Disputed'] as const) {
   for (const scenario of [
@@ -180,7 +181,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
       const transaction = t.mock.fn(async (writes: Promise<unknown>[]) => {
         assert.equal(
           writes.length,
-          {single: 3, bundle: 4, 'shared charge': 4, terminal: 4}[scenario],
+          {single: 4, bundle: 5, 'shared charge': 5, terminal: 5}[scenario],
         )
         const results = await Promise.all(writes)
         committed = true
@@ -194,6 +195,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
           updateMany,
         },
         merchantCharge: {update: t.mock.fn(async () => ({}))},
+        $executeRaw: async () => 1,
         $transaction: transaction,
       } as unknown as PrismaClient
       const stripe = t.mock.method(
@@ -202,6 +204,7 @@ for (const status of ['Refunded', 'Disputed'] as const) {
         async () => ({
           amount: 300,
           amount_refunded: 300,
+          refunded: true,
           balance_transaction: {net: 270, fee: 30},
         }),
       )
