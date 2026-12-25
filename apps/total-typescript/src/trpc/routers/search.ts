@@ -16,11 +16,7 @@ export const searchRouter = router({
     .query(async ({ctx, input}) => {
       const {resourceType} = input
       const results = await sanityClient.fetch(
-        groq`*[_type in [${
-          resourceType
-            ? `"${resourceType}"`
-            : `"article", "tip", "module", "exercise", "explainer", "chapterResource"`
-        }] && state == "published" && moduleType != 'chapter' && moduleType != 'book']
+        groq`*[_type in $types && state == "published" && moduleType != 'chapter' && moduleType != 'book']
     | score(
       title match $searchQuery 
       || _type match "module"
@@ -70,7 +66,19 @@ export const searchRouter = router({
       } 
     }
     [_score > 0][0..${input.numResults}]`,
-        {searchQuery: input.query},
+        {
+          searchQuery: input.query,
+          types: resourceType
+            ? [resourceType]
+            : [
+                'article',
+                'tip',
+                'module',
+                'exercise',
+                'explainer',
+                'chapterResource',
+              ],
+        },
       )
 
       return results

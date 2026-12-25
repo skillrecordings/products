@@ -28,19 +28,11 @@ export const searchRouter = router({
       const {resourceType, moduleTypes, orderBy, contributor, query} = input
 
       const results = await sanityClient.fetch(
-        `  *[_type in [${
-          resourceType
-            ? `"${resourceType}"`
-            : '"article", "tip", "module", "exercise", "explainer", "talk"'
-        }]${
-          moduleTypes
-            ? ` && moduleType in [${moduleTypes.map(
-                (moduleType) => `"${moduleType}"`,
-              )}]`
-            : ''
+        `  *[_type in $types${
+          moduleTypes ? ' && moduleType in $moduleTypes' : ''
         }${
           contributor
-            ? ` && contributors[@.role == 'instructor'][0].contributor->slug.current == "${contributor}"`
+            ? " && contributors[@.role == 'instructor'][0].contributor->slug.current == $contributor"
             : ''
         } && state == 'published']
     | score(
@@ -98,7 +90,14 @@ export const searchRouter = router({
       }
     }
     [_score > 0][0..${input.numResults}]`,
-        {searchQuery: input.query},
+        {
+          searchQuery: input.query,
+          types: resourceType
+            ? [resourceType]
+            : ['article', 'tip', 'module', 'exercise', 'explainer', 'talk'],
+          ...(moduleTypes && {moduleTypes}),
+          ...(contributor && {contributor}),
+        },
       )
 
       if (resourceType === 'module' && moduleTypes?.includes('tutorial')) {
