@@ -9,8 +9,12 @@ import {
   recordNewPurchase,
 } from '@skillrecordings/commerce-server'
 import {FoldedEmailCollisionError} from '@skillrecordings/database'
+import {PURCHASE_TAGGING_FAILED_EVENT} from '@skillrecordings/inngest'
+import {Inngest} from 'inngest'
 import nodeFetch from 'node-fetch'
 import {sendPostmarkEmail} from '../../lib/postmark'
+import {postSaleToSlack} from '../../server'
+import {convertkitTagPurchase} from './convertkit'
 
 const mockUpdatePurchaseStatusForCharge = jest.fn()
 const {Response} = jest.requireActual<typeof import('node-fetch')>('node-fetch')
@@ -108,6 +112,59 @@ beforeEach(() => {
 
 afterAll(() => {
   process.env = ORIGINAL_ENV
+})
+
+describe('a purchase that could not be tagged in Kit', () => {
+  const send = jest.spyOn(Inngest.prototype, 'send')
+  const buy = () =>
+    processStripeWebhook(checkoutCompleted(LEGACY_METADATA), options)
+  const jobs = () =>
+    send.mock.calls
+      .map(([event]) => event as {name: string; data: unknown})
+      .filter(({name}) => name === PURCHASE_TAGGING_FAILED_EVENT)
+
+  beforeEach(() => {
+    delete process.env.SKIP_CK_TAGGING
+    process.env.INNGEST_EVENT_KEY = 'made-up-event-key'
+    process.env.SLACK_ANNOUNCE_CHANNEL_ID = 'sales'
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    send.mockResolvedValue({ids: []})
+    jest.mocked(convertkitTagPurchase).mockRejectedValue(new Error('no Sanity'))
+  })
+
+  afterAll(() => {
+    send.mockRestore()
+    jest.mocked(convertkitTagPurchase).mockReset()
+  })
+
+  it('still finishes, and leaves the tag to a job', async () => {
+    await expect(buy()).resolves.toEqual({status: 200, body: 'success!'})
+    expect(jobs()).toEqual([
+      {name: PURCHASE_TAGGING_FAILED_EVENT, data: {purchaseId: 'purchase-1'}},
+    ])
+    expect(postSaleToSlack).toHaveBeenCalledTimes(1)
+  })
+
+  it('still finishes when the job cannot be started', async () => {
+    send.mockImplementation(async (event: any) => {
+      if (event.name === PURCHASE_TAGGING_FAILED_EVENT) throw new Error('down')
+      return {ids: []}
+    })
+    await expect(buy()).resolves.toEqual({status: 200, body: 'success!'})
+    expect(postSaleToSlack).toHaveBeenCalledTimes(1)
+  })
+
+  it('still finishes on a site with no jobs', async () => {
+    delete process.env.INNGEST_EVENT_KEY
+    await expect(buy()).resolves.toEqual({status: 200, body: 'success!'})
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('starts no job when the tag went through', async () => {
+    jest.mocked(convertkitTagPurchase).mockResolvedValue({tagged: true} as any)
+    await buy()
+    expect(jobs()).toEqual([])
+  })
 })
 
 describe('charge.dispute.created', () => {

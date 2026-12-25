@@ -4,51 +4,56 @@ import {
   tagSubscriber,
 } from '@skillrecordings/convertkit-sdk'
 import {Purchase} from '@skillrecordings/database'
-import {sanityClient} from '../../../lib/sanity-client'
+import {liveSanityClient} from '../../../lib/sanity-client'
 import groq from 'groq'
 import {postToSlack} from '../../../server'
 import {WebClient} from '@slack/web-api'
 
-/**
- * @deprecated we purchase products not modules, modules belong to products
- */
-const moduleProductQuery = groq`*[_type == "module" && moduleType == 'workshop' && $productId in resources[].productId][0] {
-  _id,
-  "slug": resources[@._type == 'product'][0].slug,
-  resources[]->,
-  "productId": resources[@._type == 'product'][0].productId,
-  "convertkitPurchasedTagId": resources[@._type == 'product'][0].convertkitPurchasedTagId,
-}`
-
-const productQuery = groq`*[_type == "product" && $productId == productId][0] {
-  _id,
-  slug,
-  resources[]->,
-  productId,
-  convertkitPurchasedTagId,
-}`
-
-async function getSanityProduct(productId: string) {
-  let sanityProduct = await sanityClient.fetch(productQuery, {
-    productId,
-  })
-
-  if (!sanityProduct) {
-    sanityProduct = await sanityClient.fetch(moduleProductQuery, {
-      productId,
-    })
-  }
-  return sanityProduct
+type SanityProduct = {
+  slug?: string | null
+  convertkitPurchasedTagId?: string | null
 }
 
+// Products once lived inside workshops, and some may still.
+const productQuery = groq`{
+  "hasContent": count(*[!(_id in path("_.**"))][0...1]) > 0,
+  "product": *[_type == "product" && productId == $productId][0] {
+    "slug": slug.current,
+    convertkitPurchasedTagId,
+  },
+  "workshopProduct": *[_type == "module" && moduleType == 'workshop' && $productId in resources[].productId][0] {
+    "slug": resources[@._type == 'product'][0].slug.current,
+    "convertkitPurchasedTagId": resources[@._type == 'product'][0].convertkitPurchasedTagId,
+  }
+}`
+
+/**
+ * No product is a real answer, and the buyer gets the default tag. So a read
+ * that can see nothing at all must fail instead of looking like one.
+ */
+async function getSanityProduct(
+  productId: string,
+): Promise<SanityProduct | null> {
+  const {hasContent, product, workshopProduct} = await liveSanityClient.fetch(
+    productQuery,
+    {productId},
+  )
+  if (!hasContent) throw new Error('Sanity returned no content at all')
+  return product ?? workshopProduct
+}
+
+/**
+ * Throws when the product can't be read, because the wrong tag would follow.
+ * Tagging twice does no harm, so callers can run it again.
+ */
 export async function convertkitTagPurchase(email: string, purchase: Purchase) {
   // skip CK tagging in development
   if (process.env.SKIP_CK_TAGGING === 'true')
     return {tagged: false, reason: 'SKIP_CK_TAGGING is true'}
 
-  try {
-    const sanityProduct = await getSanityProduct(purchase.productId)
+  const sanityProduct = await getSanityProduct(purchase.productId)
 
+  try {
     const convertkitPurchasedTagId: string | undefined =
       sanityProduct?.convertkitPurchasedTagId ||
       process.env.CONVERTKIT_PURCHASED_TAG_ID
@@ -74,9 +79,9 @@ export async function convertkitTagPurchase(email: string, purchase: Purchase) {
 
     if (subscriber) {
       const productSlug =
-        sanityProduct?.slug.current === 'epic-react-pro'
+        sanityProduct?.slug === 'epic-react-pro'
           ? 'epic_react-pro-v2'
-          : sanityProduct?.slug.current
+          : sanityProduct?.slug
       const purchasedOnFieldName = productSlug
         ? `purchased_${productSlug.replace(/-/gi, '_')}_on`
         : process.env.CONVERTKIT_PURCHASED_ON_FIELD_NAME || 'purchased_on'

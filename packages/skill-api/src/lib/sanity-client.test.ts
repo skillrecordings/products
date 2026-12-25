@@ -1,8 +1,8 @@
 const previousEnv = {...process.env}
 
-const loadClient = () => {
+const loadClient = (name = 'sanityClient') => {
   jest.resetModules()
-  return require('./sanity-client').sanityClient
+  return require('./sanity-client')[name]
 }
 
 beforeEach(() => {
@@ -28,5 +28,16 @@ it('reads published documents with the token when one is set', () => {
     token: 'made-up-read-token',
     perspective: 'published',
     useCdn: true,
+  })
+})
+
+it('has a client that skips the CDN and gives up quickly', () => {
+  process.env.SANITY_API_READ_TOKEN = 'made-up-read-token'
+  expect(loadClient('liveSanityClient').config()).toMatchObject({
+    token: 'made-up-read-token',
+    perspective: 'published',
+    useCdn: false,
+    timeout: 5_000,
+    maxRetries: 0,
   })
 })
