@@ -10,6 +10,8 @@ import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 
 export const getStaticProps: GetStaticProps = async ({params}) => {
   const bonus = await getBonus(params?.module as string)
+  if (!bonus) return {notFound: true, revalidate: 60}
+
   const bonusBodySerialized = await serializeMDX(bonus.body)
 
   return {
