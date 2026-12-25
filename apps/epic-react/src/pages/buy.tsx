@@ -16,8 +16,7 @@ import Image from 'next/image'
 import {User} from '@skillrecordings/skill-lesson'
 import {Subscriber} from '@skillrecordings/skill-lesson/schemas/subscriber'
 import {getUserAndSubscriber} from '@/lib/users'
-import groq from 'groq'
-import {sanityClientNoCdn} from '@/utils/sanity-client'
+import {isPricingActive} from '@/lib/pricing'
 import {couponForPurchases, eRv1PurchasedOnDate} from '@/lib/purchases'
 import Testimonials from '@/components/landing/testimonials'
 import {FaqBody} from '@/pages/faq'
@@ -34,9 +33,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   const {req, res, query} = context
   const token = await getToken({req})
   const {user, subscriber} = await getUserAndSubscriber({req, res, query})
-  const pricingActive = await sanityClientNoCdn.fetch(
-    groq`*[_type == 'pricing' && active == true][0]`,
-  )
+  const pricingActive = await isPricingActive()
 
   const erV1PurchasedOnDate = eRv1PurchasedOnDate(user?.purchases)
   const coupon =

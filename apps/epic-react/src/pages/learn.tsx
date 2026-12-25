@@ -29,8 +29,7 @@ import CertificateForm from '@/certificate/certificate-form'
 import CourseCertificate from '@/certificate/course-certificate-dialog'
 import {couponForPurchases, eRv1PurchasedOnDate} from '@/lib/purchases'
 import {getUserAndSubscriber} from '@/lib/users'
-import {sanityClientNoCdn} from '@/utils/sanity-client'
-import groq from 'groq'
+import {isPricingActive} from '@/lib/pricing'
 import {z} from 'zod'
 import {MODULES_WITH_NO_CERTIFICATE} from '@/certificate/course-certificate'
 import {canEarnCourseCertificate} from '@/certificate/course-certificate.server'
@@ -43,9 +42,7 @@ export const getServerSideProps: GetServerSideProps = async ({
   // TODO: load the user's purchases and figure out what product they should have access to
   const token = await getToken({req})
   const {user, subscriber} = await getUserAndSubscriber({req, res, query})
-  const pricingActive = await sanityClientNoCdn.fetch(
-    groq`*[_type == 'pricing' && active == true][0]`,
-  )
+  const pricingActive = await isPricingActive()
   const erV1PurchasedOnDate = eRv1PurchasedOnDate(user?.purchases)
   const coupon =
     (await couponForPurchases(

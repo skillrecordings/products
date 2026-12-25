@@ -36,8 +36,7 @@ import {
 import Spinner from '@/components/spinner'
 import {Bonuses, PurchasedBadge} from '@/templates/purchased-product-template'
 import {getUserAndSubscriber} from '@/lib/users'
-import {sanityClientNoCdn} from '@/utils/sanity-client'
-import groq from 'groq'
+import {isPricingActive} from '@/lib/pricing'
 import {couponForPurchases, eRv1PurchasedOnDate} from '@/lib/purchases'
 import {z} from 'zod'
 
@@ -45,9 +44,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   const {req, res, query} = context
   const token = await getToken({req})
   const {user, subscriber} = await getUserAndSubscriber({req, res, query})
-  const pricingActive = await sanityClientNoCdn.fetch(
-    groq`*[_type == 'pricing' && active == true][0]`,
-  )
+  const pricingActive = await isPricingActive()
 
   const erV1PurchasedOnDate = eRv1PurchasedOnDate(user?.purchases)
   const coupon =
