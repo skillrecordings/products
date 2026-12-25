@@ -673,6 +673,7 @@ describe('charge.refunded', () => {
   it('answers 200 for the refund of an upgrade that was never saved', async () => {
     noPurchase()
     mockGetUpgradedPurchaseIds.mockResolvedValueOnce(['old-1'])
+    mockGetPurchaseForStripeCharge.mockResolvedValueOnce(null)
     await expect(
       processStripeWebhook(
         chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
@@ -705,6 +706,20 @@ describe('charge.refunded', () => {
       ).rejects.toThrow(message)
     },
   )
+
+  it('asks for the refund again when the last look for a purchase fails', async () => {
+    noPurchase()
+    mockGetUpgradedPurchaseIds.mockResolvedValueOnce(['old-1'])
+    mockGetPurchaseForStripeCharge.mockRejectedValueOnce(
+      new Error('cannot read'),
+    )
+    await expect(
+      processStripeWebhook(
+        chargeRefunded({...LEGACY_METADATA, upgradedFromPurchaseId: 'old-1'}),
+        options,
+      ),
+    ).rejects.toThrow('cannot read')
+  })
 
   it('still updates a Course Builder charge this app does have a purchase for', async () => {
     process.env.SKIP_COURSE_BUILDER_CHECKOUT_SESSIONS = 'true'
