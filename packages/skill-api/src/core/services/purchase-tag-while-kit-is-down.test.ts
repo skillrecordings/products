@@ -64,6 +64,7 @@ const troubles: [string, Reply][] = [
 /** What Kit keeps, and how it answers instead while there is trouble. */
 let kit: {tagged: string[]; fields: Record<string, string>}
 let instead: {[call: string]: Reply}
+let known: boolean
 let asked: string[]
 let server: http.Server
 let buy: () => Promise<any>
@@ -97,7 +98,9 @@ const kitAnswers = (req: http.IncomingMessage, res: http.ServerResponse) => {
       return says(200, {subscriber: person})(res)
     }
     if (call === 'GET /subscribers')
-      return says(200, {subscribers: kit.tagged.length ? [person] : []})(res)
+      return says(200, {
+        subscribers: known || kit.tagged.length ? [person] : [],
+      })(res)
     if (call === 'GET /subscribers/42/tags')
       return says(200, {tags: kit.tagged.length ? [{id: 7}] : [{id: 8}]})(res)
     says(200, {subscriber: person})(res)
@@ -148,6 +151,7 @@ afterAll(async () => {
 beforeEach(() => {
   kit = {tagged: [], fields: {}}
   instead = {}
+  known = false
   asked = []
   logged.length = 0
   jest.mocked(sendServerEmail).mockClear()
@@ -190,6 +194,15 @@ it('tags a buyer without the job, and asks Kit nothing extra', async () => {
     'Kit purchase tag',
     {purchaseId: 'purchase-1', tagged: true},
   ])
+})
+
+it.each([
+  ['is new to Kit', false],
+  ['has only another tag', true],
+])('adds the tag in the job when the buyer %s', async (_, isKnown) => {
+  known = isKnown
+  await expect(retry()).resolves.toEqual({tagged: true})
+  expect(kit).toEqual(finished)
 })
 
 describe.each(troubles)('when Kit %s', (_, trouble) => {
