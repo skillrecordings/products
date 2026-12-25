@@ -86,7 +86,7 @@ const TutorialTemplate: React.FC<{
                 <Collection.Metadata className="text-sm opacity-70" />
               </div>
               <Collection.Sections>
-                {moduleProgressStatus === 'success' ? (
+                {moduleProgressStatus !== 'loading' ? (
                   <Collection.Section className="border px-3 py-3 [&>[data-check-icon]]:text-cyan-300 [&>[data-check-icon]]:opacity-100 [&>[data-progress]]:bg-gray-400/5">
                     <Collection.Lessons className="border-x border-b border-border bg-background">
                       <Collection.Lesson className="before:pl-8 [&>div>span]:font-mono [&>div]:pl-2 [&>div]:pr-3 [&_[data-item]]:transition [&_[data-item]]:hover:bg-card [&div>div]:hover:underline" />
@@ -97,7 +97,7 @@ const TutorialTemplate: React.FC<{
                 )}
               </Collection.Sections>
               <Collection.Lessons className="rounded border border-border bg-card">
-                {moduleProgressStatus === 'success' ? (
+                {moduleProgressStatus !== 'loading' ? (
                   <Collection.Lesson className="before:pl-8 [&>div>span]:font-mono [&>div]:pl-2 [&>div]:pr-3 [&_[data-item]]:transition [&_[data-item]]:hover:bg-card [&div>div]:hover:underline" />
                 ) : (
                   <div className="px-3">

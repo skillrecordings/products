@@ -150,7 +150,7 @@ const WorkshopTemplate: React.FC<{
                     <Collection.Metadata className="font-mono text-sm font-semibold uppercase text-gray-300" />
                   </div>
                   <Collection.Sections>
-                    {moduleProgressStatus === 'success' ? (
+                    {moduleProgressStatus !== 'loading' ? (
                       <Collection.Section className="border px-3 py-3 [&>[data-check-icon]]:text-cyan-300 [&>[data-check-icon]]:opacity-100 [&>[data-progress]]:bg-gray-400/5">
                         <Collection.Lessons className="border-x border-b border-border bg-black/20">
                           <Collection.Lesson className="before:pl-8 [&>div>div]:hover:underline [&>div>span]:font-mono [&>div]:pl-2 [&>div]:pr-3" />
@@ -161,7 +161,7 @@ const WorkshopTemplate: React.FC<{
                     )}
                   </Collection.Sections>
                   <Collection.Lessons className="border-x-0 border-b-0">
-                    {moduleProgressStatus === 'success' ? (
+                    {moduleProgressStatus !== 'loading' ? (
                       <Collection.Lesson className="before:pl-6 [&>div>div]:hover:underline [&>div>span]:font-mono [&>div]:px-0" />
                     ) : (
                       <Skeleton className="my-2 border bg-background py-5" />
