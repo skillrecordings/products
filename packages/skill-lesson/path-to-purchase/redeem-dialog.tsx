@@ -4,6 +4,7 @@ import {useFormik} from 'formik'
 import Balancer from 'react-wrap-balancer'
 import * as Yup from 'yup'
 import {useRouter} from 'next/router'
+import {setClaimedEmail} from './claimed-email'
 import {
   redeemFullPriceCoupon,
   type RedeemProblem,
@@ -83,7 +84,8 @@ const RedeemDialog = ({open = false, couponId, product}: RedeemDialogProps) => {
         await fetch('/api/auth/session?update').catch(() => {})
         await router.push(`/welcome?purchaseId=${result.purchase.id}`)
       } else {
-        await router.push(`/thanks/redeem?purchaseId=${result.purchase.id}`)
+        setClaimedEmail(email)
+        await router.push('/thanks/redeem')
       }
     },
   })

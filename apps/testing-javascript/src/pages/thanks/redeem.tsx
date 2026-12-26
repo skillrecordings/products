@@ -1,30 +1,11 @@
 import * as React from 'react'
-import {type GetServerSideProps} from 'next'
-import {getSdk} from '@skillrecordings/database'
+import {getClaimedEmail} from '@skillrecordings/skill-lesson/path-to-purchase/claimed-email'
 import Layout from '@/components/layout'
 import {MailIcon} from '@heroicons/react/solid'
 import Balancer from 'react-wrap-balancer'
 
-export const getServerSideProps: GetServerSideProps = async ({query}) => {
-  const {getPurchaseWithUser} = getSdk()
-  const {purchaseId} = query
-  const purchase =
-    typeof purchaseId === 'string'
-      ? await getPurchaseWithUser(purchaseId)
-      : null
-
-  if (!purchase?.user) return {notFound: true}
-
-  return {
-    props: {
-      email: purchase.user.email,
-    },
-  }
-}
-
-const ThanksRedeem: React.FC<
-  React.PropsWithChildren<{purchase: any; email: string}>
-> = ({email}) => {
+const ThanksRedeem = () => {
+  const email = getClaimedEmail()
   return (
     <Layout footer={null}>
       <main className="flex flex-grow flex-col items-center justify-center p-5">
@@ -46,11 +27,18 @@ const ThanksRedeem: React.FC<
             </h2>
             <div className="mb-3 inline-flex items-center gap-1 rounded-lg bg-white/20 py-3 px-4">
               <MailIcon className="h-5 w-5" />{' '}
-              <strong className="font-semibold">Email sent to: {email}</strong>
+              <strong className="font-semibold">
+                Email sent to: {email || 'the address you entered'}
+              </strong>
             </div>
             <p className="mx-auto text-sm font-medium leading-relaxed text-black sm:text-base">
-              As a final step to access the course you need to check your inbox
-              (<strong>{email}</strong>) where you will find an email from{' '}
+              As a final step to access the course you need to check your inbox{' '}
+              {email && (
+                <>
+                  (<strong>{email}</strong>){' '}
+                </>
+              )}
+              where you will find an email from{' '}
               <strong>{process.env.NEXT_PUBLIC_SUPPORT_EMAIL}</strong> with a
               link to access your purchase and start learning.
             </p>
