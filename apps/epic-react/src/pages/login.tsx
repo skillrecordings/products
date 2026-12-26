@@ -4,6 +4,7 @@ import Layout from '@/components/app/layout'
 import type {GetServerSideProps} from 'next'
 import toast from 'react-hot-toast'
 import {getLoginPageProps} from '@skillrecordings/skill-lesson/lib/login-page-props'
+import {getSignInError} from '@skillrecordings/skill-lesson/utils/sign-in-error'
 import {nextAuthOptions} from './api/auth/[...nextauth]'
 import LoginTemplate, {
   type LoginTemplateProps,
@@ -30,7 +31,7 @@ function getLoginErrorToast(error: string | string[] | undefined) {
     !error ||
     error === 'Verification' ||
     error === 'OAuthAccountNotLinked' ||
-    error === 'OAuthEmailNotVerified'
+    getSignInError({error})
   ) {
     return null
   }
