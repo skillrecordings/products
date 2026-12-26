@@ -26,6 +26,7 @@ const ProductTemplate: React.FC<ProductPageProps> = ({
   couponFromCode,
   couponIdFromCoupon,
   availableBonuses,
+  notForSale,
 }) => {
   const router = useRouter()
 
@@ -89,30 +90,51 @@ const ProductTemplate: React.FC<ProductPageProps> = ({
             <Body mdx={mdx} />
           </article>
         )}
-        <div className="mt-10 flex w-full items-center justify-center pb-16">
-          <PriceCheckProvider purchasedProductIds={purchasedProductIds}>
-            <div data-pricing-container="">
-              <Pricing
-                bonuses={availableBonuses}
-                allowPurchase={product.state === 'active'}
-                userId={userId}
-                product={product as unknown as SanityProduct}
-                purchased={purchasedProductIds.includes(product.productId)}
-                couponId={couponId}
-                couponFromCode={couponFromCode}
-                cancelUrl={cancelUrl}
-              />
+        {notForSale ? (
+          <p className="mx-auto w-full max-w-screen-md px-10 pb-24 pt-10 text-center text-lg">
+            {notForSale.partOf ? (
+              <>
+                {title} isn't sold on its own right now. It's part of{' '}
+                <Link
+                  className="text-blue-600 underline dark:text-blue-300"
+                  href={`/products/${notForSale.partOf.slug}`}
+                >
+                  {notForSale.partOf.title}
+                </Link>
+                .
+              </>
+            ) : (
+              <>{title} isn't for sale right now.</>
+            )}
+          </p>
+        ) : (
+          <>
+            <div className="mt-10 flex w-full items-center justify-center pb-16">
+              <PriceCheckProvider purchasedProductIds={purchasedProductIds}>
+                <div data-pricing-container="">
+                  <Pricing
+                    bonuses={availableBonuses}
+                    allowPurchase={product.state === 'active'}
+                    userId={userId}
+                    product={product as unknown as SanityProduct}
+                    purchased={purchasedProductIds.includes(product.productId)}
+                    couponId={couponId}
+                    couponFromCode={couponFromCode}
+                    cancelUrl={cancelUrl}
+                  />
+                </div>
+              </PriceCheckProvider>
             </div>
-          </PriceCheckProvider>
-        </div>
 
-        <Image
-          className="mx-auto -mt-24 mb-16"
-          src="https://res.cloudinary.com/total-typescript/image/upload/v1669928567/money-back-guarantee-badge-16137430586cd8f5ec2a096bb1b1e4cf_o5teov.svg"
-          width={130}
-          height={130}
-          alt="30-Day Money Back Guarantee"
-        />
+            <Image
+              className="mx-auto -mt-24 mb-16"
+              src="https://res.cloudinary.com/total-typescript/image/upload/v1669928567/money-back-guarantee-badge-16137430586cd8f5ec2a096bb1b1e4cf_o5teov.svg"
+              width={130}
+              height={130}
+              alt="30-Day Money Back Guarantee"
+            />
+          </>
+        )}
       </main>
       {/* <Share contentType="Live Workshop" title={title} /> */}
       {product.modules
