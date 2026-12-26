@@ -192,7 +192,7 @@ const ThankYou: React.FC<ThankYouProps> = ({title, byline, product, email}) => {
   )
 }
 
-export const LoginLink: React.FC<{email: string}> = ({email}) => {
+export const LoginLink: React.FC<{email?: string}> = ({email}) => {
   return (
     <div className="relative mx-auto flex w-full items-center justify-between gap-5 overflow-hidden rounded-xl border bg-card p-7 shadow-2xl sm:p-12">
       <div className="relative z-10">
@@ -206,13 +206,18 @@ export const LoginLink: React.FC<{email: string}> = ({email}) => {
         <div className="mb-3 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-gray-900 shadow-lg shadow-cyan-600/20">
           <MailIcon className="h-5 w-5 flex-shrink-0 text-slate-900/40" />{' '}
           <strong className="inline-block break-all font-semibold">
-            Email sent to: {email}
+            Email sent to: {email || 'the address you entered'}
           </strong>
         </div>
         <p className="mx-auto pt-5 font-medium leading-relaxed text-white/90 sm:text-base sm:leading-relaxed">
           <Balancer>
-            As a final step to access the course you need to check your inbox (
-            <strong>{email}</strong>) where you will find an email from{' '}
+            As a final step to access the course you need to check your inbox{' '}
+            {email && (
+              <>
+                (<strong>{email}</strong>){' '}
+              </>
+            )}
+            where you will find an email from{' '}
             <strong>{process.env.NEXT_PUBLIC_SUPPORT_EMAIL}</strong> with a link
             to access your purchase and start learning.
           </Balancer>
