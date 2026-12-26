@@ -290,10 +290,11 @@ export async function stripeCheckout({
           : null
 
       const upgradeFromPurchase =
-        mayUpgrade && !teamPurchase
+        mayUpgrade && user && !teamPurchase
           ? await prisma.purchase.findFirst({
               where: {
                 id: upgradeFromPurchaseId as string,
+                userId: user.id,
                 status: {in: ['Valid', 'Restricted']},
               },
               include: {
@@ -404,7 +405,13 @@ export async function stripeCheckout({
         add(new Date(), {hours: 12}).getTime() / 1000,
       )
 
-      if (isUpgrade && upgradeFromPurchase && loadedProduct && customerId) {
+      if (
+        isUpgrade &&
+        upgradeFromPurchase &&
+        loadedProduct &&
+        user &&
+        customerId
+      ) {
         const purchaseWillBeRestricted = merchantCoupon?.type === 'ppp'
         appliedPPPStripeCouponId = merchantCoupon?.identifier
         upgradedFromPurchaseId = upgradeFromPurchase.id
@@ -414,7 +421,7 @@ export async function stripeCheckout({
             purchaseToBeUpgraded: upgradeFromPurchase,
             productToBePurchased: loadedProduct,
             purchaseWillBeRestricted,
-            userId,
+            userId: user.id,
           })
 
         const fullPrice = loadedProduct.prices?.[0].unitAmount.toNumber()

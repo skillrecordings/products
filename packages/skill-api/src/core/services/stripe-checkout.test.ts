@@ -189,6 +189,44 @@ it.each([
   )
 })
 
+it('reads the purchase to upgrade as the buyer, whatever the link leaves out', async () => {
+  for (const [query, buyer] of [
+    [{}, 'user-1'],
+    [{userId: 'user-1'}, 'user-1'],
+  ] as const) {
+    createSession.mockClear()
+    await checkout(query)
+    expect(db.purchase.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({id: old.id, userId: buyer}),
+      }),
+    )
+    expect(getFixedDiscountForIndividualUpgrade).toHaveBeenLastCalledWith(
+      expect.objectContaining({userId: buyer}),
+    )
+    expect(createSession.mock.calls[0][0].discounts).toEqual([
+      {coupon: 'coupon'},
+    ])
+  }
+})
+
+it('sells at the usual price when the buyer has nothing to upgrade', async () => {
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id && where.userId !== 'user-1' ? old : null,
+  )
+  for (const token of [{sub: 'user-1'}, null]) {
+    jest.mocked(getToken).mockResolvedValue(token as any)
+    createSession.mockClear()
+    await expect(checkout()).resolves.toMatchObject({status: 303})
+    const session = createSession.mock.calls[0][0]
+    expect(session.discounts).toEqual([])
+    expect(session.success_url).toContain('/thanks/purchase?')
+    expect(session.metadata).not.toHaveProperty('upgradeFromPurchaseId')
+    expect(session.metadata).not.toHaveProperty('upgradedFromPurchaseId')
+  }
+  expect(getUpgradedPurchaseIds).not.toHaveBeenCalled()
+})
+
 it('lifts a region limit without a regional price', async () => {
   getMerchantCoupon.mockResolvedValue({identifier: 'region', type: 'ppp'})
   await checkout({quantity: '1', couponId: 'region'})
