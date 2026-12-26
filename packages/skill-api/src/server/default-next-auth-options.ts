@@ -133,7 +133,7 @@ export function defaultNextAuthOptions(options: {
   return {
     secret: process.env.NEXTAUTH_SECRET,
     events: {
-      signIn: async ({user, account, profile}) => {
+      signIn: async ({user, account}) => {
         if (process.env.INNGEST_EVENT_KEY) {
           const inngest = new Inngest({
             id:
@@ -143,11 +143,10 @@ export function defaultNextAuthOptions(options: {
             eventKey: process.env.INNGEST_EVENT_KEY,
           })
 
-          console.log('user', user)
-
           await inngest.send({
             name: 'user/login',
-            data: {account, profile, user},
+            // Never the account itself: it holds the provider's keys.
+            data: {account: {provider: account?.provider}, user},
             user,
           })
         }
@@ -179,7 +178,7 @@ export function defaultNextAuthOptions(options: {
           })
         }
       },
-      linkAccount: async ({user, account, profile}) => {
+      linkAccount: async ({user, account}) => {
         if (process.env.INNGEST_EVENT_KEY) {
           const inngest = new Inngest({
             id:
@@ -189,9 +188,24 @@ export function defaultNextAuthOptions(options: {
             eventKey: process.env.INNGEST_EVENT_KEY,
           })
 
+          const {provider, providerAccountId} = account
+          // Without our id, the provider's own number still names the link.
+          const link = await prisma.account
+            .findUnique({
+              where: {
+                provider_providerAccountId: {provider, providerAccountId},
+              },
+              select: {id: true},
+            })
+            .catch(() => null)
+
           await inngest.send({
             name: 'user/oauth-provider-account-linked',
-            data: {account, profile},
+            data: {
+              account: link
+                ? {provider, id: link.id}
+                : {provider, providerAccountId},
+            },
             user,
           })
         }
