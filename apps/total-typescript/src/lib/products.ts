@@ -79,7 +79,9 @@ const fetchProduct = async (slugOrId: string, options?: {useCdn: boolean}) =>
           "totalInterviews": count(resources[@->._type in ['interview']]),
           "image": image.asset->{url},
           "instructors": contributors[@.role == 'instructor'].contributor->{
-              ...,
+              _id,
+              name,
+              bio,
               picture {
                 "url": asset->url,
                 alt
