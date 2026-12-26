@@ -221,6 +221,44 @@ test('upgrade PPP purchase to unrestricted access', async () => {
   expect(product.calculatedPrice).toBe(expectedPrice)
 })
 
+test('lifting a region limit has no regional price, and an upgrade does', async () => {
+  const quote = (productId: string, merchantCouponId?: string) => {
+    mockPPPPurchaseAndUpgradeProduct()
+    mockCtx.prisma.merchantCoupon.findMany.mockResolvedValue([
+      MOCK_INDIA_COUPON,
+    ])
+    if (productId === DEFAULT_PRODUCT_ID) {
+      mockCtx.prisma.price.findFirst.mockReset()
+      mockCtx.prisma.price.findFirst.mockResolvedValue(mockPrice)
+      mockCtx.prisma.product.findFirst.mockReset()
+      // @ts-ignore
+      mockCtx.prisma.product.findFirst.mockResolvedValue(mockProduct)
+    }
+    return formatPricesForProduct({
+      productId,
+      upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+      userId: 'default-user',
+      merchantCouponId,
+      country: 'IN',
+      ctx,
+    })
+  }
+  const upgrade = await quote(UPGRADE_PRODUCT_ID, VALID_INDIA_COUPON_ID)
+  expect(upgrade.appliedMerchantCoupon?.type).toBe('ppp')
+  expect(upgrade.availableCoupons).toHaveLength(1)
+
+  for (const coupon of [undefined, VALID_INDIA_COUPON_ID]) {
+    const lift = await quote(DEFAULT_PRODUCT_ID, coupon)
+    expect(lift).toMatchObject({
+      calculatedPrice: 75,
+      fixedDiscountForUpgrade: 25,
+      availableCoupons: [],
+      upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+    })
+    expect(lift.appliedMerchantCoupon).toBeUndefined()
+  }
+})
+
 test('an order for a team gets no credit for an earlier purchase, even at one seat', async () => {
   const quote = (options: {quantity?: number; bulk?: boolean}) => {
     mockPPPPurchaseAndUpgradeProduct()

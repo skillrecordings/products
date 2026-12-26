@@ -131,7 +131,7 @@ const UpsellPricingWidget: React.FC<{
           const availablePPPCoupon = getFirstPPPCoupon<any>(
             formattedPrice?.availableCoupons,
           )
-          setMerchantCoupon(availablePPPCoupon)
+          if (availablePPPCoupon) setMerchantCoupon(availablePPPCoupon)
         }
       },
     },
@@ -148,6 +148,29 @@ const UpsellPricingWidget: React.FC<{
   })
   const {userId} = individualProductCommerceProps || {}
   const router = useRouter()
+
+  const asksForRegional = ppp === 'true' && Number(quantity) === 1
+  // The address can ask for a regional price that this person can't have.
+  const isRegional =
+    asksForRegional &&
+    (!individualProductFormattedPrice ||
+      Boolean(
+        getFirstPPPCoupon<any>(
+          individualProductFormattedPrice.availableCoupons,
+        ),
+      ))
+
+  // Someone with a regional license can still get the bundle at its regional
+  // price, just not the same license again.
+  const bundlePPPCoupon =
+    asksForRegional &&
+    individualProductFormattedPrice?.upgradeFromPurchase?.productId ===
+      individualProductId
+      ? getFirstPPPCoupon<any>(upgradeProductFormattedPrice?.availableCoupons)
+      : undefined
+  React.useEffect(() => {
+    if (bundlePPPCoupon) setMerchantCoupon(bundlePPPCoupon)
+  }, [bundlePPPCoupon, setMerchantCoupon])
 
   return (
     <div className="pt-16">
@@ -187,8 +210,7 @@ const UpsellPricingWidget: React.FC<{
             )}
             <span>・</span>
             <p>
-              {quantity}{' '}
-              {ppp === 'true' && Number(quantity) === 1 ? 'Regional' : ''}{' '}
+              {quantity} {isRegional ? 'Regional' : ''}{' '}
               {pluralize('Seat', Number(quantity))}
             </p>
           </div>

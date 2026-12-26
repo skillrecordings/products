@@ -157,13 +157,20 @@ const PurchaseSummary: React.FC<PurchaseSummaryProps> = ({
             const availablePPPCoupon = getFirstPPPCoupon<any>(
               formattedPrice?.availableCoupons,
             )
-            setMerchantCoupon(availablePPPCoupon)
+            if (availablePPPCoupon) setMerchantCoupon(availablePPPCoupon)
           }
         },
       },
     )
   const {userId} = commerceProps || {}
   const router = useRouter()
+
+  // The address can ask for a regional price that this person can't have.
+  const isRegional =
+    ppp === 'true' &&
+    Number(quantity) === 1 &&
+    (!formattedPrice ||
+      Boolean(getFirstPPPCoupon<any>(formattedPrice.availableCoupons)))
 
   return (
     <div className="relative flex flex-col items-center justify-between gap-10 px-5 md:flex-row">
@@ -190,9 +197,7 @@ const PurchaseSummary: React.FC<PurchaseSummaryProps> = ({
           </span>
           <h1 className="pt-3 text-2xl font-semibold">{product.title}</h1>
           <p>
-            {quantity}×{' '}
-            {ppp === 'true' && Number(quantity) === 1 ? 'Regional' : 'Full'}{' '}
-            license
+            {quantity}× {isRegional ? 'Regional license' : 'Full license'}
           </p>
         </div>
       </div>

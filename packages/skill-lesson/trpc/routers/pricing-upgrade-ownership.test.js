@@ -21,6 +21,9 @@ jest.mock('@skillrecordings/commerce-server', () => ({
   ...jest.requireActual(
     '../../../commerce-server/src/format-prices-for-product',
   ),
+  ...jest.requireActual(
+    '../../../commerce-server/src/determine-coupon-to-apply',
+  ),
 }))
 
 const {
@@ -134,6 +137,47 @@ it('quotes a seat for a team without the credit for an owned upgrade', async () 
   await expect(
     caller().formatted({...seat, bulk: false}),
   ).resolves.toMatchObject({calculatedPrice: 75, bulk: false})
+})
+
+it('a regional price asked for again does not hide the sale', async () => {
+  const coupons = {
+    region: {id: 'region', type: 'ppp', off: 0.75},
+    sale: {id: 'sale', type: 'special', off: 0.1},
+  }
+  for (const coupon of Object.values(coupons)) {
+    coupon.status = 1
+    coupon.percentageDiscount = new Prisma.Decimal(coupon.off)
+  }
+  prisma.merchantCoupon.findFirst.mockImplementation(
+    async ({where}) => coupons[where.id] ?? null,
+  )
+  prisma.coupon.findFirst.mockImplementation(async ({where}) =>
+    where.default
+      ? {
+          id: 'site-sale',
+          default: true,
+          status: 1,
+          expires: new Date(Date.now() + 100000),
+          merchantCouponId: 'sale',
+          merchantCoupon: coupons.sale,
+          percentageDiscount: coupons.sale.percentageDiscount,
+          restrictedToProductId: productId,
+        }
+      : null,
+  )
+  const quoted = (type) =>
+    pricing
+      .createCaller({
+        req: {headers: {'x-vercel-ip-country': 'IN'}, cookies: {}},
+      })
+      .formatted({productId, quantity: 1, ...(type && {merchantCoupon: type})})
+  const sale = {
+    calculatedPrice: 67.5,
+    appliedMerchantCoupon: {id: 'sale'},
+    availableCoupons: [],
+  }
+  await expect(quoted()).resolves.toMatchObject(sale)
+  await expect(quoted({id: 'region', type: 'ppp'})).resolves.toMatchObject(sale)
 })
 
 it('rechecks ownership in the formatter if an earlier session read is stale', async () => {

@@ -5,6 +5,7 @@ import {
   formatPricesForProduct,
   getActiveMerchantCoupon,
   getValidPurchases,
+  liftsRegionLimit,
   propsForCommerce,
 } from '@skillrecordings/commerce-server'
 import {find} from 'lodash'
@@ -221,9 +222,15 @@ export const pricing = router({
         }
       }
 
+      const upgradeFrom = purchases.find(({id}) => id === upgradeFromPurchaseId)
       const {activeMerchantCoupon, defaultCoupon, usedCouponId} =
         await checkForAvailableCoupons({
-          merchantCoupon,
+          // Don't let a regional price they can't have hide a sale they can.
+          merchantCoupon:
+            merchantCoupon?.type === 'ppp' &&
+            liftsRegionLimit(upgradeFrom, productId)
+              ? undefined
+              : merchantCoupon,
           couponId,
           productId,
         })
