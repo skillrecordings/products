@@ -37,3 +37,10 @@ it('looks for one product when the address names two', async () => {
   expect(await getServerSideProps({req: {}, query})).toEqual({redirect})
   expect(getProduct.mock.calls).toEqual([[{where: {id: 'a'}}]])
 })
+
+it('sends an owner there when their product has no page of its own', async () => {
+  getToken.mockResolvedValue({sub: 'user'})
+  getProduct.mockResolvedValueOnce({id: 'a', name: 'Old course'})
+  const query = {productId: 'a'}
+  expect(await getServerSideProps({req: {}, query})).toEqual({redirect})
+})

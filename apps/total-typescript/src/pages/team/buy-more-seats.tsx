@@ -107,7 +107,7 @@ export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
     productId: productId,
   })
 
-  if (token?.sub && Boolean(product)) {
+  if (token?.sub && product && sanityProduct) {
     const productData = productDataSchema.parse({...product, ...sanityProduct})
 
     return {
