@@ -1,31 +1,12 @@
 import * as React from 'react'
-import {GetServerSideProps} from 'next'
-import {getSdk} from '@skillrecordings/database'
+import {getClaimedEmail} from '@skillrecordings/skill-lesson/path-to-purchase/claimed-email'
 import Layout from 'components/app/layout'
 import {MailIcon} from '@heroicons/react/solid'
 import Balancer from 'react-wrap-balancer'
 import {CheckIcon} from '@heroicons/react/outline'
 
-export const getServerSideProps: GetServerSideProps = async ({query}) => {
-  const {getPurchaseWithUser} = getSdk()
-  const {purchaseId} = query
-  const purchase =
-    typeof purchaseId === 'string'
-      ? await getPurchaseWithUser(purchaseId)
-      : null
-
-  if (!purchase?.user) return {notFound: true}
-
-  return {
-    props: {
-      email: purchase.user.email,
-    },
-  }
-}
-
-const ThanksRedeem: React.FC<
-  React.PropsWithChildren<{purchase: any; email: string}>
-> = ({email}) => {
+const ThanksRedeem = () => {
+  const email = getClaimedEmail()
   return (
     <Layout meta={{title: 'License claimed'}}>
       <main className="flex w-full flex-grow flex-col items-center justify-center px-5 text-center">
@@ -40,11 +21,18 @@ const ThanksRedeem: React.FC<
           <div>
             <h1 className="py-6 text-3xl font-semibold">
               <div>Login link sent to:</div>
-              <div className="font-medium">{email}</div>
+              <div className="font-medium">
+                {email || 'the address you entered'}
+              </div>
             </h1>
             <p className="opacity-75">
-              As a final step to access the course you need to check your inbox
-              (<strong>{email}</strong>) where you will find an email from{' '}
+              As a final step to access the course you need to check your inbox{' '}
+              {email && (
+                <>
+                  (<strong>{email}</strong>){' '}
+                </>
+              )}
+              where you will find an email from{' '}
               <strong>{process.env.NEXT_PUBLIC_SUPPORT_EMAIL}</strong> with a
               link to access your purchase and start learning.
             </p>

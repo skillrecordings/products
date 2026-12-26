@@ -1,29 +1,10 @@
 import * as React from 'react'
-import {GetServerSideProps} from 'next'
-import {getSdk} from '@skillrecordings/database'
+import {getClaimedEmail} from '@skillrecordings/skill-lesson/path-to-purchase/claimed-email'
 import Layout from '@/components/app/layout'
 import {LoginLink} from './purchase'
 
-export const getServerSideProps: GetServerSideProps = async ({query}) => {
-  const {getPurchaseWithUser} = getSdk()
-  const {purchaseId} = query
-  const purchase =
-    typeof purchaseId === 'string'
-      ? await getPurchaseWithUser(purchaseId)
-      : null
-
-  if (!purchase?.user) return {notFound: true}
-
-  return {
-    props: {
-      email: purchase.user.email,
-    },
-  }
-}
-
-const ThanksRedeem: React.FC<
-  React.PropsWithChildren<{purchase: any; email: string}>
-> = ({email}) => {
+const ThanksRedeem = () => {
+  const email = getClaimedEmail()
   return (
     <Layout footer={null} survey={false}>
       <main className="flex flex-grow flex-col items-center justify-center px-5 pb-16 pt-5">

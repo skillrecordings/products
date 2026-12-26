@@ -2,6 +2,7 @@ import * as React from 'react'
 import {fireEvent, render, screen, waitFor} from '@testing-library/react'
 import toast from 'react-hot-toast'
 import RedeemDialog from '@skillrecordings/skill-lesson/path-to-purchase/redeem-dialog'
+import {getClaimedEmail} from '@skillrecordings/skill-lesson/path-to-purchase/claimed-email'
 import SelfRedeemButton from '@skillrecordings/skill-lesson/team/self-redeem-button'
 
 const mockPush = jest.fn()
@@ -98,7 +99,8 @@ describe('the redeem box', () => {
     fetch.mockImplementation(answer({purchase: {id: 'seat'}}))
     await claim()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(mockPush.mock.calls).toEqual([['/thanks/redeem?purchaseId=seat']])
+    expect(mockPush.mock.calls).toEqual([['/thanks/redeem']])
+    expect(getClaimedEmail()).toBe('a@example.test')
   })
 
   it('goes on to the course when only the session refresh fails', async () => {
