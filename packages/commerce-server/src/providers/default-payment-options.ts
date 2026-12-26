@@ -12,6 +12,7 @@ export const PurchaseMetadata = z.object({
   appliedPPPStripeCouponId: z.string().optional(), // TODO: make this provider agnostic
   upgradedFromPurchaseId: z.string().optional(),
   usedCouponId: z.string().optional(),
+  bulk: z.string().optional(),
 })
 
 export const PurchaseInfoSchema = z.object({

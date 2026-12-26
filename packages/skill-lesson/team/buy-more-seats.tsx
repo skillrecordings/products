@@ -26,13 +26,14 @@ const BuyMoreSeats = ({
     trpcSkillLessons.pricing.formatted.useQuery({
       productId,
       quantity: debouncedQuantity,
+      bulk: true,
     })
 
   const formActionPath = buildStripeCheckoutPath({
     userId,
     quantity: debouncedQuantity,
     productId,
-    bulk: Boolean(formattedPrice?.bulk),
+    bulk: true,
     couponId: formattedPrice?.appliedMerchantCoupon?.id,
   })
 

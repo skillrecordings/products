@@ -17,6 +17,7 @@ const DetermineCouponToApplyParamsSchema = z.object({
   productId: z.string(),
   purchaseToBeUpgraded: PurchaseSchema.nullable(),
   autoApplyPPP: z.boolean(),
+  isForTeam: z.boolean().default(false),
   usedCoupon: z
     .object({
       merchantCouponId: z.string().nullable(),
@@ -46,6 +47,7 @@ export const determineCouponToApply = async (
     productId,
     purchaseToBeUpgraded,
     autoApplyPPP,
+    isForTeam,
     usedCoupon,
   } = DetermineCouponToApplyParamsSchema.parse(params)
   // TODO: What are the lookups and logic checks we can
@@ -81,7 +83,7 @@ export const determineCouponToApply = async (
     specialMerchantCoupon: specialMerchantCouponToApply,
     appliedMerchantCoupon: candidateMerchantCoupon,
     country,
-    quantity,
+    isForTeam: isForTeam || quantity !== 1,
     purchaseToBeUpgraded,
     userPurchases,
     autoApplyPPP,
@@ -144,7 +146,7 @@ const MerchantCouponSchema: z.ZodType<MerchantCoupon> = z.any()
 const GetPPPDetailsParamsSchema = z.object({
   specialMerchantCoupon: MerchantCouponSchema.nullable(),
   appliedMerchantCoupon: MerchantCouponSchema.nullable(),
-  quantity: z.number(),
+  isForTeam: z.boolean(),
   country: z.string(),
   purchaseToBeUpgraded: PurchaseSchema.nullable(),
   userPurchases: UserPurchasesSchema,
@@ -161,7 +163,7 @@ const getPPPDetails = async ({
   specialMerchantCoupon,
   appliedMerchantCoupon,
   country,
-  quantity,
+  isForTeam,
   purchaseToBeUpgraded,
   userPurchases,
   autoApplyPPP,
@@ -201,11 +203,11 @@ const getPPPDetails = async ({
     expectedPPPDiscountPercent
 
   const pppConditionsMet =
-    expectedPPPDiscountPercent > 0 && quantity === 1 && pppDiscountIsBetter
+    expectedPPPDiscountPercent > 0 && !isForTeam && pppDiscountIsBetter
 
   // Build `details` with all kinds of intermediate stuff as part of this refactoring
   const pppApplied =
-    quantity === 1 &&
+    !isForTeam &&
     appliedMerchantCoupon?.type === 'ppp' &&
     expectedPPPDiscountPercent > 0
 
@@ -240,11 +242,11 @@ const getPPPDetails = async ({
     pppCouponToBeApplied?.percentageDiscount.toNumber()
   const couponPercentOutOfRange =
     expectedPPPDiscountPercent <= 0 || expectedPPPDiscountPercent >= 1
-  const pppAppliedToBulkPurchase = quantity > 1
   const invalidCoupon =
     couponPercentDoesNotMatchCountry ||
     couponPercentOutOfRange ||
-    pppAppliedToBulkPurchase
+    // no PPP for a team, even for one seat
+    isForTeam
 
   if (invalidCoupon) {
     return {

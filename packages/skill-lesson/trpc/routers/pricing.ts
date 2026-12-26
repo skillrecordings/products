@@ -26,6 +26,7 @@ const PricingFormattedInputSchema = z.object({
   merchantCoupon: merchantCouponSchema.optional(),
   upgradeFromPurchaseId: z.string().optional(),
   autoApplyPPP: z.boolean().default(false),
+  bulk: z.boolean().optional(),
 })
 
 const checkForAnyAvailableUpgrades = async ({
@@ -172,6 +173,7 @@ export const pricing = router({
         merchantCoupon,
         upgradeFromPurchaseId: requestedUpgradeId,
         autoApplyPPP,
+        bulk,
       } = input
       const {getPurchasesForUser, getUpgradedPurchaseIds} = getSdk()
       const token = await getToken({req: ctx.req})
@@ -235,6 +237,7 @@ export const pricing = router({
         userId: verifiedUserId,
         autoApplyPPP,
         usedCouponId,
+        bulk,
       })
 
       return {

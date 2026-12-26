@@ -119,6 +119,10 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
       quantity: debouncedQuantity,
       couponId,
       merchantCoupon,
+      // Any other quantity already says it is for a team, or isn't settled yet.
+      ...(isBuyingForTeam &&
+        quantity === 1 &&
+        debouncedQuantity === 1 && {bulk: true}),
     },
     {
       onSuccess: (formattedPrice) => {
@@ -388,7 +392,8 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
                     disabled={status === 'loading' || status === 'error'}
                   >
                     <span>
-                      {formattedPrice?.upgradeFromPurchaseId
+                      {formattedPrice?.upgradeFromPurchaseId &&
+                      !formattedPrice.bulk
                         ? `Upgrade Now`
                         : action || `Buy Now`}
                     </span>

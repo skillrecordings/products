@@ -50,6 +50,17 @@ test('a paid and unexpired return projects only the verified charge', async () =
 })
 
 test.each([
+  ['a team seat', {bulk: 'true'}, 'true'],
+  ['one for themselves', {bulk: 'false'}, 'false'],
+  ['an order without a word on it', {country: 'US'}, undefined],
+])('a single paid seat stays %s', async (_label, metadata, bulk) => {
+  getCheckoutSession.mockResolvedValue({...complete, metadata})
+  const info = await provider().getPurchaseInfo(id)
+  expect(info.quantity).toBe(1)
+  expect(info.metadata?.bulk).toBe(bulk)
+})
+
+test.each([
   ['different session identifier', {id: 'other-session'}],
   ['incomplete checkout', {status: 'open'}],
   ['expired Stripe status', {status: 'expired'}],

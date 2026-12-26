@@ -211,7 +211,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
             ? 'Not Available'
             : isContactUs
             ? 'Contact Us'
-            : formattedPrice?.upgradeFromPurchaseId
+            : formattedPrice?.upgradeFromPurchaseId && !formattedPrice.bulk
             ? 'Upgrade Now'
             : product?.action || buttonCtaLabel}
         </span>
@@ -237,6 +237,10 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
         couponId,
         merchantCoupon,
         autoApplyPPP,
+        // Any other quantity already says it is for a team, or isn't settled yet.
+        ...(isBuyingForTeam &&
+          quantity === 1 &&
+          debouncedQuantity === 1 && {bulk: true}),
       },
       {
         onSuccess: (formattedPrice) => {
@@ -286,6 +290,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
     generallyAllowPurchase || Object.values(allowPurchaseWith).some(Boolean)
 
   const isRestrictedUpgrade =
+    !formattedPrice?.bulk &&
     purchaseToUpgrade?.status === 'Restricted' &&
     appliedMerchantCoupon &&
     appliedMerchantCoupon.type !== 'ppp'
@@ -436,7 +441,8 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
                         <div data-byline="">
                           {appliedMerchantCoupon?.type === 'ppp'
                             ? 'Regional access'
-                            : formattedPrice?.upgradeFromPurchaseId
+                            : formattedPrice?.upgradeFromPurchaseId &&
+                              !formattedPrice.bulk
                             ? `Upgrade Pricing`
                             : specialPricingLabel}
                         </div>
@@ -548,6 +554,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
                           }
                           onCheckedChange={() => {
                             setIsBuyingForTeam(!isBuyingForTeam)
+                            setMerchantCoupon(undefined)
                             isBuyingForTeam ? setQuantity(1) : setQuantity(5)
                           }}
                           checked={isBuyingForTeam}
@@ -560,6 +567,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
                           type="button"
                           onClick={() => {
                             setIsBuyingForTeam(true)
+                            setMerchantCoupon(undefined)
                             setQuantity(5)
                           }}
                         >
