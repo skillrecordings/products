@@ -7,6 +7,8 @@ import {getVideoResource} from './video-resources'
 import {
   getPurchasedModules,
   getViewer,
+  withFreshPurchases,
+  withoutPurchases,
   type Viewer,
   type ViewerRequest,
 } from './viewer'
@@ -187,7 +189,7 @@ export const canViewLesson = async (
 
 /** `name` says what this is about in the logs. */
 const canViewUses = async (
-  viewer: Viewer,
+  asker: Viewer,
   name: string,
   {uses, complete}: VideoUses,
 ): Promise<boolean> => {
@@ -196,6 +198,10 @@ const canViewUses = async (
   if (!complete && !hasGate && !isTip) {
     throw new Error('Unable to check access')
   }
+
+  // Most views are free, or an admin's. Look up purchases only when they matter.
+  const isFree = canViewVideoUses(uses, withoutPurchases(asker), complete)
+  const viewer = isFree ? asker : await withFreshPurchases(asker)
 
   if (isOnlyStray(uses)) {
     const canView = canViewVideoUses(uses, viewer)
@@ -225,8 +231,7 @@ const canViewUses = async (
     console.warn(`[canViewVideo] open: ${name} is in a lesson with no module`)
   }
 
-  // Most views are free, or an admin's. Load products only when they matter.
-  if (canViewVideoUses(uses, viewer, complete)) return true
+  if (isFree) return true
 
   let purchasedModules: any[] = []
   if (viewer.user?.purchases?.length) {

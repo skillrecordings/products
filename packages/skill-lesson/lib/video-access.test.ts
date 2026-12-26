@@ -1,6 +1,7 @@
 import {evaluate, parse} from 'groq-js'
 import {getToken} from 'next-auth/jwt'
 import {signSubscriberCookie} from '@skillrecordings/convertkit-sdk'
+import {prisma} from '@skillrecordings/database'
 import {sanityClient} from '../utils/sanity-client'
 import {modulesRouter} from '../trpc/routers/modules'
 import {videoResourceRouter} from '../trpc/routers/video-resource'
@@ -16,6 +17,9 @@ import {
 } from './video-access'
 
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({
+  prisma: {purchase: {findMany: jest.fn()}},
+}))
 jest.mock('@sindresorhus/slugify', () => (text: string) => text)
 jest.mock('../utils/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
 jest.mock('../trpc/trpc.server', () => {
@@ -338,8 +342,22 @@ const everyone = Object.keys(viewers) as ViewerName[]
 const staff: ViewerName[] = ['admin', 'contributor']
 const signedInOrSubscribed = everyone.filter((name) => name !== 'stranger')
 
+const readPurchases = prisma.purchase.findMany as jest.Mock
+
+/** Like the database: a field that nobody asked for isn't in the answer. */
+const onlySelected =
+  (rows?: unknown[]) =>
+  async ({select}: {select: Record<string, unknown>}) =>
+    rows?.map((row) =>
+      Object.fromEntries(
+        Object.entries(row as object).filter(([field]) => select[field]),
+      ),
+    )
+
 const toContext = ({token, subscribed, country}: Request) => {
   jest.mocked(getToken).mockResolvedValue((token as any) ?? null)
+  // The database agrees with the cookie, unless a test says otherwise.
+  readPurchases.mockImplementation(onlySelected((token as any)?.purchases))
   return {
     req: {
       headers: country ? {'x-vercel-ip-country': country} : {},
@@ -993,6 +1011,182 @@ describe('the text of a lesson', () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringMatching(/refused .*video=lesson:ws-paid .*reason=refunded/),
     )
+  })
+})
+
+describe('purchases that changed after the cookie was made', () => {
+  const canView = async (context: any, lessonSlug = 'ws-paid') => {
+    const rules = await modulesRouter
+      .createCaller(context)
+      .rules({moduleSlug: 'workshop', lessonSlug})
+    return createAppAbility(rules).can('view', 'Content')
+  }
+  /** What the page, the video and the text each say. */
+  const answers = async (cookie: Request, now: unknown[]) => {
+    const context = toContext(cookie)
+    readPurchases.mockImplementation(onlySelected(now))
+    const video = await videoResourceRouter
+      .createCaller(context)
+      .byId({id: 'v-paid'})
+    const viewer = await getViewer(context.req)
+    return [
+      await canView(context),
+      video.muxPlaybackId !== null,
+      video.transcript !== null,
+      await canViewLesson(viewer, {id: 'ws-paid'}),
+      (await getVideoForViewer(context.req, 'v-paid')) !== null,
+    ]
+  }
+  const all = (answer: boolean) => Array(5).fill(answer)
+
+  test.each<[string, unknown[], boolean]>([
+    ['refunded', [purchase({status: 'Refunded'})], false],
+    ['moved to somebody else', [], false],
+    ['moved into a team', [purchase({bulkCouponId: 'bulk'})], false],
+    ['for another product', [purchase({productId: 'p2'})], false],
+    ['still theirs', [purchase()], true],
+  ])('an old cookie with a purchase that is %s', async (_n, now, answer) => {
+    expect(await answers(viewers.buyer, now)).toEqual(all(answer))
+  })
+
+  test('a purchase made a moment ago opens the lesson at once', async () => {
+    expect(
+      await answers(viewers['signed in, no purchase'], [purchase()]),
+    ).toEqual(all(true))
+    expect(
+      await answers(viewers['refunded buyer'], [
+        purchase({status: 'Refunded'}),
+        purchase(),
+      ]),
+    ).toEqual(all(true))
+  })
+
+  test('a regional purchase still opens only in its own country', async () => {
+    const regional = [purchase({status: 'Restricted', country: 'IN'})]
+    const token = user([purchase()])
+    expect(await answers({token, country: 'IN'}, regional)).toEqual(all(true))
+    expect(await answers({token, country: 'US'}, regional)).toEqual(all(false))
+  })
+
+  test('a lesson that left its course goes by them too', async () => {
+    const watch = async (cookie: Request, now: unknown[]) => {
+      const context = toContext(cookie)
+      readPurchases.mockImplementation(onlySelected(now))
+      const {byId} = videoResourceRouter.createCaller(context)
+      return (await byId({id: 'v-no-module'})).muxPlaybackId !== null
+    }
+    expect(await watch(viewers.buyer, [])).toBe(false)
+    expect(await watch(viewers['signed in, no purchase'], [purchase()])).toBe(
+      true,
+    )
+  })
+
+  test("reads nobody else's", async () => {
+    readPurchases.mockClear()
+    await answers(viewers.buyer, [purchase()])
+    expect(readPurchases).toHaveBeenCalled()
+    for (const [{where}] of readPurchases.mock.calls) {
+      expect(where).toEqual({userId: 'user'})
+    }
+  })
+
+  test('are read for nothing that is free, and never for staff', async () => {
+    const free: [string, string, string][] = [
+      ['v-first', 'workshop', 'ws-first'],
+      ['v-public', 'workshop', 'ws-public'],
+      ['v-tut-second', 'tutorial', 'tut-second'],
+      ['v-tip', 'tip', 'tip'],
+      ['v-chapter', 'chapter', 'chapter-lesson'],
+    ]
+    const paid: typeof free = [['v-paid', 'workshop', 'ws-paid']]
+    readPurchases.mockClear()
+    for (const [names, pages] of [
+      [['buyer', 'signed in, no purchase'], free.slice(0, 4)],
+      [staff, [...free, ...paid]],
+      [
+        ['stranger', 'subscriber'],
+        [...free, ...paid],
+      ],
+    ] as [ViewerName[], typeof free][]) {
+      for (const name of names) {
+        for (const [id, moduleSlug, lessonSlug] of pages) {
+          const context = toContext(viewers[name])
+          await videoResourceRouter.createCaller(context).byId({id})
+          await canViewLesson(await getViewer(context.req), {id: lessonSlug})
+          await modulesRouter.createCaller(context).rules({
+            moduleSlug,
+            lessonSlug,
+            ...(moduleSlug === 'tip' && {moduleType: 'tip'}),
+          })
+        }
+      }
+    }
+    expect(readPurchases).not.toHaveBeenCalled()
+  })
+
+  test('are read once for everything one request asks', async () => {
+    const context = toContext(viewers.buyer)
+    readPurchases.mockClear()
+    const {byId} = videoResourceRouter.createCaller(context)
+    await Promise.all([
+      byId({id: 'v-paid'}),
+      byId({id: 'v-solution'}),
+      canView(context),
+      canView(context, 'ws-exercise'),
+      canViewLesson(await getViewer(context.req), {id: 'ws-paid'}),
+    ])
+    expect(readPurchases).toHaveBeenCalledTimes(1)
+
+    await canView(toContext(viewers.buyer))
+    expect(readPurchases).toHaveBeenCalledTimes(2)
+  })
+
+  describe('when the database', () => {
+    const line = (reason: string) => [
+      [`[freshPurchases] not read, using the cookie: ${reason}`],
+    ]
+    const watch = async (request: Request, read: () => Promise<unknown>) => {
+      const context = toContext(request)
+      readPurchases.mockImplementation(read)
+      jest.mocked(console.error).mockClear()
+      const {byId} = videoResourceRouter.createCaller(context)
+      const both = await Promise.all([
+        byId({id: 'v-paid'}),
+        byId({id: 'v-solution'}),
+      ])
+      return both.map(({muxPlaybackId}) => muxPlaybackId !== null)
+    }
+
+    test('fails, the cookie decides and the log names nobody', async () => {
+      const fail = async () => {
+        throw Object.assign(new Error('user learner@example.test: no answer'), {
+          code: 'P1001',
+        })
+      }
+      expect(await watch(viewers.buyer, fail)).toEqual([true, true])
+      expect(jest.mocked(console.error).mock.calls).toEqual(line('P1001'))
+      expect(await watch(viewers['refunded buyer'], fail)).toEqual([
+        false,
+        false,
+      ])
+    })
+
+    test('takes longer than two seconds, the cookie decides', async () => {
+      const started = Date.now()
+      const never = () => new Promise(() => {})
+      expect(await watch(viewers.buyer, never)).toEqual([true, true])
+      expect(jest.mocked(console.error).mock.calls).toEqual(line('timeout'))
+      // Both videos wait for the same read.
+      expect(Date.now() - started).toBeGreaterThan(1900)
+      expect(Date.now() - started).toBeLessThan(3500)
+    })
+
+    test('answers a little late, its answer still decides', async () => {
+      const late = () =>
+        new Promise((resolve) => setTimeout(() => resolve([]), 50))
+      expect(await watch(viewers.buyer, late)).toEqual([false, false])
+      expect(console.error).not.toHaveBeenCalled()
+    })
   })
 })
 

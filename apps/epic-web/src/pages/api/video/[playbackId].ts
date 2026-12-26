@@ -152,7 +152,11 @@ export default async function handler(
       token: await getToken({req}),
       deviceToken,
     })
-    const viewer = {...(await getViewer(req)), ...(user && {user})}
+    const viewer = {
+      ...(await getViewer(req)),
+      // Read a moment ago, so there is nothing to look up again.
+      ...(user && {user, loadPurchases: undefined}),
+    }
     const checks = await Promise.all(
       videoResourceIds.map((_id) =>
         canViewVideo(viewer, {_id, muxPlaybackId: playbackId}),
