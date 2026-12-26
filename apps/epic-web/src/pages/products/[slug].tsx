@@ -20,6 +20,7 @@ import {MDXRemoteSerializeResult} from 'next-mdx-remote'
 import ProductTemplate from 'templates/product-template'
 import {getAvailableBonuses} from 'lib/available-bonuses'
 import {Product} from 'lib/products'
+import {getNotForSale, NotForSale} from 'lib/not-for-sale'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
   const {req, query, params} = context
@@ -60,6 +61,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   const workshop = await getWorkshop(params?.slug as string)
   const mdx = product.body ? await serializeMDX(product.body) : null
+  const notForSale = await getNotForSale(product.productId)
 
   const commerceProps = await propsForCommerce({
     query,
@@ -69,7 +71,14 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   if (!token?.sub) {
     return {
-      props: {...commerceProps.props, workshop, product, mdx, availableBonuses},
+      props: {
+        ...commerceProps.props,
+        workshop,
+        product,
+        mdx,
+        availableBonuses,
+        notForSale,
+      },
     }
   }
 
@@ -81,7 +90,13 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
 
   if (!purchaseForProduct) {
     return {
-      props: {...commerceProps.props, workshop, availableBonuses, product},
+      props: {
+        ...commerceProps.props,
+        workshop,
+        availableBonuses,
+        product,
+        notForSale,
+      },
     }
   }
 
@@ -97,6 +112,7 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
       existingPurchase: convertToSerializeForNextResponse(existingPurchase),
       product,
       workshop,
+      notForSale,
     },
   }
 }
@@ -122,6 +138,7 @@ export type ProductPageProps = {
   workshop?: Module
   mdx?: MDXRemoteSerializeResult
   availableBonuses?: any[]
+  notForSale?: NotForSale | null
 } & CommerceProps
 
 const ProductPage: React.FC<ProductPageProps> = (props) => {
