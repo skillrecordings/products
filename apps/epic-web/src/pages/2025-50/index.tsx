@@ -456,7 +456,12 @@ const Header: React.FC<{
   commerceProps: CommerceProps
   percentageDiscount: number
 }> = ({commerceProps, percentageDiscount}) => {
-  const expiresAt = commerceProps?.couponFromCode?.expires
+  const coupon = commerceProps?.couponFromCode
+  // This header speaks for every product on the page.
+  const expiresAt =
+    coupon?.isValid && !coupon.restrictedToProductId
+      ? coupon.expires
+      : undefined
 
   return (
     <header className="relative mx-auto flex w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-amber-50 via-white to-white px-5 pb-8 pt-16 text-center dark:from-amber-950/20 dark:via-background dark:to-background sm:pb-12 sm:pt-24">

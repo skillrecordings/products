@@ -64,6 +64,9 @@ type PricingProps = {
     merchantCouponId: string | null
     percentageDiscount: number | Decimal
     expires?: Date | null
+    restrictedToProductId?: string | null
+    isExpired?: boolean
+    isUsedUp?: boolean
   }
   cancelUrl?: string
   allowPurchase?: boolean
@@ -280,6 +283,24 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
       appliedMerchantCoupon.type === 'special' &&
       appliedMerchantCoupon.id === couponFromCode?.merchantCouponId,
   )
+
+  // A coupon that has ended, or is for another product, says nothing about how
+  // long this price lasts.
+  const couponForThisPrice =
+    couponFromCode?.isExpired ||
+    couponFromCode?.isUsedUp ||
+    (couponFromCode?.restrictedToProductId &&
+      couponFromCode.restrictedToProductId !== productId)
+      ? undefined
+      : couponFromCode
+  const countdownCoupon =
+    defaultCoupon &&
+    !(
+      Number(couponForThisPrice?.percentageDiscount) >=
+      Number(defaultCoupon.percentageDiscount)
+    )
+      ? defaultCoupon
+      : couponForThisPrice
 
   const allowPurchaseWith: {[key: string]: boolean} = {
     pppCoupon: generallyAllowPurchase,
@@ -655,12 +676,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
                     )}
                     {options.saleCountdownRenderer && !purchased
                       ? options.saleCountdownRenderer({
-                          coupon: defaultCoupon
-                            ? Number(couponFromCode?.percentageDiscount) >=
-                              Number(defaultCoupon?.percentageDiscount)
-                              ? couponFromCode
-                              : defaultCoupon
-                            : couponFromCode,
+                          coupon: countdownCoupon,
                         })
                       : null}
                   </fieldset>
@@ -688,14 +704,7 @@ export const Pricing: React.FC<React.PropsWithChildren<PricingProps>> = ({
             <>
               {(isSellingLive || allowPurchase) && !purchased && (
                 <SaleCountdown
-                  coupon={
-                    defaultCoupon
-                      ? Number(couponFromCode?.percentageDiscount) >=
-                        Number(defaultCoupon?.percentageDiscount)
-                        ? couponFromCode
-                        : defaultCoupon
-                      : couponFromCode
-                  }
+                  coupon={countdownCoupon}
                   data-pricing-product-sale-countdown={index}
                 />
               )}
