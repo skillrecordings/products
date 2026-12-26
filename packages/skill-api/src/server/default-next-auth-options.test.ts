@@ -13,13 +13,20 @@ import {PrismaAdapter} from './skill-next-auth-prisma-adapter'
 import {sanityClient} from '../lib/sanity-client'
 
 jest.mock('@skillrecordings/database', () => ({
-  prisma: {user: {findUnique: (...args: any[]) => mockFindUser(...args)}},
+  prisma: {
+    user: {findUnique: (...args: any[]) => mockFindUser(...args)},
+    account: {findUnique: (...args: any[]) => mockFindLink(...args)},
+  },
   normalizeEmailIdentity: (email: string) => email.toLowerCase(),
 }))
 jest.mock('./skill-next-auth-prisma-adapter')
 jest.mock('./send-verification-request', () => ({}))
 jest.mock('../lib/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
-jest.mock('inngest', () => ({}))
+jest.mock('inngest', () => ({
+  Inngest: class {
+    send = (...args: any[]) => mockSend(...args)
+  },
+}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('next/server', () => ({
   NextRequest: class {
@@ -38,6 +45,8 @@ const mockUser = {
   purchases: [{id: 'purchase', product: {id: 'product'}}],
 }
 const mockFindUser = jest.fn()
+const mockFindLink = jest.fn()
+const mockSend = jest.fn()
 const staff = {
   id: 'staff',
   email: 'staff@example.test',
@@ -254,4 +263,72 @@ describe('when the database', () => {
       }
     },
   )
+})
+
+describe('events', () => {
+  const account = {
+    ...signInArgs.account,
+    userId: staff.id,
+    access_token: 'test-access-key',
+    refresh_token: 'test-refresh-key',
+    id_token: 'test-id-key',
+  }
+  const args = {user: staff, account, profile: {email: staff.email}}
+  const printed = ['log', 'info', 'debug', 'warn', 'error'] as const
+
+  beforeEach(() => {
+    process.env.INNGEST_EVENT_KEY = 'test'
+    mockSend.mockReset()
+    mockFindLink.mockReset().mockResolvedValue({id: 'our-link'})
+    for (const name of printed) {
+      jest.spyOn(console, name).mockImplementation(() => {})
+    }
+  })
+  afterEach(() => {
+    delete process.env.INNGEST_EVENT_KEY
+    jest.restoreAllMocks()
+  })
+
+  it('names the link by our own id', async () => {
+    await createOptions(config).events?.linkAccount?.({...args, profile: staff})
+    expect(mockFindLink).toHaveBeenCalledWith({
+      where: {
+        provider_providerAccountId: {
+          provider: 'discord',
+          providerAccountId: 'test-discord',
+        },
+      },
+      select: {id: true},
+    })
+    expect(mockSend.mock.calls).toEqual([
+      [
+        {
+          name: 'user/oauth-provider-account-linked',
+          data: {account: {provider: 'discord', id: 'our-link'}},
+          user: staff,
+        },
+      ],
+    ])
+  })
+
+  it('says only which provider somebody signed in with', async () => {
+    await createOptions(config).events?.signIn?.(args)
+    expect(mockSend.mock.calls).toEqual([
+      [
+        {
+          name: 'user/login',
+          data: {account: {provider: 'discord'}, user: staff},
+          user: staff,
+        },
+      ],
+    ])
+  })
+
+  it('prints nobody at sign-in', async () => {
+    const {events} = createOptions(config)
+    await events?.signIn?.(args)
+    await events?.linkAccount?.({...args, profile: staff})
+    await events?.createUser?.({user: staff})
+    for (const name of printed) expect(console[name]).not.toHaveBeenCalled()
+  })
 })

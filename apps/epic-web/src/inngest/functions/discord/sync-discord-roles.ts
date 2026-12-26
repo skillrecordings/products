@@ -88,6 +88,7 @@ export const syncDiscordRoles = inngest.createFunction(
                 userId: user.id,
                 provider: 'discord',
               },
+              select: {providerAccountId: true},
             })
           },
         )

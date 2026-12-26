@@ -20,7 +20,7 @@ jest.mock(
 )
 jest.mock('@skillrecordings/database', () => ({
   prisma: {
-    user: {findFirst: jest.fn(), findMany: jest.fn()},
+    user: {findMany: jest.fn()},
     purchase: {findMany: jest.fn()},
     account: {findFirst: jest.fn()},
   },
@@ -43,7 +43,13 @@ test('purchase and account-link workers sync paid roles through the real Discord
     ],
   }
   const discordId = 'fixture-member'
-  const discordAccount = {provider: 'discord', providerAccountId: discordId}
+  const discordAccount = {
+    id: 'fixture-link',
+    provider: 'discord',
+    providerAccountId: discordId,
+    access_token: 'fixture-oauth',
+    refresh_token: 'fixture-refresh',
+  }
   const member = {user: {id: discordId}, roles: ['community-role']}
   const api = 'https://discord.com/api'
   const memberUrl = `${api}/guilds/fixture-guild/members/${discordId}`
@@ -70,15 +76,38 @@ test('purchase and account-link workers sync paid roles through the real Discord
       where: {id: {in: [user.id]}},
       select: {id: true, purchases: {select: {productId: true, status: true}}},
     }
-    const accountQuery = {where: {userId: user.id, provider: 'discord'}}
-    prisma.user.findFirst.mockResolvedValue(user)
-    prisma.account.findFirst.mockResolvedValue(discordAccount)
+    const accountQuery = {
+      where: {userId: user.id, provider: 'discord'},
+      select: {providerAccountId: true},
+    }
+    // Answers with only what was asked for, like the database.
+    prisma.account.findFirst.mockImplementation(async ({where, select}) => {
+      const found = Object.entries(where).every(
+        ([key, value]) =>
+          value === undefined ||
+          {...discordAccount, userId: user.id}[key] === value,
+      )
+      if (!found) return null
+      return Object.fromEntries(
+        Object.keys(select ?? discordAccount).map((key) => [
+          key,
+          discordAccount[key],
+        ]),
+      )
+    })
+    // Everything Inngest would keep: what steps return and what they send.
+    const kept = []
+    const keep = (value) => {
+      kept.push(JSON.stringify(value))
+      return value
+    }
     const step = {
-      run: async (_name, run) => run(),
+      run: async (_name, run) => keep(await run()),
       sleep: async () => {},
-      invoke: jest.fn(async (_name, {function: worker, user: eventUser}) =>
-        worker({event: {user: eventUser}, step}),
-      ),
+      invoke: jest.fn(async (_name, {function: worker, user: eventUser}) => {
+        keep(eventUser)
+        return keep(await worker({event: {user: eventUser}, step}))
+      }),
     }
     const assertRolePatch = () =>
       expect(fetch).toHaveBeenCalledWith(
@@ -116,37 +145,62 @@ test('purchase and account-link workers sync paid roles through the real Discord
     expect(prisma.user.findMany).toHaveBeenNthCalledWith(2, userQuery)
     expect(prisma.account.findFirst).toHaveBeenNthCalledWith(2, accountQuery)
     assertRolePatch()
-    fetch.mockClear()
 
-    await discordAccountLinked({
-      event: {
-        user: {id: user.id},
-        data: {
-          account: {...discordAccount, access_token: 'fixture-oauth'},
-          profile: member.user,
-        },
+    const link = async (account, userId = user.id) => {
+      fetch.mockClear()
+      step.invoke.mockClear()
+      return keep(
+        await discordAccountLinked({
+          event: {user: {id: userId}, data: {account}},
+          step,
+        }),
+      )
+    }
+    for (const account of [
+      {provider: 'discord', id: discordAccount.id},
+      // Sent before the event carried our own id.
+      {
+        provider: 'discord',
+        providerAccountId: discordId,
+        type: 'oauth',
+        access_token: 'fixture-older',
       },
-      step,
-    })
-    expect(fetch).toHaveBeenCalledWith(
-      memberUrl,
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({access_token: 'fixture-oauth'}),
-      }),
-    )
-    expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: {id: user.id},
-      include: {accounts: true, purchases: true},
-    })
-    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(3, accountQuery)
-    expect(prisma.user.findMany).toHaveBeenNthCalledWith(3, userQuery)
-    expect(prisma.account.findFirst).toHaveBeenNthCalledWith(4, accountQuery)
-    expect(step.invoke).toHaveBeenCalledWith(
-      'sync-discord-roles',
-      expect.objectContaining({function: syncDiscordRoles}),
-    )
-    assertRolePatch()
+    ]) {
+      await expect(link(account)).resolves.toMatch(/^added to discord/)
+      expect(fetch).toHaveBeenCalledWith(
+        memberUrl,
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({access_token: 'fixture-oauth'}),
+        }),
+      )
+      expect(step.invoke).toHaveBeenCalledWith('sync-discord-roles', {
+        function: syncDiscordRoles,
+        data: {},
+        user: {id: user.id},
+      })
+      assertRolePatch()
+    }
+
+    // Somebody else's link, or one that is gone, adds nobody.
+    for (const [id, userId] of [
+      ['another-link', user.id],
+      [discordAccount.id, 'somebody-else'],
+    ]) {
+      await link({provider: 'discord', id}, userId)
+      expect(fetch).not.toHaveBeenCalledWith(
+        memberUrl,
+        expect.objectContaining({method: 'PUT'}),
+      )
+    }
+    prisma.account.findFirst.mockResolvedValue(null)
+    await expect(
+      link({provider: 'discord', id: discordAccount.id}),
+    ).resolves.toBe('no discord account found for user')
+    expect(fetch).not.toHaveBeenCalled()
+
+    expect(kept.join()).toContain(discordId)
+    expect(kept.join()).not.toMatch(/fixture-(oauth|refresh|older)/)
   } finally {
     process.env = previousEnv
     global.fetch = previousFetch

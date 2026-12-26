@@ -66,7 +66,7 @@ async function loadDiscordUser(code: string) {
       },
     })
     const discordUser = await userResponse.json()
-    log(`got the discord user. It's ${discordUser.id}, ${discordUser.username}`)
+    log('got the discord user')
 
     return {user: discordUser, token: discordToken}
   } catch (error) {
@@ -82,7 +82,7 @@ async function updateDiscordRolesForEpicReactUser({
   epicReactUser: any
 }) {
   if (discordMember && epicReactUser) {
-    log('updating egghead user', {epicReactUser})
+    log('updating egghead user')
 
     const epicReactPrismaUser = (await prisma.user.findUnique({
       where: {id: epicReactUser.id},
@@ -153,10 +153,7 @@ async function updateDiscordRolesForEpicReactUser({
     if (!isEqual(newRoles, previousRoles)) patchData.roles = newRoles
 
     if (Object.keys(patchData).length) {
-      console.log(
-        `making discord member changes for ${discordMember.user.id}`,
-        patchData,
-      )
+      log('making discord member changes')
       await fetch(
         `${DISCORD_API_BASE}/guilds/${DISCORD_GUILD_ID}/members/${discordMember.user.id}`,
         {
@@ -197,7 +194,7 @@ async function fetchOrInviteDiscordMember(
   const botGuild = await botGuildResponse.json()
 
   if (botGuild) {
-    log(`getting the guild member: ${discordUser.id}`)
+    log('getting the guild member')
     const memberEndpoint = `${DISCORD_API_BASE}/guilds/${DISCORD_GUILD_ID}/members/${discordUser.id}`
     // there's no harm inviting someone who's already in the server,
     // so we invite them without bothering to check whether they're in the
@@ -220,8 +217,7 @@ async function fetchOrInviteDiscordMember(
     })
     const discordMember = await discordMemberResponse.json()
 
-    console.log({discordMember})
-    log(`Got the discord member: ${discordMember.id} ${discordMember.username}`)
+    log('Got the discord member')
     return discordMember
   } else {
     throw new Error('no discord guild was found')
@@ -240,7 +236,7 @@ export default async function handler(
   }
 
   try {
-    log('calling loadDiscordUser', {code})
+    log('calling loadDiscordUser')
     const discordUser = await loadDiscordUser(code)
     if (!discordUser) {
       log('no discord user found')
@@ -248,7 +244,7 @@ export default async function handler(
       return
     }
 
-    log('calling fetchOrInviteDiscordMember', discordUser.user.username)
+    log('calling fetchOrInviteDiscordMember')
     const discordMember = await fetchOrInviteDiscordMember(
       discordUser.user,
       discordUser.token,
