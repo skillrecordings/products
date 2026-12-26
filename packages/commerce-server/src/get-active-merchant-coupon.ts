@@ -23,10 +23,17 @@ export async function getActiveMerchantCoupon({
     ? defaultCoupons.defaultMerchantCoupon
     : null
 
-  const incomingCoupon = await couponForIdOrCode({
+  const requestedCoupon = await couponForIdOrCode({
     couponId: siteCouponId,
     code,
   })
+  // A coupon for another product is worth nothing here, so it can't take the
+  // place of a sale.
+  const incomingCoupon =
+    !requestedCoupon?.restrictedToProductId ||
+    requestedCoupon.restrictedToProductId === productId
+      ? requestedCoupon
+      : null
 
   if (
     // compare the discounts if there is a coupon and site/sale running
