@@ -26,7 +26,9 @@ jest.mock('hooks/use-bonuses', () => ({
 }))
 jest.mock('purchase-transfer/purchase-transfer', () => ({}))
 jest.mock('@skillrecordings/skill-lesson/team', () => () => null)
-jest.mock('@skillrecordings/skill-lesson/team/buy-more-seats', () => () => null)
+jest.mock('@skillrecordings/skill-lesson/team/buy-more-seats', () => () => (
+  <div>more seats</div>
+))
 jest.mock('@skillrecordings/skill-lesson/team/claimed-team-seats', () => ({}))
 jest.mock('@skillrecordings/skill-lesson/utils/analytics', () => ({}))
 jest.mock('@skillrecordings/skill-lesson/video/module-progress', () => ({
@@ -52,7 +54,7 @@ const date = {slug: 'date', title: 'The date', state: 'published', image: null}
 const draft = {...workshop, slug: 'draft', title: 'A draft', state: 'draft'}
 const listed = {...draft, slug: 'listed', title: 'Listed', state: 'list-only'}
 
-const show = (type, modules) => {
+const show = (type, modules, notForSale) => {
   const purchase = {
     id: 'purchase',
     productId: 'product',
@@ -66,6 +68,7 @@ const show = (type, modules) => {
     <PurchasedProductTemplate
       product={{productId: 'product', title: 'Product', type, modules}}
       purchases={[purchase]}
+      notForSale={notForSale}
     />,
   )
   return screen
@@ -105,4 +108,17 @@ test('a workshop without a picture still shows', () => {
     '/workshops/workshop',
   ])
   expect(screen.queryByText('picture of The workshop')).toBeNull()
+})
+
+test.each([
+  ['can be bought', null, 1],
+  ['could not be checked', undefined, 1],
+  ["can't be bought", {partOf: null}, 0],
+])('when a product %s, seats are offered to match', (_, notForSale, offers) => {
+  expect(show('self-paced', [workshop], notForSale)).toEqual([
+    '/workshops/workshop',
+  ])
+  expect(screen.queryAllByText('more seats')).toHaveLength(offers)
+  expect(screen.queryAllByText('Buy more seats')).toHaveLength(offers)
+  expect(screen.getByText('Invoices')).toBeTruthy()
 })

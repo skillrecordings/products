@@ -45,6 +45,7 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
   product,
   existingPurchase,
   userId,
+  notForSale,
 }) => {
   const router = useRouter()
   const {data: session, status: sessionStatus} = useSession()
@@ -426,7 +427,7 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
                   userId={purchase.userId}
                 />
               </>
-            ) : (
+            ) : notForSale ? null : (
               <>
                 <H2>Buy more seats</H2>
                 <p className="pb-5">
