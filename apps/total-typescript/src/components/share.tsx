@@ -7,6 +7,7 @@ import {
   CopyToClipboard,
 } from '@skillrecordings/react'
 import {cn} from '@skillrecordings/ui/utils/cn'
+import {withoutQuery} from '@skillrecordings/skill-lesson/utils/without-query'
 import {useRouter} from 'next/router'
 import toast from 'react-hot-toast'
 
@@ -27,9 +28,10 @@ const Share: React.FC<{
 }) => {
   const router = useRouter()
   const queryParams = query ? new URLSearchParams(query).toString() : ''
+  // The address of the page itself, whatever link led here.
   const url =
     process.env.NEXT_PUBLIC_URL +
-    router.asPath +
+    withoutQuery(router.asPath) +
     `${queryParams ? `?${queryParams}` : ''}`
 
   const shareButtonSvgClassName = 'w-5 h-5'

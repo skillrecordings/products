@@ -9,6 +9,7 @@ import {
 import {useVideoResource} from './use-video-resource'
 import {useLesson} from './use-lesson'
 import {useNextLesson} from './use-next-lesson'
+import {withoutQuery} from '../utils/without-query'
 import {track} from '../utils/analytics'
 import {
   handleTextTrackChange,
@@ -221,8 +222,9 @@ export const VideoProvider: React.FC<
   }
 
   const handleNext = React.useCallback(async () => {
-    if (lesson._type === 'exercise' && !router.asPath.endsWith('/exercise')) {
-      await router.push(router.asPath + '/exercise').then(() => {})
+    const path = withoutQuery(router.asPath)
+    if (lesson._type === 'exercise' && !path.endsWith('/exercise')) {
+      await router.push(path + '/exercise').then(() => {})
     }
     setDisplayOverlay(true)
   }, [lesson._type, router])
@@ -287,7 +289,7 @@ export const VideoProvider: React.FC<
 
   // initialize player state
   React.useEffect(() => {
-    if (router.asPath.endsWith('/exercise') && lesson) {
+    if (withoutQuery(router.asPath).endsWith('/exercise') && lesson) {
       muxPlayerRef.current && muxPlayerRef.current.pause()
       setDisplayOverlay(true)
     } else {

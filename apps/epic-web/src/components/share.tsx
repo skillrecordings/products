@@ -8,6 +8,7 @@ import {
 } from '@skillrecordings/react'
 import {cn} from '@skillrecordings/ui/utils/cn'
 import {type Contributor} from 'lib/contributors'
+import {withoutQuery} from '@skillrecordings/skill-lesson/utils/without-query'
 import {useRouter} from 'next/router'
 import toast from 'react-hot-toast'
 
@@ -29,7 +30,8 @@ const Share: React.FC<{
   withFriends = false,
 }) => {
   const router = useRouter()
-  const url = process.env.NEXT_PUBLIC_URL + router.asPath
+  // The address of the page itself, whatever link led here.
+  const url = process.env.NEXT_PUBLIC_URL + withoutQuery(router.asPath)
 
   const contributorTwitterHandle = contributor?.twitterHandle
 
