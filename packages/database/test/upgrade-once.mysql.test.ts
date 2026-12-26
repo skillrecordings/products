@@ -16,6 +16,9 @@ const skip = !url
 const secret = 'made-up-secret'
 const sent: {subject: string; text: string}[] = []
 const sessions = new Map<string, any>()
+/** The coupon behind each promotion code. */
+const promotions = new Map<string, string>()
+let credits = 0
 const errors: unknown[][] = []
 
 const stripe = {
@@ -23,10 +26,17 @@ const stripe = {
     create: async ({email}: {email: string}) => ({id: `cus_${email}`}),
   },
   coupons: {
-    create: async () => ({id: 'coupon_1'}),
+    // Checkout makes a coupon of its own for what an upgrade gives credit for.
+    create: async () => ({id: `credit_${++credits}`}),
     retrieve: async () => ({percent_off: 50}),
   },
-  promotionCodes: {create: async () => ({id: 'promo_1'})},
+  promotionCodes: {
+    create: async ({coupon}: {coupon: string}) => {
+      const id = `promo_${promotions.size + 1}`
+      promotions.set(id, coupon)
+      return {id}
+    },
+  },
   charges: {
     retrieve: async (id: string) => ({
       id,
@@ -59,8 +69,10 @@ const stripe = {
               {
                 quantity: line_items[0].quantity,
                 price: {product: {id: product, name: product}},
-                discounts: discounts.map(() => ({
-                  discount: {coupon: {id: 'half'}},
+                discounts: discounts.map(({coupon, promotion_code}: any) => ({
+                  discount: {
+                    coupon: {id: coupon ?? promotions.get(promotion_code)},
+                  },
                 })),
               },
             ],
@@ -293,6 +305,8 @@ test('lift, refund, lift again', {skip}, async () => {
 
   const first = await lift(email, old.id)
   assert.equal(first.status, 303)
+  // They get credit for what they paid, not the price for their region.
+  assert.match(sessions.get(first.redirect).discounts[0].coupon, /^credit_/)
   assert.deepEqual(await app.pay(first.redirect), success)
   const lifted = await app.purchaseFor(first.redirect)
   assert.equal(lifted.status, 'Valid')
