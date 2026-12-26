@@ -228,6 +228,9 @@ it('gives a sale price on an upgrade with no credit', async () => {
   jest.mocked(getFixedDiscountForIndividualUpgrade).mockResolvedValue(0)
   jest.mocked(getCalculatedPrice).mockReturnValue(75)
   await checkout({quantity: '1', couponId: 'half'})
+  expect(getCalculatedPrice).toHaveBeenCalledWith(
+    expect.objectContaining({percentOfDiscount: 0.5}),
+  )
   expect(createCoupon.mock.calls[0][0]).toMatchObject({amount_off: 7500})
 
   createSession.mockClear()
