@@ -43,6 +43,15 @@ export const alreadyUpgraded = () =>
     `You haven't been charged. This purchase was already upgraded once, and our checkout can't do it a second time. To sort it out, ${contactSupport()}.`,
   )
 
+export const signInToUpgrade = (backTo: string) =>
+  refuseCheckout(
+    401,
+    'Sign in to upgrade',
+    `You haven't been charged. Your upgrade price goes with the account you bought with, and you're not signed in to it right now. <a href="/login?callbackUrl=${encodeURIComponent(
+      backTo,
+    )}">Sign in</a>, then choose the upgrade again.`,
+  )
+
 export const upgradeNotChecked = () =>
   refuseCheckout(
     503,
