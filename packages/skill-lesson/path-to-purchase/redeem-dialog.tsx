@@ -3,6 +3,7 @@ import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog'
 import {useFormik} from 'formik'
 import Balancer from 'react-wrap-balancer'
 import * as Yup from 'yup'
+import {withoutQuery} from '../utils/without-query'
 import {useRouter} from 'next/router'
 import {setClaimedEmail} from './claimed-email'
 import {
@@ -146,10 +147,8 @@ const RedeemDialog = ({open = false, couponId, product}: RedeemDialogProps) => {
                 className={cn({
                   'opacity-50': formik.isSubmitting,
                 })}
-                onClick={(e) => {
-                  const code = router.query.code
-                  const pathname = router.asPath.replace(`?code=${code}`, '')
-                  router.push(pathname)
+                onClick={() => {
+                  router.push(withoutQuery(router.asPath))
                 }}
                 data-cancel=""
                 disabled={formik.isSubmitting}

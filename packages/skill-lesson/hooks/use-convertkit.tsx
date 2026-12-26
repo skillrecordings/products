@@ -1,13 +1,11 @@
 import * as React from 'react'
-import {isEmpty} from 'lodash'
-
-import Cookies from 'js-cookie'
 import {useQuery} from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {CK_SUBSCRIBER_KEY} from '@skillrecordings/config'
 
 import {type Subscriber, SubscriberSchema} from '../schemas/subscriber'
 import {identify} from '../utils/analytics'
+import {forgetQueryParams} from '../utils/forget-query-params'
 
 export type ConvertkitContextType = {
   subscriber?: Subscriber
@@ -31,10 +29,6 @@ export const ConvertkitProvider: React.FC<
     subscribed: boolean
     subscriber?: Subscriber
   }>([`convertkit-subscriber`, learnerId], async () => {
-    const params = new URLSearchParams(window.location.search)
-    const ckSubscriberId =
-      params.get(CK_SUBSCRIBER_KEY) || Cookies.get('ck_subscriber_id')
-
     try {
       const result = await fetch('/api/skill/subscriber/convertkit').then(
         (response) => response.json(),
@@ -43,16 +37,7 @@ export const ConvertkitProvider: React.FC<
       const subscriber = parsed.success ? parsed.data : undefined
       if (subscriber) identify(subscriber)
 
-      if (!isEmpty(ckSubscriberId)) {
-        params.delete(CK_SUBSCRIBER_KEY)
-        window.history.replaceState(
-          null,
-          document.title,
-          `${window.location.pathname}${
-            params.toString() ? `?${params.toString()}` : ''
-          }`,
-        )
-      }
+      forgetQueryParams([CK_SUBSCRIBER_KEY])
 
       return {subscriber, subscribed: result?.subscribed === true}
     } catch {

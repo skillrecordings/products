@@ -10,10 +10,10 @@ import {
 const mockRules = {data: undefined, status: 'loading'}
 const mockRefetchVideo = jest.fn()
 const mockVideo = {}
+const mockLesson = {_type: 'lesson', slug: 'lesson', title: 'Lesson'}
+const mockRouter = {asPath: '/lesson', query: {}, push: jest.fn()}
 
-jest.mock('next/router', () => ({
-  useRouter: () => ({asPath: '/lesson', query: {}}),
-}))
+jest.mock('next/router', () => ({useRouter: () => mockRouter}))
 jest.mock('@skillrecordings/skill-lesson/utils/trpc-skill-lessons', () => ({
   trpcSkillLessons: {modules: {rules: {useQuery: () => mockRules}}},
 }))
@@ -21,9 +21,8 @@ jest.mock('@skillrecordings/skill-lesson/hooks/use-video-resource', () => ({
   useVideoResource: () => mockVideo,
 }))
 jest.mock('@skillrecordings/skill-lesson/hooks/use-lesson', () => {
-  const lesson = {_type: 'lesson', slug: 'lesson', title: 'Lesson'}
   const module = {slug: {current: 'module'}, moduleType: 'tutorial'}
-  return {useLesson: () => ({lesson, module})}
+  return {useLesson: () => ({lesson: mockLesson, module})}
 })
 jest.mock('@skillrecordings/skill-lesson/hooks/use-next-lesson', () => ({
   useNextLesson: () => ({}),
@@ -70,6 +69,8 @@ const load = (videoResource, rules) => {
 
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  mockLesson._type = 'lesson'
+  mockRouter.asPath = '/lesson'
   Object.assign(mockRules, {data: undefined, status: 'loading'})
   Object.assign(mockVideo, {
     videoResource: undefined,
@@ -124,4 +125,16 @@ it('does not loop when the page and the server disagree from the start', async (
   await show()
   expect(state.loadingUserStatus).toBe(false)
   expect(mockRefetchVideo).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['/lesson', '/lesson/exercise'],
+  ['/lesson?code=forty&from=mail', '/lesson/exercise'],
+])('the end of an exercise video leads from %s to %s', async (from, to) => {
+  mockLesson._type = 'exercise'
+  mockRouter.asPath = from
+  mockRouter.push.mockResolvedValue(true)
+  await show()
+  await act(async () => state.muxPlayerProps.onEnded())
+  expect(mockRouter.push.mock.calls).toEqual([[to]])
 })

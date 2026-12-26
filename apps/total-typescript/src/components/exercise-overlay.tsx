@@ -8,6 +8,7 @@ import {getExerciseGitHubUrl} from '@/exercise/get-exercise-github-url'
 import {StackBlitzIframe} from '@/exercise/stackblitz-iframe'
 import {ExclamationIcon} from '@heroicons/react/solid'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
+import {withoutQuery} from '@skillrecordings/skill-lesson/utils/without-query'
 import {Icon} from '@skillrecordings/skill-lesson/icons'
 import {useMuxPlayer} from '@skillrecordings/skill-lesson/hooks/use-mux-player'
 import Link from 'next/link'
@@ -246,8 +247,9 @@ const Actions = () => {
             moduleType: module.moduleType,
             lessonType: lesson._type,
           })
-          if (router.asPath.endsWith('/exercise')) {
-            router.push(router.asPath.replace('/exercise', ''))
+          const path = withoutQuery(router.asPath)
+          if (path.endsWith('/exercise')) {
+            router.push(path.replace('/exercise', ''))
             if (muxPlayerRef.current) {
               muxPlayerRef.current.currentTime = 0
             }

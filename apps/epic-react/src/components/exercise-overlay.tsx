@@ -3,6 +3,7 @@ import {useLesson} from '@skillrecordings/skill-lesson/hooks/use-lesson'
 import {motion} from 'framer-motion'
 import {useRouter} from 'next/router'
 import {track} from '@skillrecordings/skill-lesson/utils/analytics'
+import {withoutQuery} from '@skillrecordings/skill-lesson/utils/without-query'
 import {useMuxPlayer} from '@skillrecordings/skill-lesson/hooks/use-mux-player'
 import Link from 'next/link'
 import {Button} from '@skillrecordings/ui'
@@ -267,8 +268,9 @@ const Actions = () => {
             moduleType: module.moduleType,
             lessonType: lesson._type,
           })
-          if (router.asPath.endsWith('/exercise')) {
-            router.push(router.asPath.replace('/exercise', ''))
+          const path = withoutQuery(router.asPath)
+          if (path.endsWith('/exercise')) {
+            router.push(path.replace('/exercise', ''))
             if (muxPlayerRef.current) {
               muxPlayerRef.current.currentTime = 0
             }

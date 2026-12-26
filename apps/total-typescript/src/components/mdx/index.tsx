@@ -4,6 +4,7 @@ import cx from 'classnames'
 import {type MDXComponents as MDXComponentsType} from 'mdx/types'
 import Image, {ImageProps} from 'next/image'
 import Link from 'next/link'
+import {withoutQuery} from '@skillrecordings/skill-lesson/utils/without-query'
 import {useRouter} from 'next/router'
 import React from 'react'
 import toast from 'react-hot-toast'
@@ -257,7 +258,7 @@ export const ShareImageMDX: React.FC<{src: string}> = ({src}) => {
         <Twitter
           svgClassName="text-cyan-500 w-4 h-4"
           className="mt-0 flex items-center gap-1.5 text-base text-gray-300 transition hover:text-white"
-          link={process.env.NEXT_PUBLIC_URL + router.asPath}
+          link={process.env.NEXT_PUBLIC_URL + withoutQuery(router.asPath)}
           message={''}
         >
           Share on Twitter
