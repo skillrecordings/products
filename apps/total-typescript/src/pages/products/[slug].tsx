@@ -16,21 +16,22 @@ import {getSdk} from '@skillrecordings/database'
 import {PriceCheckProvider} from '@skillrecordings/skill-lesson/path-to-purchase/pricing-check-context'
 import {getWorkshop} from '@/lib/workshops'
 import {Module} from '@skillrecordings/skill-lesson/schemas/module'
-import {getProduct, type Product} from '@/lib/products'
+import {findProduct, type Product} from '@/lib/products'
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
   const {req, query, params} = context
   const {getPurchaseDetails} = getSdk()
 
   const token = await getToken({req})
-  const product = await getProduct(params?.slug as string)
-  const workshop = await getWorkshop(params?.slug as string)
+  const product = await findProduct(params?.slug as string)
 
   if (!product) {
     return {
       notFound: true,
     }
   }
+
+  const workshop = await getWorkshop(params?.slug as string)
 
   const commerceProps = await propsForCommerce({
     query,
