@@ -83,7 +83,10 @@ export const determineCouponToApply = async (
     specialMerchantCoupon: specialMerchantCouponToApply,
     appliedMerchantCoupon: candidateMerchantCoupon,
     country,
-    isForTeam: isForTeam || quantity !== 1,
+    pppAllowed:
+      !isForTeam &&
+      quantity === 1 &&
+      !liftsRegionLimit(purchaseToBeUpgraded, productId),
     purchaseToBeUpgraded,
     userPurchases,
     autoApplyPPP,
@@ -138,6 +141,15 @@ export const determineCouponToApply = async (
   }
 }
 
+/**
+ * Buying a product again when they have a regional license for it lifts the
+ * limit. There is no regional price for that.
+ */
+export const liftsRegionLimit = (
+  purchase: {status: string; productId: string} | null | undefined,
+  productId: string,
+) => purchase?.status === 'Restricted' && purchase.productId === productId
+
 type UserPurchases = Awaited<
   ReturnType<ReturnType<typeof getSdk>['getPurchasesForUser']>
 >
@@ -146,7 +158,7 @@ const MerchantCouponSchema: z.ZodType<MerchantCoupon> = z.any()
 const GetPPPDetailsParamsSchema = z.object({
   specialMerchantCoupon: MerchantCouponSchema.nullable(),
   appliedMerchantCoupon: MerchantCouponSchema.nullable(),
-  isForTeam: z.boolean(),
+  pppAllowed: z.boolean(),
   country: z.string(),
   purchaseToBeUpgraded: PurchaseSchema.nullable(),
   userPurchases: UserPurchasesSchema,
@@ -163,7 +175,7 @@ const getPPPDetails = async ({
   specialMerchantCoupon,
   appliedMerchantCoupon,
   country,
-  isForTeam,
+  pppAllowed,
   purchaseToBeUpgraded,
   userPurchases,
   autoApplyPPP,
@@ -203,11 +215,11 @@ const getPPPDetails = async ({
     expectedPPPDiscountPercent
 
   const pppConditionsMet =
-    expectedPPPDiscountPercent > 0 && !isForTeam && pppDiscountIsBetter
+    expectedPPPDiscountPercent > 0 && pppAllowed && pppDiscountIsBetter
 
   // Build `details` with all kinds of intermediate stuff as part of this refactoring
   const pppApplied =
-    !isForTeam &&
+    pppAllowed &&
     appliedMerchantCoupon?.type === 'ppp' &&
     expectedPPPDiscountPercent > 0
 
@@ -243,10 +255,7 @@ const getPPPDetails = async ({
   const couponPercentOutOfRange =
     expectedPPPDiscountPercent <= 0 || expectedPPPDiscountPercent >= 1
   const invalidCoupon =
-    couponPercentDoesNotMatchCountry ||
-    couponPercentOutOfRange ||
-    // no PPP for a team, even for one seat
-    isForTeam
+    couponPercentDoesNotMatchCountry || couponPercentOutOfRange || !pppAllowed
 
   if (invalidCoupon) {
     return {

@@ -12,6 +12,7 @@ import {add} from 'date-fns'
 import {
   getCalculatedPrice,
   getFixedDiscountForIndividualUpgrade,
+  liftsRegionLimit,
 } from '@skillrecordings/commerce-server'
 import {alreadyUpgraded, upgradeNotChecked} from './checkout-refusal'
 import {getToken} from 'next-auth/jwt'
@@ -370,13 +371,20 @@ export async function stripeCheckout({
       const merchantPriceIdentifier =
         loadedProductData.merchantProducts[0].merchantPrices[0].identifier
 
-      const merchantCoupon = couponId
+      const requestedCoupon = couponId
         ? await getMerchantCoupon({
             where: {
               id: couponId as string,
             },
           })
         : null
+
+      // Lifting a region limit has no regional price, or the limit would stay.
+      const merchantCoupon =
+        requestedCoupon?.type === 'ppp' &&
+        liftsRegionLimit(upgradeFromPurchase, productId)
+          ? null
+          : requestedCoupon
 
       const stripeCoupon =
         merchantCoupon && merchantCoupon.identifier
@@ -417,7 +425,7 @@ export async function stripeCheckout({
           fixedDiscount: fixedDiscountForIndividualUpgrade,
         })
 
-        if (fixedDiscountForIndividualUpgrade > 0) {
+        if (calculatedPrice < fullPrice) {
           const couponName = buildCouponName(
             upgradeFromPurchase,
             productId,

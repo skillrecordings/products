@@ -1,4 +1,8 @@
 import {getSdk, prisma} from '@skillrecordings/database'
+import {
+  getCalculatedPrice,
+  getFixedDiscountForIndividualUpgrade,
+} from '@skillrecordings/commerce-server'
 import {getToken} from 'next-auth/jwt'
 import {stripeCheckout} from './stripe-checkout'
 
@@ -12,8 +16,11 @@ jest.mock('@skillrecordings/database', () => ({
   },
 }))
 jest.mock('@skillrecordings/commerce-server', () => ({
-  getCalculatedPrice: () => 100,
-  getFixedDiscountForIndividualUpgrade: async () => 50,
+  ...jest.requireActual(
+    '../../../../commerce-server/src/determine-coupon-to-apply',
+  ),
+  getCalculatedPrice: jest.fn(),
+  getFixedDiscountForIndividualUpgrade: jest.fn(),
 }))
 jest.mock('@skillrecordings/stripe-sdk', () => ({
   defaultContext: {stripe: {}},
@@ -67,6 +74,8 @@ beforeEach(() => {
     .mockReturnValue({getUpgradedPurchaseIds, getMerchantCoupon} as any)
   getMerchantCoupon.mockResolvedValue({identifier: 'half', type: 'special'})
   getUpgradedPurchaseIds.mockResolvedValue([])
+  jest.mocked(getCalculatedPrice).mockReturnValue(100)
+  jest.mocked(getFixedDiscountForIndividualUpgrade).mockResolvedValue(50)
   db.user.findUnique.mockResolvedValue({
     id: 'user-1',
     merchantCustomers: [{identifier: 'cus_1'}],
@@ -178,6 +187,53 @@ it.each([
   expect(session.metadata.appliedPPPStripeCouponId).toBe(
     isRegional ? 'region' : undefined,
   )
+})
+
+it('lifts a region limit without a regional price', async () => {
+  getMerchantCoupon.mockResolvedValue({identifier: 'region', type: 'ppp'})
+  await checkout({quantity: '1', couponId: 'region'})
+  expect(getCalculatedPrice).toHaveBeenCalledWith({
+    unitPrice: 150,
+    percentOfDiscount: 0,
+    quantity: 1,
+    fixedDiscount: 50,
+  })
+  expect(getFixedDiscountForIndividualUpgrade).toHaveBeenCalledWith(
+    expect.objectContaining({purchaseWillBeRestricted: false}),
+  )
+  const {discounts, metadata} = createSession.mock.calls[0][0]
+  expect(discounts).toEqual([{coupon: 'coupon'}])
+  expect(createCoupon.mock.calls[0][0]).toMatchObject({name: 'Unrestricted'})
+  expect(metadata.upgradedFromPurchaseId).toBe(old.id)
+  // or the new purchase would be limited too
+  expect(metadata).not.toHaveProperty('appliedPPPStripeCouponId')
+})
+
+it('keeps the regional price for an upgrade to another product', async () => {
+  getMerchantCoupon.mockResolvedValue({identifier: 'region', type: 'ppp'})
+  db.upgradableProducts.findFirst.mockResolvedValue({})
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id ? {...old, productId: 'part', product: {name: 'Part'}} : null,
+  )
+  await checkout({quantity: '1', couponId: 'region'})
+  expect(getCalculatedPrice).toHaveBeenCalledWith(
+    expect.objectContaining({percentOfDiscount: 0.5}),
+  )
+  expect(createSession.mock.calls[0][0].metadata).toMatchObject({
+    appliedPPPStripeCouponId: 'region',
+  })
+})
+
+it('gives a sale price on an upgrade with no credit', async () => {
+  jest.mocked(getFixedDiscountForIndividualUpgrade).mockResolvedValue(0)
+  jest.mocked(getCalculatedPrice).mockReturnValue(75)
+  await checkout({quantity: '1', couponId: 'half'})
+  expect(createCoupon.mock.calls[0][0]).toMatchObject({amount_off: 7500})
+
+  createSession.mockClear()
+  jest.mocked(getCalculatedPrice).mockReturnValue(150)
+  await checkout({quantity: '1'})
+  expect(createSession.mock.calls[0][0].discounts).toEqual([])
 })
 
 it('still upgrades one product to another at one seat', async () => {
