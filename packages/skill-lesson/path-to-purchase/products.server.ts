@@ -73,14 +73,24 @@ export const getProductBySlug = async (
   modules[]->{
     "slug": slug.current,
     "instructors": contributors[@.role == 'instructor'].contributor->{
-              ...,
-              "slug": slug.current,
-          },
+      _id,
+      name,
+      bio,
+      picture,
+      "slug": slug.current,
+    },
     moduleType,
     title,
     "image": image.asset->{url, alt},
     state,
-    "lessons": resources[@->._type in ['exercise', 'explainer', 'lesson', 'interview']]->{"slug": slug.current,...},
+    "lessons": resources[@->._type in ['exercise', 'explainer', 'lesson', 'interview']]->{
+      _id,
+      _type,
+      _updatedAt,
+      title,
+      description,
+      "slug": slug.current,
+    },
     "sections": resources[@->._type == 'section']->{
     _id,
     _type,
