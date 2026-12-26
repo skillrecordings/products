@@ -55,7 +55,13 @@ const nextConfig = {
   },
   transpilePackages: ['@skillrecordings/skill-lesson', '@skillrecordings/ui'],
   eslint: {ignoreDuringBuilds: true},
-  experimental: {scrollRestoration: true},
+  experimental: {
+    scrollRestoration: true,
+    // Compile in processes of their own, so their memory is free again for the
+    // type check and the pages. Next turns this off for a site with a `webpack`
+    // function, and then the build runs out of memory.
+    webpackBuildWorker: true,
+  },
   productionBrowserSourceMaps: true,
   reactStrictMode: true,
   images: {
