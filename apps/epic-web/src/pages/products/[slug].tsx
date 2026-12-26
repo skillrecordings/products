@@ -46,9 +46,9 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
   const token = await getToken({req})
   let product = await getProductBySlug(slug)
 
-  // Retry once if Sanity returns null (occasional CDN/edge issues)
+  // Sanity's cache can say null for a product it has, so ask again without it.
   if (!product) {
-    product = await getProductBySlug(slug)
+    product = await getProductBySlug(slug, {useCdn: false})
   }
 
   if (!product) {

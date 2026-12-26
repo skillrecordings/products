@@ -14,7 +14,7 @@ import {
 } from '@skillrecordings/skill-lesson/path-to-purchase/pricing'
 import {useCoupon} from '@skillrecordings/skill-lesson/path-to-purchase/use-coupon'
 import {getToken} from 'next-auth/jwt'
-import {Product, getProduct} from 'lib/products'
+import {Product, findProduct} from 'lib/products'
 import {propsForCommerce} from '@skillrecordings/commerce-server'
 import {SanityProduct} from '@skillrecordings/commerce-server/dist/@types'
 import Image from 'next/image'
@@ -37,9 +37,9 @@ export const getServerSideProps = async (context: any) => {
   // The address needs one product, and `?productId=a&productId=b` is a list.
   if (!query.productId || Array.isArray(query.productId)) return elsewhere
 
-  const product = await getProduct(query.productId)
+  const product = await findProduct(query.productId)
   // This page is the upgrade offer.
-  if (!product.upgradableTo?.[0]) return elsewhere
+  if (!product?.upgradableTo?.[0]) return elsewhere
 
   return {
     props: {

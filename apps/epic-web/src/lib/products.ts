@@ -36,8 +36,8 @@ export const ProductsSchema = z.array(ProductSchema)
 
 export type Product = z.infer<typeof ProductSchema>
 
-export async function getProduct(productId: string): Promise<Product> {
-  const product = await sanityClient.fetch(
+const fetchProduct = async (productId: string, options?: {useCdn: boolean}) =>
+  await sanityClient.fetch(
     groq`*[_type == "product" && productId == $productId][0] {
         _id,
         _type,
@@ -77,7 +77,19 @@ export async function getProduct(productId: string): Promise<Product> {
         }
   }`,
     {productId},
+    options,
   )
 
-  return ProductSchema.parse(product)
+/** Throws when there is no such product. */
+export async function getProduct(productId: string): Promise<Product> {
+  return ProductSchema.parse(await fetchProduct(productId))
+}
+
+/** Null when there is no such product. Still throws when it can't be read. */
+export async function findProduct(productId: string): Promise<Product | null> {
+  // Sanity's cache can say null for a product it has, so ask again without it.
+  const product =
+    (await fetchProduct(productId)) ||
+    (await fetchProduct(productId, {useCdn: false}))
+  return ProductSchema.nullable().parse(product)
 }

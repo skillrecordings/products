@@ -42,7 +42,10 @@ export const getActiveProducts = async () =>
     ],
   }
 
-export const getProductBySlug = async (productSlug: string) => {
+export const getProductBySlug = async (
+  productSlug: string,
+  options?: {useCdn: boolean},
+) => {
   const product = await sanityClient.fetch(
     groq`*[_type == 'product' && slug.current == $productSlug][0] {
   "name": title,
@@ -112,6 +115,7 @@ export const getProductBySlug = async (productSlug: string) => {
     {
       productSlug,
     },
+    options,
   )
 
   return product
