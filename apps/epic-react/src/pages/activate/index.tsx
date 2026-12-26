@@ -11,7 +11,12 @@ import {trpc} from '@/trpc/trpc.client'
 export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
   const sessionToken = await getToken({req})
 
-  const unAuthedCallbackUrl = `/activate%3Fuser_code=${query?.user_code}`
+  // `?user_code=a&user_code=b` is a list. Use the first.
+  const [userCode = null] = [query?.user_code].flat()
+
+  const unAuthedCallbackUrl = userCode
+    ? `/activate%3Fuser_code=${userCode}`
+    : '/activate'
 
   if (!sessionToken) {
     return {
@@ -24,15 +29,32 @@ export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
 
   return {
     props: {
-      userCode: query?.user_code,
+      userCode,
     },
   }
 }
 
-export default function Activate({userCode}: {userCode: string}) {
+export default function Activate({userCode}: {userCode: string | null}) {
   const verifyDeviceMutation = trpc.deviceVerification.verify.useMutation()
   const router = useRouter()
   const [animate, setAnimate] = React.useState(false)
+
+  if (!userCode) {
+    return (
+      <Layout meta={{title: 'Device Activation'}}>
+        <main className="mx-auto flex w-full max-w-lg flex-grow flex-col items-center justify-center p-5 pb-24 pt-16 text-center">
+          <h1 className="text-2xl font-bold sm:text-3xl">
+            Device Confirmation
+          </h1>
+          <p className="py-4 text-gray-600 dark:text-gray-400">
+            This link is missing its code. Please open the link in your Workshop
+            App again.
+          </p>
+        </main>
+      </Layout>
+    )
+  }
+
   return (
     <Layout
       meta={{
@@ -48,7 +70,7 @@ export default function Activate({userCode}: {userCode: string}) {
           <p className="py-4 text-gray-600 dark:text-gray-400">
             Please confirm this is the code displayed in your Workshop App
           </p>
-          <div className="dark:bg-black/75 w-full rounded-md border px-5 py-3 text-lg font-semibold dark:border-transparent">
+          <div className="w-full rounded-md border px-5 py-3 text-lg font-semibold dark:border-transparent dark:bg-black/75">
             {userCode}
           </div>
           <Button

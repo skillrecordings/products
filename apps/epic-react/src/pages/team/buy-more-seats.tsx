@@ -18,14 +18,14 @@ import pluralize from 'pluralize'
 const productDataSchema = z.object({
   id: z.string(),
   name: z.string(),
-  description: z.string(),
+  description: z.string().nullish(),
   title: z.string(),
   image: z.object({url: z.string()}),
   features: z.array(z.object({value: z.string()})),
   modules: z.array(
     z.object({
       title: z.string(),
-      image: z.object({url: z.string()}),
+      image: z.object({url: z.string()}).nullish(),
       state: z.string(),
       slug: z.string(),
       moduleType: z.string(),
@@ -107,7 +107,7 @@ export const getServerSideProps: GetServerSideProps = async ({req, query}) => {
     productId: productId,
   })
 
-  if (token?.sub && Boolean(product)) {
+  if (token?.sub && product && sanityProduct) {
     const productData = productDataSchema.parse({...product, ...sanityProduct})
 
     return {
@@ -158,20 +158,20 @@ const BuyMoreSeatsPage: React.FC<
             />
             <div className="">
               <h1 className="font-text text-4xl font-semibold">
-                <Balancer>
-                  Level up your team with Total TypeScript {title}
-                </Balancer>
+                <Balancer>Level up your team with {title}</Balancer>
               </h1>
-              <Balancer>
-                <ReactMarkdown className="pt-5 text-lg text-gray-300">
-                  {description}
-                </ReactMarkdown>
-              </Balancer>
+              {description && (
+                <Balancer>
+                  <ReactMarkdown className="pt-5 text-lg text-gray-600 dark:text-gray-300">
+                    {description}
+                  </ReactMarkdown>
+                </Balancer>
+              )}
             </div>
           </div>
         </header>
         <main className="flex w-full max-w-3xl flex-col items-center">
-          <span className="pb-3 pt-10 text-center text-base font-medium uppercase text-cyan-300">
+          <span className="pb-3 pt-10 text-center text-base font-medium uppercase text-cyan-700 dark:text-cyan-300">
             <Balancer>
               Includes access to {modules.length} professional self-paced
               workshops
@@ -185,13 +185,15 @@ const BuyMoreSeatsPage: React.FC<
                   key={slug}
                   className="flex w-full flex-col items-center rounded-md p-5 text-center"
                 >
-                  <Image
-                    src={module.image.url}
-                    alt=""
-                    aria-hidden="true"
-                    width={150}
-                    height={150}
-                  />
+                  {module.image && (
+                    <Image
+                      src={module.image.url}
+                      alt=""
+                      aria-hidden="true"
+                      width={150}
+                      height={150}
+                    />
+                  )}
                   <Link
                     target="_blank"
                     href={`/${pluralize(moduleType)}/${slug}`}
@@ -199,7 +201,7 @@ const BuyMoreSeatsPage: React.FC<
                   >
                     {module.title}
                   </Link>
-                  <span className="pt-1 text-gray-300">
+                  <span className="pt-1 text-gray-600 dark:text-gray-300">
                     {sections.length} sections,{' '}
                     {sections.reduce(
                       (acc: number, section: {lessons?: any[]}) =>
