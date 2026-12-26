@@ -14,7 +14,11 @@ import {
   getFixedDiscountForIndividualUpgrade,
   liftsRegionLimit,
 } from '@skillrecordings/commerce-server'
-import {alreadyUpgraded, upgradeNotChecked} from './checkout-refusal'
+import {
+  alreadyUpgraded,
+  signInToUpgrade,
+  upgradeNotChecked,
+} from './checkout-refusal'
 import {getToken} from 'next-auth/jwt'
 import {NextApiRequest} from 'next'
 import {z} from 'zod'
@@ -25,6 +29,16 @@ import {
 } from '@skillrecordings/stripe-sdk'
 
 const {stripe: defaultStripe} = defaultStripeContext
+
+/** The first of these that is a page on the site the form was sent from. */
+const pageOnThisSite = (
+  {headers}: SkillRecordingsHandlerParams['req'],
+  pages: unknown[],
+) =>
+  pages.find(
+    (page): page is string =>
+      typeof page === 'string' && page.startsWith(`${headers?.origin}/`),
+  ) ?? '/buy'
 
 const buildSearchParams = (params: object) => {
   // implementing this instead of using `URLSearchParams` because that API
@@ -259,19 +273,27 @@ export async function stripeCheckout({
       // Seats for a team never upgrade the buyer's own purchase.
       const mayUpgrade = Boolean(upgradeFromPurchaseId) && !isForTeam
 
+      // The buyer is the person signed in. The page also names who it showed
+      // the price to. When that is someone else, or their session has ended,
+      // going on would drop their credit without a word.
+      if (mayUpgrade && (!token?.sub || (userId && userId !== token.sub))) {
+        return signInToUpgrade(
+          pageOnThisSite(req, [req.query.cancelUrl, req.headers.referer]),
+        )
+      }
+
       checkingUpgrade = mayUpgrade
 
-      const user =
-        userId || token?.sub
-          ? await prisma.user.findUnique({
-              where: {
-                id: (userId as string) || (token?.sub as string),
-              },
-              include: {
-                merchantCustomers: true,
-              },
-            })
-          : false
+      const user = token?.sub
+        ? await prisma.user.findUnique({
+            where: {
+              id: token.sub,
+            },
+            include: {
+              merchantCustomers: true,
+            },
+          })
+        : false
 
       // Anything more they buy of a product they have team seats for is
       // another seat, and is priced as one.

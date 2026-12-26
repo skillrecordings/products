@@ -41,11 +41,11 @@ const getMerchantCoupon = jest.fn()
 const old = {id: 'old-1', productId: 'product-1', status: 'Restricted'}
 const db = prisma as any
 
-const checkout = (query = {}) =>
+const checkout = (query = {}, headers = {}) =>
   stripeCheckout({
     params: {
       req: {
-        headers: {origin: 'https://site.test'},
+        headers: {origin: 'https://site.test', ...headers},
         query: {
           productId: 'product-1',
           upgradeFromPurchaseId: old.id,
@@ -210,20 +210,113 @@ it('reads the purchase to upgrade as the buyer, whatever the link leaves out', a
   }
 })
 
+describe('the buyer is the person signed in', () => {
+  const users: Record<string, any> = {
+    'user-1': {id: 'user-1', merchantCustomers: [{identifier: 'cus_1'}]},
+    'user-2': {id: 'user-2', merchantCustomers: [{identifier: 'cus_2'}]},
+  }
+
+  beforeEach(() => {
+    db.user.findUnique.mockImplementation(
+      async ({where}: any) => users[where.id] ?? null,
+    )
+    db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+      where.id && where.userId === 'user-1' ? old : null,
+    )
+  })
+
+  const buy = async (query = {}) => {
+    const answer = await checkout({upgradeFromPurchaseId: undefined, ...query})
+    expect(answer).toEqual({redirect: 'https://stripe.test/pay', status: 303})
+    return createSession.mock.calls[0][0]
+  }
+
+  it('whatever the address says', async () => {
+    const session = await buy({userId: 'user-2'})
+    expect(session.customer).toBe('cus_1')
+    expect(session.metadata.userId).toBe('user-1')
+    expect(JSON.stringify(session)).not.toMatch(/user-2|cus_2/)
+  })
+
+  it('and nobody, for someone signed out, who can still buy', async () => {
+    jest.mocked(getToken).mockResolvedValue(null)
+    for (const query of [{userId: 'user-2'}, {}, {quantity: '3'}]) {
+      createSession.mockClear()
+      const session = await buy(query)
+      expect(session).not.toHaveProperty('customer')
+      expect(session.metadata).not.toHaveProperty('userId')
+      expect(session.payment_intent_data.metadata).not.toHaveProperty('userId')
+    }
+    expect(db.user.findUnique).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['is signed out', null, {userId: 'user-1'}],
+    ['is signed out, and the address has no id', null, {}],
+    ['is signed in as someone else', {sub: 'user-2'}, {userId: 'user-1'}],
+  ])(
+    'asks them to sign in, rather than drop their upgrade price, when the owner %s',
+    async (_, token, query) => {
+      jest.mocked(getToken).mockResolvedValue(token as any)
+      const answer = await checkout({
+        ...query,
+        cancelUrl: 'https://site.test/products/one?a=1&b="2"',
+      })
+      expect(answer.status).toBe(401)
+      expect(answer.body).toContain("You haven't been charged")
+      expect(answer.body).toContain(
+        'href="/login?callbackUrl=https%3A%2F%2Fsite.test%2Fproducts%2Fone%3Fa%3D1%26b%3D%222%22"',
+      )
+      expect(createSession).not.toHaveBeenCalled()
+      expect(db.purchase.findFirst).not.toHaveBeenCalled()
+    },
+  )
+
+  // The login page would send a foreign address to the home page instead.
+  const here = 'https://site.test/products/one?code=sale'
+  const other = 'https://else.test/a'
+  it.each([
+    ['the page the form names', here, '/x', here],
+    ['the page the form was on', undefined, here, here],
+    ['the page it was on, not another site', other, here, here],
+    ['the price page, not another site', undefined, other, '/buy'],
+    [
+      'the price page, not a lookalike',
+      'https://site.test.else.test/',
+      'https://site.test@else.test/',
+      '/buy',
+    ],
+    ['the price page, for an odd form', [here, here], undefined, '/buy'],
+  ])('brings them back to %s', async (_, cancelUrl, referer, page) => {
+    jest.mocked(getToken).mockResolvedValue(null)
+    const {body} = await checkout({cancelUrl}, {referer})
+    expect(body).toContain(
+      `href="/login?callbackUrl=${encodeURIComponent(page)}"`,
+    )
+  })
+
+  it('for seats too, which never use the upgrade', async () => {
+    jest.mocked(getToken).mockResolvedValue(null)
+    const session = await buy({
+      userId: 'user-1',
+      quantity: '3',
+      upgradeFromPurchaseId: old.id,
+    })
+    expect(session).not.toHaveProperty('customer')
+    expect(session.metadata).not.toHaveProperty('upgradedFromPurchaseId')
+  })
+})
+
 it('sells at the usual price when the buyer has nothing to upgrade', async () => {
   db.purchase.findFirst.mockImplementation(async ({where}: any) =>
     where.id && where.userId !== 'user-1' ? old : null,
   )
-  for (const token of [{sub: 'user-1'}, null]) {
-    jest.mocked(getToken).mockResolvedValue(token as any)
-    createSession.mockClear()
-    await expect(checkout()).resolves.toMatchObject({status: 303})
-    const session = createSession.mock.calls[0][0]
-    expect(session.discounts).toEqual([])
-    expect(session.success_url).toContain('/thanks/purchase?')
-    expect(session.metadata).not.toHaveProperty('upgradeFromPurchaseId')
-    expect(session.metadata).not.toHaveProperty('upgradedFromPurchaseId')
-  }
+  await expect(checkout()).resolves.toMatchObject({status: 303})
+  const session = createSession.mock.calls[0][0]
+  expect(session.discounts).toEqual([])
+  expect(session.success_url).toContain('/thanks/purchase?')
+  expect(session.metadata).not.toHaveProperty('upgradeFromPurchaseId')
+  expect(session.metadata).not.toHaveProperty('upgradedFromPurchaseId')
   expect(getUpgradedPurchaseIds).not.toHaveBeenCalled()
 })
 
@@ -316,23 +409,16 @@ it('gives no address on a site that has none', async () => {
   expect(body).not.toMatch(/mailto|undefined/)
 })
 
-it.each([
-  ['a signed-out buyer', null, 'Restricted', {}],
-  ['someone buying seats', {sub: 'user-1'}, 'Valid', {quantity: 5}],
-])(
-  'never turns away %s, whose purchase is no upgrade',
-  async (_name, token, status, query) => {
-    jest.mocked(getToken).mockResolvedValue(token as any)
-    db.purchase.findFirst.mockImplementation(async ({where}: any) =>
-      where.id ? {...old, status} : null,
-    )
-    getUpgradedPurchaseIds.mockResolvedValue([old.id])
-    await expect(checkout(query)).resolves.toMatchObject({status: 303})
-    expect(createSession.mock.calls[0][0].metadata).not.toHaveProperty(
-      'upgradedFromPurchaseId',
-    )
-  },
-)
+it('never turns away someone buying seats, whose purchase is no upgrade', async () => {
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id ? {...old, status: 'Valid'} : null,
+  )
+  getUpgradedPurchaseIds.mockResolvedValue([old.id])
+  await expect(checkout({quantity: 5})).resolves.toMatchObject({status: 303})
+  expect(createSession.mock.calls[0][0].metadata).not.toHaveProperty(
+    'upgradedFromPurchaseId',
+  )
+})
 
 it.each([
   ['the check', getUpgradedPurchaseIds],
