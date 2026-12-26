@@ -33,6 +33,8 @@ type FormatPricesForProductOptions = {
   userId?: string
   autoApplyPPP?: boolean
   usedCouponId?: string
+  /** An order for a team, even of one seat. */
+  bulk?: boolean
 }
 
 async function getChainOfPurchases({
@@ -159,6 +161,7 @@ export async function formatPricesForProduct(
     userId,
     autoApplyPPP = false,
     usedCouponId,
+    bulk: isForTeam = false,
   } = noContextOptions
 
   const {getProduct, getPrice, getPurchase, getCoupon} = getSdk({ctx})
@@ -229,8 +232,11 @@ export async function formatPricesForProduct(
       productId: product.id,
       purchaseToBeUpgraded: upgradeFromPurchase,
       autoApplyPPP,
+      isForTeam,
       usedCoupon,
     })
+
+  const bulk = isForTeam || result.bulk
 
   const fireFixedDiscountForIndividualUpgrade = async () => {
     return await getFixedDiscountForIndividualUpgrade({
@@ -250,7 +256,7 @@ export async function formatPricesForProduct(
   // purchases. If it is a bulk purchase, a fixed discount shouldn't be
   // applied. It's likely this will change in the future, so this allows us
   // to handle both and distinguishes them as two different flows.
-  const initialFixedDiscountForUpgrade = result.bulk
+  const initialFixedDiscountForUpgrade = bulk
     ? 0
     : await fireFixedDiscountForIndividualUpgrade()
   const fixedDiscountForUpgrade = Math.min(
@@ -288,7 +294,7 @@ export async function formatPricesForProduct(
     ...(usedCoupon?.merchantCouponId === appliedMerchantCoupon?.id && {
       usedCouponId,
     }),
-    bulk: result.bulk,
+    bulk,
     ...upgradeDetails,
   }
 }

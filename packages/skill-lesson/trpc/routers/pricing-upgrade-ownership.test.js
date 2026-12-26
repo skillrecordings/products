@@ -121,6 +121,21 @@ it('quotes an owned upgrade, and never counts a prior row belonging to someone e
   ])
 })
 
+it('quotes a seat for a team without the credit for an owned upgrade', async () => {
+  const seat = {productId, quantity: 1, upgradeFromPurchaseId: owned.id}
+  await expect(
+    caller().formatted({...seat, bulk: true}),
+  ).resolves.toMatchObject({
+    calculatedPrice: 100,
+    fixedDiscountForUpgrade: 0,
+    bulk: true,
+    upgradeFromPurchaseId: owned.id,
+  })
+  await expect(
+    caller().formatted({...seat, bulk: false}),
+  ).resolves.toMatchObject({calculatedPrice: 75, bulk: false})
+})
+
 it('rechecks ownership in the formatter if an earlier session read is stale', async () => {
   prisma.purchase.findMany.mockResolvedValueOnce([
     {...foreign, userId: sessionUserId},

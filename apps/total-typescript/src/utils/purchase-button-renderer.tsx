@@ -31,7 +31,7 @@ export const totalTypescriptPurchaseButtonRenderer = (
           ? 'Not Available'
           : isContactUs
           ? 'Contact Us'
-          : formattedPrice?.upgradeFromPurchaseId
+          : formattedPrice?.upgradeFromPurchaseId && !formattedPrice.bulk
           ? 'Upgrade Now'
           : product?.action || buttonCtaLabel}
       </span>

@@ -23,11 +23,14 @@ jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 const createSession = jest.fn(async (_session: any) => ({
   url: 'https://stripe.test/pay',
 }))
+const createCoupon = jest.fn(async (_coupon: any) => ({id: 'coupon'}))
 const stripe = {
   checkout: {sessions: {create: createSession}},
-  coupons: {create: async () => ({id: 'coupon'})},
+  coupons: {create: createCoupon, retrieve: async () => ({percent_off: 50})},
+  promotionCodes: {create: async ({coupon}: any) => ({id: `code-${coupon}`})},
 }
 const getUpgradedPurchaseIds = jest.fn()
+const getMerchantCoupon = jest.fn()
 const old = {id: 'old-1', productId: 'product-1', status: 'Restricted'}
 const db = prisma as any
 
@@ -59,13 +62,18 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SITE_TITLE = 'Test Site'
   log = jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.mocked(getToken).mockResolvedValue({sub: 'user-1'} as any)
-  jest.mocked(getSdk).mockReturnValue({getUpgradedPurchaseIds} as any)
+  jest
+    .mocked(getSdk)
+    .mockReturnValue({getUpgradedPurchaseIds, getMerchantCoupon} as any)
+  getMerchantCoupon.mockResolvedValue({identifier: 'half', type: 'special'})
   getUpgradedPurchaseIds.mockResolvedValue([])
   db.user.findUnique.mockResolvedValue({
     id: 'user-1',
     merchantCustomers: [{identifier: 'cus_1'}],
   })
-  db.purchase.findFirst.mockResolvedValue(old)
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id ? old : null,
+  )
   db.upgradableProducts.findFirst.mockResolvedValue(null)
   db.product.findFirst.mockResolvedValue({
     id: 'product-1',
@@ -89,6 +97,107 @@ it('starts a first upgrade, tied to the old purchase', async () => {
   })
   expect(getUpgradedPurchaseIds).toHaveBeenCalledWith([old.id])
   expect(createSession.mock.calls[0][0].metadata).toMatchObject({
+    upgradedFromPurchaseId: old.id,
+  })
+})
+
+it.each([
+  [{quantity: '2'}],
+  [{quantity: '5'}],
+  [{quantity: '3', bulk: 'true'}],
+  [{quantity: '1', bulk: 'true'}],
+])('leaves the old purchase out of an order for a team: %j', async (team) => {
+  // Neither can be a reason to turn a team away.
+  getUpgradedPurchaseIds.mockResolvedValue([old.id])
+  db.purchase.findFirst.mockRejectedValue(new Error('not needed'))
+
+  for (const [query, discounts] of [
+    [{}, []],
+    [{couponId: 'half'}, [{promotion_code: 'code-half'}]],
+  ]) {
+    createSession.mockClear()
+    await expect(checkout({...team, ...query})).resolves.toEqual({
+      redirect: 'https://stripe.test/pay',
+      status: 303,
+    })
+    const session = createSession.mock.calls[0][0]
+    expect(session.discounts).toEqual(discounts)
+    expect(session.line_items[0].quantity).toBe(Number(team.quantity))
+    expect(session.success_url).toContain('/thanks/purchase?')
+    expect(session.metadata.bulk).toBe('true')
+    for (const metadata of [
+      session.metadata,
+      session.payment_intent_data.metadata,
+    ]) {
+      expect(metadata).not.toHaveProperty('upgradedFromPurchaseId')
+      expect(metadata).not.toHaveProperty('upgradeFromPurchaseId')
+    }
+  }
+  expect(createCoupon).not.toHaveBeenCalled()
+})
+
+it('adds a seat for someone who has a team, at the price of a seat', async () => {
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id ? old : {id: 'team-seats'},
+  )
+  await expect(checkout({quantity: '1'})).resolves.toMatchObject({status: 303})
+  expect(db.purchase.findFirst.mock.calls).toEqual([
+    [
+      {
+        where: {
+          userId: 'user-1',
+          productId: 'product-1',
+          bulkCouponId: {not: null},
+          status: {in: ['Valid', 'Refunded', 'Restricted']},
+        },
+        select: {id: true},
+      },
+    ],
+  ])
+  const session = createSession.mock.calls[0][0]
+  expect(session.discounts).toEqual([])
+  expect(session.metadata).not.toHaveProperty('upgradedFromPurchaseId')
+})
+
+it.each([
+  [{quantity: '1'}, true],
+  [{quantity: '1', bulk: 'false'}, true],
+  [{quantity: '1', bulk: 'true'}, false],
+  [{quantity: '2'}, false],
+])('gives a regional price for %j: %s', async (order, isRegional) => {
+  getMerchantCoupon.mockResolvedValue({identifier: 'region', type: 'ppp'})
+  await checkout({
+    ...order,
+    couponId: 'region',
+    upgradeFromPurchaseId: undefined,
+  })
+  const session = createSession.mock.calls[0][0]
+  expect(session.discounts).toEqual(
+    isRegional ? [{promotion_code: 'code-region'}] : [],
+  )
+  expect(session.metadata.appliedPPPStripeCouponId).toBe(
+    isRegional ? 'region' : undefined,
+  )
+})
+
+it('still upgrades one product to another at one seat', async () => {
+  db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+    where.id
+      ? {...old, productId: 'part', status: 'Valid', product: {name: 'Part'}}
+      : null,
+  )
+  db.upgradableProducts.findFirst.mockResolvedValue({})
+  await checkout({quantity: '1', bulk: 'false'})
+  const session = createSession.mock.calls[0][0]
+  expect(session.discounts).toEqual([{coupon: 'coupon'}])
+  expect(createCoupon.mock.calls[0][0]).toMatchObject({
+    amount_off: 5000,
+    name: 'Upgrade from Part',
+  })
+  expect(session.success_url).toContain('/welcome?')
+  expect(session.metadata).toMatchObject({
+    bulk: 'false',
+    upgradeFromPurchaseId: old.id,
     upgradedFromPurchaseId: old.id,
   })
 })
@@ -117,7 +226,9 @@ it.each([
   'never turns away %s, whose purchase is no upgrade',
   async (_name, token, status, query) => {
     jest.mocked(getToken).mockResolvedValue(token as any)
-    db.purchase.findFirst.mockResolvedValue({...old, status})
+    db.purchase.findFirst.mockImplementation(async ({where}: any) =>
+      where.id ? {...old, status} : null,
+    )
     getUpgradedPurchaseIds.mockResolvedValue([old.id])
     await expect(checkout(query)).resolves.toMatchObject({status: 303})
     expect(createSession.mock.calls[0][0].metadata).not.toHaveProperty(
@@ -128,7 +239,7 @@ it.each([
 
 it.each([
   ['the check', getUpgradedPurchaseIds],
-  ['the old purchase', db.purchase.findFirst],
+  ['an earlier purchase', db.purchase.findFirst],
   ['the buyer', db.user.findUnique],
 ])('starts no upgrade when %s cannot be read', async (_name, read) => {
   read.mockRejectedValueOnce(new Error('private database error'))
@@ -138,6 +249,17 @@ it.each([
   expect(body).not.toContain('private')
   expect(createSession).not.toHaveBeenCalled()
   expect(log).toHaveBeenCalledTimes(1)
+})
+
+it('says nothing about an upgrade when a team order fails', async () => {
+  db.user.findUnique.mockRejectedValue(new Error('down'))
+  for (const team of [{quantity: '3'}, {quantity: '1', bulk: 'true'}]) {
+    await expect(checkout(team)).resolves.toEqual({
+      redirect: 'https://site.test/error',
+      status: 303,
+    })
+  }
+  expect(log).not.toHaveBeenCalled()
 })
 
 it('leaves an ordinary purchase alone', async () => {

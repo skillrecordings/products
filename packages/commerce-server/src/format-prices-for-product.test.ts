@@ -221,6 +221,42 @@ test('upgrade PPP purchase to unrestricted access', async () => {
   expect(product.calculatedPrice).toBe(expectedPrice)
 })
 
+test('an order for a team gets no credit for an earlier purchase, even at one seat', async () => {
+  const quote = (options: {quantity?: number; bulk?: boolean}) => {
+    mockPPPPurchaseAndUpgradeProduct()
+    return formatPricesForProduct({
+      productId: UPGRADE_PRODUCT_ID,
+      upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+      userId: 'default-user',
+      ctx,
+      ...options,
+    })
+  }
+  const unitPrice = mockUpgradePrice.unitAmount.toNumber()
+
+  for (const [options, seats] of [
+    [{bulk: true}, 1],
+    [{quantity: 1, bulk: true}, 1],
+    [{quantity: 3}, 3],
+    [{quantity: 3, bulk: true}, 3],
+  ] as const) {
+    await expect(quote(options)).resolves.toMatchObject({
+      calculatedPrice: unitPrice * seats,
+      fixedDiscountForUpgrade: 0,
+      bulk: true,
+      // the page still needs to know what they have
+      upgradeFromPurchaseId: ORIGINAL_PPP_PURCHASE_ID,
+    })
+  }
+  for (const options of [{}, {bulk: false}, {quantity: 1}]) {
+    await expect(quote(options)).resolves.toMatchObject({
+      calculatedPrice: unitPrice - 25,
+      fixedDiscountForUpgrade: 25,
+      bulk: false,
+    })
+  }
+})
+
 test('upgrade PPP Purchase to Bundle w/ Unrestricted Access', async () => {
   const originalPurchasePrice = 25
 
@@ -311,6 +347,27 @@ test('available ppp coupons should have country "IN" set', async () => {
   expect(first(product?.availableCoupons)?.country).toBe('IN')
 })
 
+test.each([
+  [false, 1, 1],
+  [true, 1, 0],
+  [undefined, 2, 0],
+])(
+  'with bulk %s and quantity %d, %d ppp coupons are available',
+  async (bulk, quantity, count) => {
+    mockCtx.prisma.merchantCoupon.findMany.mockResolvedValue([
+      MOCK_INDIA_COUPON,
+    ])
+    const {availableCoupons} = await formatPricesForProduct({
+      productId: DEFAULT_PRODUCT_ID,
+      country: 'IN',
+      quantity,
+      bulk,
+      ctx,
+    })
+    expect(availableCoupons).toHaveLength(count)
+  },
+)
+
 test('available ppp coupons should have country "IN" set with active sale', async () => {
   mockCtx.prisma.merchantCoupon.findMany.mockResolvedValue([MOCK_INDIA_COUPON])
   mockCtx.prisma.merchantCoupon.findFirst.mockResolvedValue(
@@ -387,6 +444,27 @@ test('PPP should be un-applied if quantity is over 1', async () => {
   const expectedPrice = 100 * quantity
 
   expect(expectedPrice).toBe(product?.calculatedPrice)
+})
+
+test('PPP is never for a team, even at one seat', async () => {
+  const quote = (bulk?: boolean) => {
+    mockCtx.prisma.merchantCoupon.findFirst.mockResolvedValue(MOCK_INDIA_COUPON)
+    return formatPricesForProduct({
+      productId: DEFAULT_PRODUCT_ID,
+      merchantCouponId: VALID_INDIA_COUPON_ID,
+      country: 'IN',
+      quantity: 1,
+      bulk,
+      ctx,
+    })
+  }
+  const forTeam = await quote(true)
+  expect(forTeam.calculatedPrice).toBe(100)
+  expect(forTeam.appliedMerchantCoupon).toBeUndefined()
+  expect(forTeam.availableCoupons).toEqual([])
+  for (const bulk of [false, undefined]) {
+    await expect(quote(bulk)).resolves.toMatchObject({calculatedPrice: 25})
+  }
 })
 
 test('applied ppp coupon should have id property', async () => {

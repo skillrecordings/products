@@ -251,9 +251,14 @@ export async function stripeCheckout({
         throw new CheckoutError('No product was found', String(productId))
       }
 
-      checkingUpgrade = Boolean(upgradeFromPurchaseId)
-
       const quantity = Number(queryQuantity)
+
+      const isForTeam = quantity !== 1 || bulk === 'true'
+
+      // Seats for a team never upgrade the buyer's own purchase.
+      const mayUpgrade = Boolean(upgradeFromPurchaseId) && !isForTeam
+
+      checkingUpgrade = mayUpgrade
 
       const user =
         userId || token?.sub
@@ -267,27 +272,43 @@ export async function stripeCheckout({
             })
           : false
 
-      const upgradeFromPurchase = upgradeFromPurchaseId
-        ? await prisma.purchase.findFirst({
-            where: {
-              id: upgradeFromPurchaseId as string,
-              status: {in: ['Valid', 'Restricted']},
-            },
-            include: {
-              product: true,
-            },
-          })
-        : null
-
-      const availableUpgrade =
-        quantity === 1 && upgradeFromPurchase
-          ? await prisma.upgradableProducts.findFirst({
+      // Anything more they buy of a product they have team seats for is
+      // another seat, and is priced as one.
+      const teamPurchase =
+        mayUpgrade && user
+          ? await prisma.purchase.findFirst({
               where: {
-                upgradableFromId: upgradeFromPurchase.productId,
-                upgradableToId: productId as string,
+                userId: user.id,
+                productId,
+                bulkCouponId: {not: null},
+                // The ones the price on the page counts.
+                status: {in: ['Valid', 'Refunded', 'Restricted']},
+              },
+              select: {id: true},
+            })
+          : null
+
+      const upgradeFromPurchase =
+        mayUpgrade && !teamPurchase
+          ? await prisma.purchase.findFirst({
+              where: {
+                id: upgradeFromPurchaseId as string,
+                status: {in: ['Valid', 'Restricted']},
+              },
+              include: {
+                product: true,
               },
             })
           : null
+
+      const availableUpgrade = upgradeFromPurchase
+        ? await prisma.upgradableProducts.findFirst({
+            where: {
+              upgradableFromId: upgradeFromPurchase.productId,
+              upgradableToId: productId as string,
+            },
+          })
+        : null
 
       const isUpgrade = Boolean(
         (availableUpgrade || upgradeFromPurchase?.status === 'Restricted') &&
@@ -427,7 +448,7 @@ export async function stripeCheckout({
       } else if (merchantCoupon && merchantCoupon.identifier) {
         // no ppp for bulk purchases
         const isNotPPP = merchantCoupon.type !== 'ppp'
-        if (isNotPPP || quantity === 1) {
+        if (isNotPPP || !isForTeam) {
           appliedPPPStripeCouponId =
             merchantCoupon.type === 'ppp'
               ? merchantCoupon?.identifier
@@ -473,7 +494,7 @@ export async function stripeCheckout({
         ...(Boolean(availableUpgrade && upgradeFromPurchase) && {
           upgradeFromPurchaseId: upgradeFromPurchaseId as string,
         }),
-        bulk: bulk === 'true' ? 'true' : quantity > 1 ? 'true' : 'false',
+        bulk: isForTeam ? 'true' : 'false',
         ...(appliedPPPStripeCouponId && {appliedPPPStripeCouponId}),
         ...(upgradedFromPurchaseId && {upgradedFromPurchaseId}),
         country:
