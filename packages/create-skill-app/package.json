@@ -29,7 +29,7 @@
     "release": "ncc build ./index.ts -o ./dist/ --minify --no-cache --no-source-map-register"
   },
   "dependencies": {
-    "handlebars": "^4.7.7"
+    "handlebars": "^4.7.10"
   },
   "devDependencies": {
     "@types/async-retry": "1.4.2",
