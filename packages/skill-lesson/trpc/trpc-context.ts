@@ -4,6 +4,7 @@ import {type CreateNextContextOptions} from '@trpc/server/adapters/next'
 import {GetServerSidePropsContext} from 'next'
 import {getServerSession} from 'next-auth'
 import {NextAuthOptions} from 'next-auth'
+import {rememberPurchases} from '../lib/fresh-purchases'
 
 const prisma = new PrismaClient({
   log:
@@ -30,6 +31,10 @@ export const createContext = async ({
   nextAuthOptions,
 }: CreateNextContextOptions & {nextAuthOptions: NextAuthOptions}) => {
   const session = await getServerAuthSession({req, res, nextAuthOptions})
+
+  // The session has just read them.
+  const purchases = session?.user?.purchases
+  if (purchases) rememberPurchases(req, purchases)
 
   return {
     req,

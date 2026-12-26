@@ -13,7 +13,7 @@ import {PrismaAdapter} from './skill-next-auth-prisma-adapter'
 import {sanityClient} from '../lib/sanity-client'
 
 jest.mock('@skillrecordings/database', () => ({
-  prisma: {user: {findUnique: async () => mockUser}},
+  prisma: {user: {findUnique: (...args: any[]) => mockFindUser(...args)}},
   normalizeEmailIdentity: (email: string) => email.toLowerCase(),
 }))
 jest.mock('./skill-next-auth-prisma-adapter')
@@ -37,6 +37,7 @@ const mockUser = {
   roles: 'User',
   purchases: [{id: 'purchase', product: {id: 'product'}}],
 }
+const mockFindUser = jest.fn()
 const staff = {
   id: 'staff',
   email: 'staff@example.test',
@@ -68,6 +69,7 @@ const config = {
 }
 
 beforeEach(() => {
+  mockFindUser.mockReset().mockResolvedValue(mockUser)
   jest.mocked(PrismaAdapter).mockReturnValue({
     getUser: async () => staff,
     getUserByAccount: async () => null,
@@ -165,4 +167,81 @@ describe('session', () => {
     expect(log).toHaveBeenCalledWith(expect.any(String), rejected)
     log.mockRestore()
   })
+})
+
+describe('when the database', () => {
+  const old = [{id: 'old', productId: 'product'}]
+  const cookie = () => ({
+    id: 'member',
+    name: 'Member',
+    role: 'ADMIN',
+    purchases: old,
+  })
+  const failures = {
+    'has an error': async () => {
+      throw Object.assign(new Error('member@example.test'), {code: 'P1001'})
+    },
+    'never answers': () => new Promise(() => {}),
+  }
+  let log: jest.SpyInstance
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    log = jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    jest.useRealTimers()
+    log.mockRestore()
+  })
+
+  const inTwoSeconds = async <T>(call?: PromiseLike<T> | T) => {
+    const answer = Promise.resolve(call)
+    jest.advanceTimersByTime(2000)
+    return await answer
+  }
+
+  it.each(Object.entries(failures))(
+    '%s, people stay signed in, with what their cookie has',
+    async (_, fail) => {
+      mockFindUser.mockImplementation(fail)
+      const setHeader = jest.fn()
+      const token = cookie()
+      const session = await inTwoSeconds(
+        createOptions({
+          ...config,
+          res: mock<NextApiResponse>({setHeader}),
+        }).callbacks?.session?.({
+          session: {expires: '2030-01-01', user: {name: 'Member'}},
+          token,
+        } as any),
+      )
+      expect(session).toEqual({
+        expires: '2030-01-01',
+        user: {name: 'Member', purchases: old},
+      })
+      expect(token).toEqual(cookie())
+      expect(setHeader).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log.mock.calls[0][0]).toMatch(
+        /^\[session] user not read, using the cookie: (P1001|timeout)$/,
+      )
+    },
+  )
+
+  it.each(Object.entries(failures))(
+    '%s, a refresh leaves the cookie as it is',
+    async (_, fail) => {
+      mockFindUser.mockImplementation(fail)
+      const req = mock<NextApiRequest>({url: '/api/auth/session?update'})
+      for (const [options, more] of [
+        [config, {trigger: 'update'}],
+        [{...config, req}, {}],
+      ] as const) {
+        const {jwt} = createOptions(options).callbacks!
+        expect(
+          await inTwoSeconds(jwt?.({token: cookie(), ...more} as any)),
+        ).toEqual(cookie())
+      }
+    },
+  )
 })

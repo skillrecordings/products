@@ -50,6 +50,32 @@ async function getUser(userId: string) {
   })
 }
 
+/** A slow database must not keep a page waiting. */
+const TIMEOUT_IN_MS = 2000
+
+/** Undefined when the database doesn't answer, null when nobody has this id. */
+async function getUserInTime(userId: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      getUser(userId),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(Object.assign(new Error(), {code: 'timeout'})),
+          TIMEOUT_IN_MS,
+        )
+      }),
+    ])
+  } catch (error: any) {
+    // Not the message: it can hold what was asked for.
+    const reason = error?.code || error?.name || 'unknown'
+    console.error(`[session] user not read, using the cookie: ${reason}`)
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export const createOptions = (config: {
   req?: NextApiRequest
   res?: NextApiResponse
@@ -224,7 +250,16 @@ export function defaultNextAuthOptions(options: {
           },
       async session({session, token}) {
         if (token?.id) {
-          const user = await getUser(token.id as string)
+          const user = await getUserInTime(token.id as string)
+
+          if (user === undefined) {
+            // next-auth signs people out if this callback throws. They keep
+            // what the cookie says they bought, but no staff role.
+            if (session.user) {
+              session.user.purchases = token.purchases as any[] | undefined
+            }
+            return session
+          }
 
           const dbProducts =
             user?.purchases.map((purchase) => purchase.product) || []
@@ -284,8 +319,8 @@ export function defaultNextAuthOptions(options: {
       },
       async jwt({token, user: authUser, trigger, session}) {
         if (trigger === 'update' && token?.id) {
-          const user = await getUser(token.id as string)
-          token.name = user?.name
+          const user = await getUserInTime(token.id as string)
+          if (user) token.name = user.name
         }
         if (authUser) {
           const user = await getUser(authUser.id)
@@ -296,7 +331,7 @@ export function defaultNextAuthOptions(options: {
             token.role = roles || 'user'
           }
         } else if (req?.url === '/api/auth/session?update' && token?.id) {
-          const user = await getUser(token.id as string)
+          const user = await getUserInTime(token.id as string)
           if (user) {
             const {roles, id, purchases} = user
             token.id = id
