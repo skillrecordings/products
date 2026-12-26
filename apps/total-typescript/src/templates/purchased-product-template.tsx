@@ -172,7 +172,7 @@ const PurchasedProductTemplate: React.FC<ProductPageProps> = ({
                   formattedPriceStatus={status}
                   product={product as unknown as SanityProduct}
                   purchase={purchase}
-                  userId={purchase.userId}
+                  userId={userId}
                 />
               </>
             ) : (

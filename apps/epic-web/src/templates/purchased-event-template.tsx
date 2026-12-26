@@ -297,7 +297,7 @@ const PurchasedEventTemplate = ({
                   formattedPriceStatus={status}
                   product={product as unknown as SanityProduct}
                   purchase={purchase}
-                  userId={purchase.userId}
+                  userId={userId}
                 />
               </>
             ) : (
