@@ -67,7 +67,9 @@ const fetchProduct = async (productId: string, options?: {useCdn: boolean}) =>
           ...,
           "image": image.asset->{url},
           "instructors": contributors[@.role == 'instructor'].contributor->{
-              ...,
+              _id,
+              name,
+              bio,
               picture {
                 "url": asset->url,
                 alt

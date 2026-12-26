@@ -55,10 +55,15 @@ const dataset = [
     _type: 'contributor',
     name: 'Tess Teacher',
     bio: 'Teaches',
-    picture: {url: 'https://images.example.test/tess.png', alt: 'Tess'},
+    picture: {_type: 'image', asset: {_ref: 'photo'}, alt: 'Tess'},
     slug: {current: 'tess'},
     userId: 'account-of-tess',
     slackChannel: 'C0',
+  },
+  {
+    _id: 'photo',
+    _type: 'sanity.imageAsset',
+    url: 'https://images.example.test/tess.png',
   },
 ]
 

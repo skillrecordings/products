@@ -76,7 +76,10 @@ export const getProductBySlug = async (
       _id,
       name,
       bio,
-      picture,
+      picture {
+        "url": asset->url,
+        alt
+      },
       "slug": slug.current,
     },
     moduleType,
