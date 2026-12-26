@@ -8,6 +8,7 @@ import Balancer from 'react-wrap-balancer'
 import {Button, Input, Label} from '@skillrecordings/ui'
 import {useLoginEmailSubmit} from '../hooks/use-login-email-submit'
 import {LoginEmailForm} from './login-email-form'
+import {getSignInError} from '../utils/sign-in-error'
 
 export type LoginTemplateProps = {
   csrfToken?: string | null
@@ -44,11 +45,6 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
     }
     if (query.error) {
       switch (query.error) {
-        case 'OAuthEmailNotVerified':
-          toast.error(
-            'Verify your email with your sign-in provider or use an email link (code: OAuthEmailNotVerified).',
-          )
-          break
         case 'OAuthAccountNotLinked':
           toast.error(
             'Github account NOT connected. Is it already linked? Try logging out and logging in with Github to check.',
@@ -64,6 +60,7 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
   const githubProvider = providers?.github
   const discordProvider = providers?.discord
   const {onSubmit, submitting} = useLoginEmailSubmit()
+  const signInError = getSignInError(query)
 
   return (
     <main data-login-template="">
@@ -87,6 +84,11 @@ const LoginTemplate: React.FC<React.PropsWithChildren<LoginTemplateProps>> = ({
             </a>{' '}
             if you need help.
           </Balancer>
+        </p>
+      ) : null}
+      {signInError ? (
+        <p data-verification-error="" role="alert">
+          <Balancer>{signInError}</Balancer>
         </p>
       ) : null}
       <LoginEmailForm

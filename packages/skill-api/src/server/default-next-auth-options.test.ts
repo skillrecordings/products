@@ -77,18 +77,10 @@ beforeEach(() => {
   })
 })
 
-it('preserves static sign-in and warns once without logging callback data', async () => {
-  const warning = jest.spyOn(console, 'warn').mockImplementation(() => {})
-  try {
-    const callback = createOptions(config).callbacks?.signIn
-    await expect(callback?.(signInArgs)).resolves.toBe(true)
-    await expect(callback?.(signInArgs)).resolves.toBe(true)
-    expect(warning.mock.calls).toEqual([
-      ['OAuth sign-in used NextAuth options without a request'],
-    ])
-  } finally {
-    warning.mockRestore()
-  }
+it('checks the address with or without a request', async () => {
+  await expect(
+    createOptions(config).callbacks?.signIn?.(signInArgs),
+  ).resolves.toBe('/login?error=OAuthEmailNotVerified&provider=discord')
 })
 
 it('uses the cookie when Authorization is present and never uses a bearer alone', async () => {
@@ -112,8 +104,26 @@ it('uses the cookie when Authorization is present and never uses a bearer alone'
       }).callbacks?.signIn?.(signInArgs),
     )
   await expect(check({'test-session': 'synthetic-token'})).resolves.toBe(true)
-  await expect(check({})).resolves.toBe('/login?error=OAuthEmailNotVerified')
+  await expect(check({})).resolves.toBe(
+    '/login?error=OAuthEmailNotVerified&provider=discord',
+  )
   expect(mockedGetToken).toHaveBeenCalledTimes(2)
+})
+
+it('looks up nobody whose address was not checked', async () => {
+  jest.mocked(getToken).mockResolvedValue({sub: staff.id})
+  await runWithOAuthEmailLinkScope(async () => {
+    const {callbacks, adapter} = createOptions({
+      ...config,
+      req: mock<NextApiRequest>({cookies: {}, headers: {}}),
+    })
+    // Signed in at first, and no longer when NextAuth looks.
+    await expect(callbacks?.signIn?.(signInArgs)).resolves.toBe(true)
+    await expect(adapter?.getUserByEmail?.(staff.email)).rejects.toThrow(
+      'OAuthEmailNotVerified',
+    )
+    await expect(adapter?.getUserByEmail?.(staff.email)).resolves.toBe(staff)
+  })
 })
 
 describe('session', () => {

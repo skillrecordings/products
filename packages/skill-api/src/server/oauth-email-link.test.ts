@@ -2,252 +2,223 @@ import {
   createOAuthEmailLinkGuard,
   runWithOAuthEmailLinkScope,
 } from './oauth-email-link'
-import type {AdapterUser} from 'next-auth/adapters'
 
-const user: AdapterUser & {roles: string} = {
-  id: 'test-user',
-  email: 'student@example.test',
-  emailVerified: null,
-  roles: 'ADMIN',
-}
-const refusal = '/login?error=OAuthEmailNotVerified'
+const email = 'student@example.test'
+const known = {id: 'known-user'}
+const refusal = (error: string, provider: string) =>
+  `/login?error=${error}&provider=${provider}`
 
-function setup({linked = false, signedIn = false, roles = user.roles} = {}) {
-  const existingUser = roles === user.roles ? user : {...user, roles}
+const github = {provider: 'github', access_token: 'test-token'}
+const discord = {provider: 'discord'}
+
+function setup({linked = false, signedIn = false, isKnown = true} = {}) {
   const adapter = {
-    getUserByAccount: jest.fn(async () => (linked ? existingUser : null)),
-    getUserByEmail: jest.fn<Promise<typeof user | null>, [string]>(
-      async () => existingUser,
-    ),
+    getUserByAccount: jest.fn(async () => (linked ? (known as any) : null)),
+    getUserByEmail: jest.fn(async (_email: string) => (isKnown ? known : null)),
   }
+  const hasSession = jest.fn(async () => signedIn)
   const fetchEmails = jest.fn(async (_url: string, _init: RequestInit) => ({
     ok: true,
-    json: async () =>
-      [
-        {email: user.email, primary: true, verified: false},
-        {email: 'alt@example.test', primary: false, verified: true},
-      ] as unknown,
+    json: async (): Promise<unknown> => [
+      {email, primary: true, verified: true},
+      {email: 'old@example.test', primary: false, verified: false},
+      {email: 'public@example.test', primary: false, verified: true},
+    ],
   }))
-  const guarded = createOAuthEmailLinkGuard({
+  const guard = createOAuthEmailLinkGuard({
     adapter,
-    emailLinkProviders: new Set(['discord', 'github']),
-    hasSession: async () => signedIn,
-    normalizeEmail: (email) => email.trim().normalize('NFC').toLowerCase(),
+    hasSession,
+    normalizeEmail: (value) => value.trim().toLowerCase(),
     fetchEmails,
   })
-
-  const discord = (verified: unknown, identity = user) =>
-    guarded.signIn({
-      user: identity,
-      account: {
-        provider: 'discord',
-        providerAccountId: `discord-${identity.id}`,
-        type: 'oauth',
-      },
-      profile: {...{email: identity.email, verified}},
-    })
-  const github = (accessToken: string | null = 'test-token') =>
-    guarded.signIn({
-      user,
-      account: {
-        provider: 'github',
-        providerAccountId: 'test-github',
-        type: 'oauth',
-        access_token: accessToken ?? undefined,
-      },
-      profile: {email: user.email},
-    })
-  return {discord, github, guarded, adapter, fetchEmails}
+  const signIn = (
+    account: Record<string, unknown>,
+    profile: Record<string, unknown> = {email},
+  ) =>
+    guard.signIn({
+      user: {id: 'provider-id', email: profile.email as string},
+      account: {type: 'oauth', providerAccountId: 'provider-id', ...account},
+      profile,
+    } as any)
+  return {adapter, hasSession, fetchEmails, guard, signIn}
 }
 
-it.each([false, undefined, 'true'])(
-  'refuses staff Discord email linking without verified=true (%p)',
-  async (verified) => {
-    await expect(setup().discord(verified)).resolves.toBe(refusal)
+describe.each([
+  ['has an account', true],
+  ['has none', false],
+])('someone whose address %s with us', (_, isKnown) => {
+  it.each([
+    ['Discord says no', discord, {email, verified: false}],
+    ['Discord says nothing', discord, {email}],
+    ['Discord says it in words', discord, {email, verified: 'true'}],
+    ['GitHub says no', github, {email: 'old@example.test'}],
+    ["GitHub doesn't list it", github, {email: 'other@example.test'}],
+  ])('is stopped when %s', async (_, account, profile) => {
+    const {signIn, adapter} = setup({isKnown})
+    await expect(signIn(account, profile)).resolves.toBe(
+      refusal('OAuthEmailNotVerified', account.provider),
+    )
+    // or the answer could tell whether we know the address
+    expect(adapter.getUserByEmail).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Discord', discord, {email, verified: true}],
+    [
+      'Discord, in capitals',
+      discord,
+      {email: 'S' + email.slice(1), verified: true},
+    ],
+    ['GitHub', github, {email}],
+    [
+      'GitHub, with another public address',
+      github,
+      {email: 'public@example.test'},
+    ],
+  ])('gets in with a verified address on %s', async (_, account, profile) => {
+    const {signIn, guard, adapter, fetchEmails} = setup({isKnown})
+    await runWithOAuthEmailLinkScope(async () => {
+      await expect(signIn(account, profile)).resolves.toBe(true)
+      await expect(guard.getUserByEmail(profile.email)).resolves.toBe(
+        isKnown ? known : null,
+      )
+    })
+    expect(adapter.getUserByEmail).toHaveBeenCalledTimes(1)
+    expect(fetchEmails).toHaveBeenCalledTimes(account === github ? 1 : 0)
+  })
+})
+
+it.each([undefined, null, '', ' '])(
+  'is stopped without an address (%p)',
+  async (address) => {
+    for (const account of [discord, github]) {
+      await expect(
+        setup().signIn(account, {email: address, verified: true}),
+      ).resolves.toBe(refusal('OAuthNoEmail', account.provider))
+    }
   },
 )
 
-it.each(['User', 'user', 'Customer', '', ' \t'])(
-  'preserves existing customer linking for the %s role',
-  async (roles) => {
-    const discordRequest = setup({roles})
-    await expect(discordRequest.discord(false)).resolves.toBe(true)
-    await expect(
-      discordRequest.guarded.getUserByEmail(user.email),
-    ).resolves.toMatchObject({roles})
-    const githubRequest = setup({roles})
-    await expect(githubRequest.github()).resolves.toBe(true)
-    expect(githubRequest.fetchEmails).not.toHaveBeenCalled()
-  },
-)
-
-it('allows verified Discord email linking for staff', async () => {
-  const {discord, guarded} = setup()
-  await expect(discord(true)).resolves.toBe(true)
-  await expect(guarded.getUserByEmail(user.email)).resolves.toBe(user)
-})
-
-it('keeps an already linked staff account working without checking email verification', async () => {
-  const {discord, adapter} = setup({linked: true})
-  await expect(discord(false)).resolves.toBe(true)
-  expect(adapter.getUserByEmail).not.toHaveBeenCalled()
-})
-
-it('keeps explicit linking from an authenticated session working', async () => {
-  const {discord} = setup({signedIn: true})
-  await expect(discord(false)).resolves.toBe(true)
-})
-
-it('does not change email magic sign-in', async () => {
-  const {guarded, adapter} = setup()
-  await expect(
-    guarded.signIn({
-      user,
-      account: {
-        provider: 'email',
-        providerAccountId: user.email,
-        type: 'email',
-      },
-    }),
-  ).resolves.toBe(true)
-  expect(adapter.getUserByEmail).not.toHaveBeenCalled()
-  await expect(guarded.getUserByEmail(user.email)).resolves.toBe(user)
-})
-
-it('refuses GitHub when the exact email is unverified, even if another email is verified', async () => {
-  await expect(setup().github()).resolves.toBe(refusal)
-})
-
-it('accepts a verified GitHub email and reuses the proof at the identity lookup', async () => {
-  const {github, guarded, fetchEmails} = setup()
+it('is stopped when GitHub has no primary address, and NextAuth picks one', async () => {
+  const {signIn, fetchEmails} = setup()
   fetchEmails.mockResolvedValueOnce({
     ok: true,
-    json: async () => [{email: 'Student@example.test', verified: true}],
+    json: async () => [{email, primary: false, verified: true}],
   })
-  await runWithOAuthEmailLinkScope(async () => {
-    await expect(github()).resolves.toBe(true)
-    await expect(guarded.getUserByEmail(user.email)).resolves.toBe(user)
-  })
-  expect(fetchEmails).toHaveBeenCalledTimes(1)
-})
-
-it('refuses automatic linking if the matching user appears after the initial check', async () => {
-  const {discord, guarded, adapter} = setup()
-  adapter.getUserByEmail.mockResolvedValueOnce(null)
-  await runWithOAuthEmailLinkScope(async () => {
-    await expect(discord(false)).resolves.toBe(true)
-    await expect(guarded.getUserByEmail(user.email)).rejects.toThrow(
-      'OAuthEmailNotVerified',
-    )
-  })
-})
-
-it('does not carry OAuth proof into a later non-OAuth lookup on reused options', async () => {
-  const {discord, guarded, adapter} = setup()
-  adapter.getUserByEmail.mockResolvedValueOnce(null)
-  await runWithOAuthEmailLinkScope(() =>
-    expect(discord(false)).resolves.toBe(true),
-  )
-  await expect(guarded.getUserByEmail(user.email)).resolves.toBe(user)
-})
-
-it('isolates overlapping callback scopes on reused options', async () => {
-  const {discord, guarded, adapter} = setup()
-  adapter.getUserByEmail.mockResolvedValueOnce(null)
-  await runWithOAuthEmailLinkScope(async () => {
-    await expect(discord(false)).resolves.toBe(true)
-    await runWithOAuthEmailLinkScope(async () => {
-      await expect(discord(true)).resolves.toBe(true)
-      await expect(guarded.getUserByEmail(user.email)).resolves.toBe(user)
-    })
-    await expect(guarded.getUserByEmail(user.email)).rejects.toThrow(
-      'OAuthEmailNotVerified',
-    )
-  })
-})
-
-it('keeps independent, interleaved staff and customer callbacks separate', async () => {
-  const {discord, guarded, adapter} = setup()
-  const customer = {
-    ...user,
-    id: 'customer',
-    email: 'customer@example.test',
-    roles: 'User',
-  }
-  let releaseStaff = () => {}
-  let markStaffWaiting = () => {}
-  const staffWaiting = new Promise<void>((resolve) => {
-    markStaffWaiting = resolve
-  })
-  const customerFinished = new Promise<void>((resolve) => {
-    releaseStaff = resolve
-  })
-  adapter.getUserByEmail.mockImplementation(async (email) => {
-    if (email === customer.email) return customer
-    markStaffWaiting()
-    await customerFinished
-    return user
-  })
-
-  const staffCallback = runWithOAuthEmailLinkScope(() => discord(false))
-  const customerCallback = runWithOAuthEmailLinkScope(async () => {
-    try {
-      await staffWaiting
-      const result = await discord(false, customer)
-      const linkedUser = await guarded.getUserByEmail(customer.email)
-      return {result, linkedUser}
-    } finally {
-      releaseStaff()
-    }
-  })
-
-  await expect(Promise.all([staffCallback, customerCallback])).resolves.toEqual(
-    [refusal, {result: true, linkedUser: customer}],
+  await expect(signIn(github)).resolves.toBe(
+    refusal('OAuthEmailNotVerified', 'github'),
   )
 })
 
 it.each([
-  'missing token',
-  'HTTP error',
-  'malformed body',
-  'rejected fetch',
-  'timeout',
-] as const)(
-  'fails closed for staff on GitHub %s without changing customer sign-in',
-  async (failure) => {
-    const staff = setup()
-    const customer = setup({roles: 'User'})
-    const token = failure === 'missing token' ? null : 'test-token'
-    const controller = new AbortController()
-    const timeout =
-      failure === 'timeout'
-        ? jest.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
-        : undefined
-    for (const {fetchEmails} of [staff, customer]) {
-      if (failure === 'HTTP error')
-        fetchEmails.mockResolvedValueOnce({ok: false, json: async () => []})
-      if (failure === 'malformed body')
-        fetchEmails.mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({email: user.email, verified: true}),
-        })
-      if (failure === 'rejected fetch')
-        fetchEmails.mockRejectedValueOnce(new Error('network error'))
-      if (failure === 'timeout')
-        fetchEmails.mockImplementationOnce(async (_url, init) => {
-          expect(init.signal).toBe(controller.signal)
-          controller.abort(new DOMException('Timed out', 'TimeoutError'))
-          throw controller.signal.reason
-        })
+  ['refuses', async () => ({ok: false, json: async () => []})],
+  [
+    'sends something else',
+    async () => ({ok: true, json: async () => ({email})}),
+  ],
+  [
+    'is down',
+    async () => {
+      throw new Error('network')
+    },
+  ],
+])('is stopped, and told to try again, when GitHub %s', async (_, answer) => {
+  const {signIn, fetchEmails} = setup()
+  fetchEmails.mockImplementationOnce(answer as any)
+  await expect(signIn(github)).resolves.toBe(
+    refusal('OAuthEmailNotChecked', 'github'),
+  )
+})
+
+it('asks GitHub with the token, and waits five seconds at most', async () => {
+  const timeout = jest.spyOn(AbortSignal, 'timeout')
+  const {signIn, fetchEmails} = setup()
+  await signIn(github)
+  expect(timeout).toHaveBeenCalledWith(5000)
+  expect(fetchEmails.mock.calls[0]).toEqual([
+    'https://api.github.com/user/emails?per_page=100',
+    expect.objectContaining({
+      headers: expect.objectContaining({Authorization: 'Bearer test-token'}),
+    }),
+  ])
+  timeout.mockRestore()
+  await expect(signIn({...github, access_token: undefined})).resolves.toBe(
+    refusal('OAuthEmailNotChecked', 'github'),
+  )
+})
+
+it('stops a provider nobody wrote a check for', async () => {
+  for (const type of ['oauth', 'credentials']) {
+    await expect(
+      setup().signIn({provider: 'other', type}, {email, verified: true}),
+    ).resolves.toBe(refusal('OAuthEmailNotVerified', 'other'))
+  }
+})
+
+it.each([
+  ['an account that is linked already', {linked: true}],
+  ['someone signed in who connects one', {signedIn: true}],
+])('lets in %s, whatever the address', async (_, who) => {
+  for (const account of [discord, github]) {
+    for (const profile of [{email, verified: false}, {email: null}]) {
+      const {signIn, adapter, fetchEmails} = setup(who)
+      await expect(signIn(account, profile)).resolves.toBe(true)
+      expect(adapter.getUserByEmail).not.toHaveBeenCalled()
+      expect(fetchEmails).not.toHaveBeenCalled()
     }
-    try {
-      await expect(staff.github(token)).resolves.toBe(refusal)
-      await expect(customer.github(token)).resolves.toBe(true)
-      expect(customer.fetchEmails).not.toHaveBeenCalled()
-      expect(staff.fetchEmails).toHaveBeenCalledTimes(token ? 1 : 0)
-      if (timeout) expect(timeout).toHaveBeenCalledWith(5000)
-    } finally {
-      timeout?.mockRestore()
-    }
-  },
-)
+  }
+})
+
+it.each([
+  ['session', {signedIn: true}],
+  ['link', {linked: true}],
+])('asks again when the %s that let them in is gone', async (_, state) => {
+  const {signIn, guard, adapter} = setup(state)
+  await runWithOAuthEmailLinkScope(async () => {
+    await expect(signIn(discord, {email, verified: false})).resolves.toBe(true)
+    await expect(guard.getUserByEmail(email)).rejects.toThrow(
+      'OAuthEmailNotVerified',
+    )
+  })
+  expect(adapter.getUserByEmail).not.toHaveBeenCalled()
+})
+
+it('looks up only the address that was checked', async () => {
+  const {signIn, guard} = setup()
+  await runWithOAuthEmailLinkScope(async () => {
+    await expect(signIn(discord, {email, verified: true})).resolves.toBe(true)
+    await expect(guard.getUserByEmail('other@example.test')).rejects.toThrow(
+      'OAuthEmailNotVerified',
+    )
+  })
+})
+
+it('leaves signing in by email alone', async () => {
+  const {signIn, guard, adapter} = setup()
+  await runWithOAuthEmailLinkScope(async () => {
+    await expect(signIn({provider: 'email', type: 'email'})).resolves.toBe(true)
+    expect(adapter.getUserByAccount).not.toHaveBeenCalled()
+    await expect(guard.getUserByEmail(email)).resolves.toBe(known)
+  })
+})
+
+it('keeps the answers of two sign-ins at once apart', async () => {
+  const {signIn, guard} = setup({signedIn: true})
+  await runWithOAuthEmailLinkScope(async () => {
+    await signIn(discord, {email, verified: false})
+    await runWithOAuthEmailLinkScope(async () => {
+      await signIn(discord, {email, verified: true})
+      await expect(guard.getUserByEmail(email)).resolves.toBe(known)
+    })
+    await expect(guard.getUserByEmail(email)).rejects.toThrow()
+  })
+  await expect(guard.getUserByEmail(email)).resolves.toBe(known)
+})
+
+it('puts no error text in the address when the database fails', async () => {
+  const {signIn, adapter} = setup()
+  adapter.getUserByAccount.mockRejectedValueOnce(new Error('secret'))
+  await expect(signIn(discord, {email, verified: true})).resolves.toBe(
+    '/login?error=Callback',
+  )
+})

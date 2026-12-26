@@ -21,12 +21,16 @@ it.each(['Callback', 'OAuthCallback', 'OAuthSignin'])(
   },
 )
 
-it.each([undefined, 'Verification', 'OAuthAccountNotLinked'])(
-  'does not duplicate existing login feedback for %s',
-  async (code) => {
-    await expect(getLoginErrorToast(code)).resolves.toBeNull()
-  },
-)
+it.each([
+  undefined,
+  'Verification',
+  'OAuthAccountNotLinked',
+  'OAuthNoEmail',
+  'OAuthEmailNotVerified',
+  'OAuthEmailNotChecked',
+])('does not duplicate existing login feedback for %s', async (code) => {
+  await expect(getLoginErrorToast(code)).resolves.toBeNull()
+})
 
 it('uses a safe code rather than reflecting arbitrary query text', async () => {
   const untrusted = 'test-user@example.test'

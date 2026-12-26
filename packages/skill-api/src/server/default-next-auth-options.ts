@@ -13,8 +13,6 @@ import {z} from 'zod'
 
 export {runWithOAuthEmailLinkScope} from './oauth-email-link'
 
-let warnedAboutMissingOAuthRequest = false
-
 async function getUser(userId: string) {
   return prisma.user.findUnique({
     where: {id: userId},
@@ -107,18 +105,8 @@ export function defaultNextAuthOptions(options: {
     skillCookieDomain,
   } = options
   const adapter = PrismaAdapter(prisma)
-  const emailLinkProviders = new Set(
-    providers.flatMap((provider) =>
-      provider.type === 'oauth' &&
-      (provider.options?.allowDangerousEmailAccountLinking ??
-        provider.allowDangerousEmailAccountLinking)
-        ? [provider.options?.id ?? provider.id]
-        : [],
-    ),
-  )
   const emailLinkGuard = createOAuthEmailLinkGuard({
     adapter,
-    emailLinkProviders,
     normalizeEmail: normalizeEmailIdentity,
     hasSession: async () => {
       if (!req) return false
@@ -215,9 +203,7 @@ export function defaultNextAuthOptions(options: {
     cookies,
     theme,
     debug,
-    adapter: req
-      ? {...adapter, getUserByEmail: emailLinkGuard.getUserByEmail}
-      : adapter,
+    adapter: {...adapter, getUserByEmail: emailLinkGuard.getUserByEmail},
     jwt: {
       secret: process.env.NEXTAUTH_SECRET,
     },
@@ -237,17 +223,7 @@ export function defaultNextAuthOptions(options: {
       ...providers,
     ],
     callbacks: {
-      signIn: req
-        ? emailLinkGuard.signIn
-        : async ({account}) => {
-            if (account?.type === 'oauth' && !warnedAboutMissingOAuthRequest) {
-              warnedAboutMissingOAuthRequest = true
-              console.warn(
-                'OAuth sign-in used NextAuth options without a request',
-              )
-            }
-            return true
-          },
+      signIn: emailLinkGuard.signIn,
       async session({session, token}) {
         if (token?.id) {
           const user = await getUserInTime(token.id as string)

@@ -4,6 +4,7 @@ import type {GetServerSideProps} from 'next'
 import {signIn} from 'next-auth/react'
 import {useLoginEmailSubmit} from '@skillrecordings/skill-lesson/hooks/use-login-email-submit'
 import {LoginEmailForm} from '@skillrecordings/skill-lesson/templates/login-email-form'
+import {getSignInError} from '@skillrecordings/skill-lesson/utils/sign-in-error'
 import {getLoginPageProps} from '@skillrecordings/skill-lesson/lib/login-page-props'
 import {nextAuthOptions} from './api/auth/[...nextauth]'
 import {type LoginTemplateProps} from '@skillrecordings/skill-lesson/templates/login'
@@ -29,6 +30,7 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
   })
   const {subscriber, loadingSubscriber} = useConvertkit()
   const router = useRouter()
+  const signInError = getSignInError(router.query)
   const {prefill} = router.query
   const showLoadingIndicator = Boolean(prefill) && loadingSubscriber
 
@@ -54,11 +56,6 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
     }
     if (query.error) {
       switch (query.error) {
-        case 'OAuthEmailNotVerified':
-          toast.error(
-            'Verify your email with your sign-in provider or use an email link (code: OAuthEmailNotVerified).',
-          )
-          break
         case 'OAuthAccountNotLinked':
           toast.error(
             'Github account NOT connected. Is it already linked? Try logging out and logging in with Github to check.',
@@ -107,6 +104,11 @@ const LoginPage: React.FC<LoginTemplateProps> = ({csrfToken, providers}) => {
               Click here to email us
             </a>{' '}
             if you need help.
+          </p>
+        ) : null}
+        {signInError ? (
+          <p data-verification-error="" role="alert" className="text-balance">
+            {signInError}
           </p>
         ) : null}
         <LoginEmailForm
