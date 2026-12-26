@@ -1,6 +1,6 @@
 import {NextApiRequest, NextApiResponse} from 'next'
-import {getToken} from 'next-auth/jwt'
-import {getCurrentAbility, UserSchema} from '@skillrecordings/skill-lesson'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
+import {getCurrentAbility} from '@skillrecordings/skill-lesson'
 import {v2 as cloudinary} from 'cloudinary'
 
 const cloudinaryConfig = cloudinary.config({
@@ -13,8 +13,7 @@ const cloudinaryConfig = cloudinary.config({
 const signedUrl = async (req: NextApiRequest, res: NextApiResponse) => {
   try {
     if (req.method === 'GET') {
-      const token = await getToken({req})
-      const ability = getCurrentAbility({user: UserSchema.parse(token)})
+      const ability = getCurrentAbility({user: await getSignedInUser(req)})
       const {fileName} = req.query
       if (ability.can('create', 'Content')) {
         const timestamp = Math.round(new Date().getTime() / 1000)

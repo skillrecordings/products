@@ -12,6 +12,7 @@ jest.mock('@sindresorhus/slugify', () => (text) => text)
 jest.mock('nanoid', () => ({customAlphabet: () => () => 'id'}))
 jest.mock('uuid', () => ({v4: () => 'id'}))
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({}))
 jest.mock('../../lib/tips', () => ({
   TipSchema: {parse: (tip) => tip},
   getAllTips: async () => [{slug: 'new', state: 'draft'}],

@@ -9,6 +9,8 @@ import {
   CouponGeneratorForm,
 } from '@skillrecordings/skill-lesson/admin'
 import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
+import {getCurrentAbility} from '@skillrecordings/skill-lesson/utils/ability'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 import VideoUploader from '@/module-builder/video-uploader'
 import {Bar} from 'react-chartjs-2'
 import {
@@ -26,6 +28,16 @@ type ProgressData = Awaited<
 >
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
+  const user = await getSignedInUser(context.req)
+  if (!getCurrentAbility({user}).can('create', 'Content')) {
+    return {
+      redirect: {
+        destination: '/login',
+        permanent: false,
+      },
+    }
+  }
+
   const {getLessonProgressCountsByDate} = getSdk()
 
   const progressData = await getLessonProgressCountsByDate()

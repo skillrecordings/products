@@ -5,16 +5,14 @@ import {getAllTips} from 'lib/tips.server'
 import {TipSchema} from 'lib/tips'
 import {first, groupBy} from 'lodash'
 import {GetServerSideProps} from 'next'
-import {UserSchema} from '@skillrecordings/skill-lesson'
 import {getCurrentAbility} from '@skillrecordings/skill-lesson'
-import {getToken} from 'next-auth/jwt'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 
 export const getServerSideProps: GetServerSideProps = async ({req, params}) => {
   const tips = await getAllTips(false)
   const mostRecentTipSlug = tips && first(tips)?.slug
 
-  const token = await getToken({req})
-  const user = UserSchema.parse(token)
+  const user = await getSignedInUser(req)
   const ability = getCurrentAbility({user})
   if (!ability.can('create', 'Content')) {
     return {

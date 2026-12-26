@@ -4,8 +4,8 @@ import SkillRecordings, {
 } from '@skillrecordings/skill-api'
 import {nextAuthOptions} from '../auth/[...nextauth]'
 import {NextApiRequest} from 'next'
-import {getToken} from 'next-auth/jwt'
-import {UserSchema, getCurrentAbility} from '@skillrecordings/skill-lesson'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
+import {getCurrentAbility} from '@skillrecordings/skill-lesson'
 import {
   defaultPaymentOptions,
   StripeProvider,
@@ -40,8 +40,8 @@ export const skillOptions: SkillRecordingsOptions = {
     },
   },
   getAbility: async (req: IncomingRequest) => {
-    const token = await getToken({req: req as unknown as NextApiRequest})
-    return getCurrentAbility({user: UserSchema.parse(token)})
+    const user = await getSignedInUser(req as unknown as NextApiRequest)
+    return getCurrentAbility({user})
   },
   onPurchase: async (purchaseId: string) => {
     const {getPurchase, getUserById} = getSdk()

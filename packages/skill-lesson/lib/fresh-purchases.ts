@@ -23,11 +23,15 @@ const readPurchases = async (userId: string): Promise<Purchases> =>
     },
   })
 
-const readInTime: LoadPurchases = async (userId) => {
+/** What `read` answers, or undefined with `failure` in the logs. */
+export const readInTime = async <T>(
+  read: () => Promise<T>,
+  failure: string,
+): Promise<T | undefined> => {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      readPurchases(userId),
+      read(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(Object.assign(new Error(), {code: 'timeout'})),
@@ -38,7 +42,7 @@ const readInTime: LoadPurchases = async (userId) => {
   } catch (error: any) {
     // Not the message: it can hold what was asked for.
     const reason = error?.code || error?.name || 'unknown'
-    console.error(`[freshPurchases] not read, using the cookie: ${reason}`)
+    console.error(`${failure}: ${reason}`)
     return undefined
   } finally {
     clearTimeout(timer)
@@ -65,7 +69,12 @@ export const getPurchasesLoader = (req: IncomingMessage): LoadPurchases => {
 
   const reads = new Map<string, ReturnType<LoadPurchases>>()
   const load: LoadPurchases = (userId) => {
-    const read = reads.get(userId) || readInTime(userId)
+    const read =
+      reads.get(userId) ||
+      readInTime(
+        () => readPurchases(userId),
+        '[freshPurchases] not read, using the cookie',
+      )
     reads.set(userId, read)
     return read
   }

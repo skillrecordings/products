@@ -1,12 +1,12 @@
 import {type IncomingMessage} from 'http'
-import {getToken} from 'next-auth/jwt'
 import {
   hasSignedSubscriberCookie,
   subscriberCookieName,
 } from '@skillrecordings/convertkit-sdk'
-import {type User, UserSchema} from '../utils/ability'
+import {type User} from '../utils/ability'
 import {getPurchasesLoader, type LoadPurchases} from './fresh-purchases'
 import {getModuleProducts, getProducts} from './products'
+import {getSignedInUser} from './signed-in-user'
 
 export type ViewerRequest = IncomingMessage & {
   cookies: Partial<Record<string, string>>
@@ -22,17 +22,18 @@ export type Viewer = {
 
 /**
  * Who is asking, read only from the request's session cookie, signed
- * subscriber cookie and country header. Never from query input.
+ * subscriber cookie and country header. Never from query input. A staff role
+ * comes from the database.
  */
 export const getViewer = async (req: ViewerRequest): Promise<Viewer> => {
   const country =
     (req.headers['x-vercel-ip-country'] as string) ||
     process.env.DEFAULT_COUNTRY ||
     'US'
-  const parsedUser = UserSchema.safeParse(await getToken({req: req as any}))
+  const user = await getSignedInUser(req)
 
   return {
-    ...(parsedUser.success && {user: parsedUser.data}),
+    ...(user && {user}),
     subscribed: hasSignedSubscriberCookie(req.cookies[subscriberCookieName]),
     country,
     loadPurchases: getPurchasesLoader(req),

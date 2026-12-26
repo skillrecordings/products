@@ -9,12 +9,24 @@ import {
   CouponGeneratorForm,
 } from '@skillrecordings/skill-lesson/admin'
 import {convertToSerializeForNextResponse} from '@skillrecordings/commerce-server'
+import {getCurrentAbility} from '@skillrecordings/skill-lesson/utils/ability'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 
 type ProgressData = Awaited<
   ReturnType<ReturnType<typeof getSdk>['getLessonProgressCountsByDate']>
 >
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
+  const user = await getSignedInUser(context.req)
+  if (!getCurrentAbility({user}).can('create', 'Content')) {
+    return {
+      redirect: {
+        destination: '/login',
+        permanent: false,
+      },
+    }
+  }
+
   const {getLessonProgressCountsByDate} = getSdk()
 
   const progressData = await getLessonProgressCountsByDate()
