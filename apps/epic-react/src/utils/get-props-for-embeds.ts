@@ -5,11 +5,10 @@ import {getExercise} from '@/lib/exercises'
 import {getCsrfToken, getProviders, signIn, useSession} from 'next-auth/react'
 
 import {
-  UserSchema,
   createAppAbility,
   defineRulesForPurchases,
 } from '@skillrecordings/skill-lesson/utils/ability'
-import {getToken} from 'next-auth/jwt'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 import {
   hasSignedSubscriberCookie,
   subscriberCookieName,
@@ -57,20 +56,19 @@ export const getPropsForEmbed = async (
     process.env.DEFAULT_COUNTRY ||
     'US'
 
-  const token = await getToken({req: context.req})
+  const user = await getSignedInUser(context.req)
   const convertkitSubscriber = null
 
   let purchasedModules = []
 
-  if (token) {
-    const user = UserSchema.parse(token)
+  if (user) {
     const productsPurchased =
       user.purchases?.map((purchase) => purchase.productId) || []
     purchasedModules = await getProducts(productsPurchased)
   }
 
   const abilityRules = defineRulesForPurchases({
-    ...(token && {user: UserSchema.parse(token)}),
+    user,
     subscribed: hasSignedSubscriberCookie(
       context.req.cookies[subscriberCookieName],
     ),

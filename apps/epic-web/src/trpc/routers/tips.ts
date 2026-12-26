@@ -3,14 +3,13 @@ import {
   getCurrentAbility,
   publicProcedure,
   router,
-  UserSchema,
 } from '@skillrecordings/skill-lesson'
 import {z} from 'zod'
 import type {Tip} from 'lib/tips'
 import {getAllTips, getTip, TipSchema} from 'lib/tips.server'
 import {sanityWriteClient} from '@skillrecordings/skill-lesson/utils/sanity-server'
 import {groupBy} from 'lodash'
-import {getToken} from 'next-auth/jwt'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 import {v4} from 'uuid'
 import {inngest} from 'inngest/inngest.server'
 import slugify from '@sindresorhus/slugify'
@@ -35,9 +34,8 @@ export const tipsRouter = router({
     .mutation(async ({ctx, input}) => {
       // create a video resource, which should trigger the process of uploading to
       // mux and ordering a transcript because of the active webhook
-      const token = await getToken({req: ctx.req})
       const ability = getCurrentAbility({
-        user: UserSchema.parse(token),
+        user: await getSignedInUser(ctx.req),
       })
 
       // use CASL rbac to check if the user can create content
@@ -131,9 +129,8 @@ export const tipsRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      const token = await getToken({req: ctx.req})
       const ability = getCurrentAbility({
-        user: UserSchema.parse(token),
+        user: await getSignedInUser(ctx.req),
       })
 
       if (ability.can('create', 'Content')) {

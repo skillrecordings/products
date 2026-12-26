@@ -1,8 +1,5 @@
-import {getToken} from 'next-auth/jwt'
-import {
-  defineRulesForPurchases,
-  UserSchema,
-} from '@skillrecordings/skill-lesson/utils/ability'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
+import {defineRulesForPurchases} from '@skillrecordings/skill-lesson/utils/ability'
 
 import {publicProcedure, router} from '@skillrecordings/skill-lesson'
 
@@ -12,12 +9,11 @@ export const abilities = router({
       (ctx.req.headers['x-vercel-ip-country'] as string) ||
       process.env.DEFAULT_COUNTRY ||
       'US'
-    const token = await getToken({req: ctx.req})
 
     // These rules are about the account: invoices, team, admin. They come from
     // the session alone, so the menu keeps working when Sanity doesn't.
     return defineRulesForPurchases({
-      ...(token && {user: UserSchema.parse(token)}),
+      user: await getSignedInUser(ctx.req),
       country,
     }) as any
   }),

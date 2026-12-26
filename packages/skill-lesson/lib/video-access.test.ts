@@ -18,7 +18,7 @@ import {
 
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
 jest.mock('@skillrecordings/database', () => ({
-  prisma: {purchase: {findMany: jest.fn()}},
+  prisma: {purchase: {findMany: jest.fn()}, user: {findUnique: jest.fn()}},
 }))
 jest.mock('@sindresorhus/slugify', () => (text: string) => text)
 jest.mock('../utils/sanity-client', () => ({sanityClient: {fetch: jest.fn()}}))
@@ -343,6 +343,7 @@ const staff: ViewerName[] = ['admin', 'contributor']
 const signedInOrSubscribed = everyone.filter((name) => name !== 'stranger')
 
 const readPurchases = prisma.purchase.findMany as jest.Mock
+const readUser = prisma.user.findUnique as jest.Mock
 
 /** Like the database: a field that nobody asked for isn't in the answer. */
 const onlySelected =
@@ -358,6 +359,7 @@ const toContext = ({token, subscribed, country}: Request) => {
   jest.mocked(getToken).mockResolvedValue((token as any) ?? null)
   // The database agrees with the cookie, unless a test says otherwise.
   readPurchases.mockImplementation(onlySelected((token as any)?.purchases))
+  readUser.mockResolvedValue({roles: (token as any)?.role})
   return {
     req: {
       headers: country ? {'x-vercel-ip-country': country} : {},
@@ -403,6 +405,22 @@ beforeEach(() => {
 afterEach(() => {
   process.env = {...savedEnv}
   jest.restoreAllMocks()
+})
+
+test('the staff role for a paid video comes from the database', async () => {
+  const watch = async () => (await byId2({id: 'v-paid'})).muxPlaybackId
+  let ctx = toContext(viewers.admin)
+  const byId2 = (input: any) =>
+    videoResourceRouter.createCaller(ctx).byId(input)
+  expect(await watch()).toBe('playback-v-paid')
+
+  ctx = toContext(viewers.admin)
+  readUser.mockResolvedValue({roles: 'User'})
+  expect(await watch()).toBeFalsy()
+
+  ctx = toContext(viewers.admin)
+  readUser.mockRejectedValue(new Error('unavailable'))
+  expect(await watch()).toBeFalsy()
 })
 
 const workshopViewers: ViewerName[] = [

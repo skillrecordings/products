@@ -5,6 +5,7 @@ import {sanityClient} from '@skillrecordings/skill-lesson/utils/sanity-client'
 import {abilities} from './abilities'
 
 jest.mock('next-auth/jwt', () => ({getToken: jest.fn()}))
+jest.mock('@skillrecordings/database', () => ({}))
 jest.mock('@skillrecordings/skill-lesson', () => {
   const t = jest.requireActual('@trpc/server').initTRPC.create()
   return {router: t.router, publicProcedure: t.procedure}

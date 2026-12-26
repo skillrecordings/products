@@ -1,7 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next'
 
 import * as Sentry from '@sentry/nextjs'
-import {getToken} from 'next-auth/jwt'
+import {getSignedInUser} from '@skillrecordings/skill-lesson/lib/signed-in-user'
 import {getSdk, prisma} from '@skillrecordings/database'
 const ROLES_WITH_ACCESS = ['ADMIN', 'SUPERADMIN']
 
@@ -29,9 +29,9 @@ const adminCouponGenerator = async (
   req: NextApiRequest,
   res: NextApiResponse,
 ) => {
-  const token = await getToken({req})
+  const user = await getSignedInUser(req)
 
-  if (!ROLES_WITH_ACCESS.includes(token?.role as string)) {
+  if (!ROLES_WITH_ACCESS.includes(user?.role as string)) {
     res.status(404).end()
     return
   }

@@ -23,6 +23,10 @@ export const UserSchema = z.object({
 
 export type User = z.infer<typeof UserSchema>
 
+/** They can create content, and see all of it. */
+export const isStaff = ({role, roles}: Pick<User, 'role' | 'roles'> = {}) =>
+  ['ADMIN', 'SUPERADMIN', 'Contributor'].includes(role || roles || '')
+
 type Abilities =
   | ['view', 'Content']
   | ['invite', 'Team']
@@ -269,11 +273,7 @@ export function defineRulesForPurchases(
     can('view', 'Content')
   }
 
-  if (
-    ['ADMIN', 'SUPERADMIN', 'Contributor'].includes(
-      (user?.role as string) || (user?.roles as string),
-    )
-  ) {
+  if (isStaff(user)) {
     can('create', 'Content')
     can('view', 'Content')
   }
